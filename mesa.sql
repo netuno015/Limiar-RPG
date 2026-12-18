@@ -1,22 +1,4 @@
-PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = 3000;
-
-CREATE TABLE IF NOT EXISTS tables (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  master_hash TEXT NOT NULL,
-  invite_hash TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sheets (
-  id TEXT PRIMARY KEY,
-  table_id TEXT NOT NULL REFERENCES tables(id),
-  owner_hash TEXT NOT NULL,
-  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  data TEXT NOT NULL CHECK (json_valid(data)),
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS sheets_table ON sheets(table_id);
+-- As tabelas de referência já existem no esquema principal para manter os vínculos antigos.
 CREATE TABLE IF NOT EXISTS sheet_events (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE,
@@ -91,3 +73,35 @@ CREATE TABLE IF NOT EXISTS applied_damage (
   participant_id TEXT NOT NULL,
   PRIMARY KEY (roll_id, participant_id)
 );
+
+CREATE TABLE IF NOT EXISTS encounter_undo (
+  table_id TEXT NOT NULL REFERENCES tables(id), version INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
+  sheet_id TEXT REFERENCES sheets(id), sheet_version INTEGER, event_id TEXT, PRIMARY KEY(table_id, version)
+);
+CREATE TABLE IF NOT EXISTS threat_revelations (
+  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  data TEXT NOT NULL CHECK(json_valid(data)), image TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS threat_revelations_campaign ON threat_revelations(campaign_id,at DESC);
+CREATE TABLE IF NOT EXISTS encounter_creature_media (
+  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  source_id TEXT NOT NULL, model_version INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
+  UNIQUE(campaign_id,source_id,model_version)
+);
+CREATE TABLE IF NOT EXISTS threat_presence_checks (
+  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  instance_id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets(id), character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, data TEXT NOT NULL CHECK(json_valid(data)),
+  state TEXT NOT NULL CHECK(state IN ('pending','immune','resolved','declined')), result TEXT CHECK(result IS NULL OR json_valid(result)), at INTEGER NOT NULL,
+  UNIQUE(instance_id,sheet_id)
+);
+CREATE INDEX IF NOT EXISTS threat_presence_audience ON threat_presence_checks(campaign_id,owner_id,at DESC);
+
+-- Evita decodificar as fichas e seus anexos em cada atualização de turno.
+CREATE TABLE IF NOT EXISTS sheet_projections (
+  sheet_id TEXT PRIMARY KEY REFERENCES sheets(id) ON DELETE CASCADE,
+  character_version INTEGER NOT NULL
+);
+
+UPDATE sheets SET version=version+1, data=json_set(data,'$.progress.level',1,'$.progress.nex',5,'$.progress.pd',1)
+WHERE json_extract(data,'$.progress.level')=0;

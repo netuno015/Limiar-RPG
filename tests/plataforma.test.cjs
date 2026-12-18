@@ -12,10 +12,10 @@ const themes = require('../assent/temas.js');
 const password = 'senha de teste bastante longa';
 const sheet = { identity: { name: 'Agente de ensaio', class: 'Especialista', origin: 'Pesquisador' }, attributes: { AGI: 2, VIG: 2 }, progress: { level: 1 }, notes: 'Anotação particular' };
 
-async function setup(t, filename) {
+async function setup(t, filename, options = {}) {
   const mail = [];
   let now = Date.now();
-  const app = createLimiarServer({ filename, mailer: async (entry) => { mail.push(entry); }, now: () => now });
+  const app = createLimiarServer({ filename, ...options, mailer: async (entry) => { mail.push(entry); }, now: () => now });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   t.after(() => app.close());
@@ -41,8 +41,8 @@ async function setup(t, filename) {
   return { api, register, login, confirm, user, mail, origin, advance(ms) { now += ms; } };
 }
 
-test('valida cadastro, confirma por token único e invalida sessões na recuperação', async (t) => {
-  const env = await setup(t);
+test('sem mesa, valida cadastro, confirma por token único e invalida sessões na recuperação', async (t) => {
+  const env = await setup(t, undefined, { multiplayer: false });
   assert.equal((await env.register('sem-arroba')).status, 422);
   assert.equal((await env.register('jogador@example.test')).status, 202);
   const token = env.mail[0].token;
@@ -58,6 +58,109 @@ test('valida cadastro, confirma por token único e invalida sessões na recupera
   assert.equal((await env.api('auth/reset', { method: 'POST', data: { token: reset.token, password: next, confirm: next } })).status, 200);
   assert.equal((await env.api('auth/me', { cookie: login.cookie })).body.user, null);
   assert.equal((await env.login('jogador@example.test', next)).status, 200);
+});
+
+test('sem mesa, persiste campanha, vínculos, fichas privadas e bestiário sem criar dados de jogo', async (t) => {
+  const filename = join(tmpdir(), 'limiar-off-' + randomUUID() + '.sqlite');
+  const env = await setup(t, filename, { multiplayer: false });
+  t.after(() => { for (const suffix of ['', '-wal', '-shm']) rmSync(filename + suffix, { force: true }); });
+  const gm = await env.user('narrador@example.test');
+  const player = await env.user('jogador@example.test');
+  const other = await env.user('outro@example.test');
+  const post = (data) => ({ method: 'POST', data });
+  const patch = (data) => ({ method: 'PATCH', data });
+  assert.equal((await player.call('profile', patch({ name: 'Investigador' }))).body.user.name, 'Investigador');
+  const campaign = (await gm.call('campaigns', post({ name: 'Sem sessão' }))).body;
+  const path = 'campaigns/' + campaign.id;
+  const invite = (await gm.call(path + '/invites', post({ hours: 1, uses: 2 }))).body;
+  for (const member of [player, other]) assert.equal((await member.call('invites/' + invite.token, post({}))).status, 200);
+  const agent = (await player.call('characters', post({ data: sheet }))).body;
+  const char = 'characters/' + agent.id;
+  assert.equal((await player.call(path + '/link', post({ characterId: agent.id }))).status, 200);
+  const current = (await player.call(char)).body;
+  const data = { ...current.data, notes: 'Prova privada', attributes: { ...current.data.attributes, VIG: 3 } };
+  assert.equal((await player.call(char, patch({ version: current.version, data }))).status, 200);
+  const view = path + '/agent/' + agent.id;
+  assert.equal((await gm.call(view)).body.data.attributes.VIG, 3);
+  assert.equal((await gm.call(view)).body.data.notes, data.notes);
+  assert.equal((await other.call(view)).status, 404);
+  assert.equal((await other.call(char)).status, 404);
+  assert.ok(!JSON.stringify((await other.call(path)).body).includes(data.notes));
+  const threat = (await gm.call('threats', post({ data: { name: 'Espírito' } }))).body;
+  const edited = await gm.call('threats/' + threat.id, patch({ version: threat.version, data: { ...threat.data, name: 'Sentinela' } }));
+  assert.equal(edited.body.data.name, 'Sentinela');
+  assert.equal((await gm.call(path + '/creatures', post({ threatId: threat.id }))).status, 200);
+  assert.equal((await player.call(path + '/creatures')).status, 403);
+  assert.equal((await gm.call(path)).body.threats.length, 1);
+  for (const [who, url, opts] of [[gm, path + '/session', patch({ mode: 'active' })], [gm, path + '/mesa'], [player, char + '/connection'],
+    [player, 'events'], [player, 'presence', post({})], [gm, path + '/presence-threat']]) {
+    const r = await who.call(url, opts);
+    assert.equal(r.status, 503);
+    assert.equal(r.body.code, 'TABLE_UNAVAILABLE');
+  }
+  assert.equal((await gm.call(path)).body.session, 'idle');
+  assert.equal((await player.call('auth/me')).body.user.id, player.id);
+  const health = await (await fetch(env.origin + '/health/ready')).json();
+  assert.equal(health.ready, true);
+  assert.equal(health.multiplayer, 'disabled');
+  assert.deepEqual(health.connections, { websocket: 0, events: 0 });
+  const db = new DatabaseSync(filename, { readOnly: true });
+  try {
+    for (const table of ['tables', 'sheets', 'campaign_bridge']) assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ' + table).get().n, 0);
+    assert.equal(db.prepare('SELECT sheet_id FROM campaign_agents').get().sheet_id, null);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name IN ('outbox','encounters','server_secrets')").get().n, 0);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally { db.close(); }
+  assert.equal((await gm.call(path + '/member/' + player.id, { method: 'DELETE', data: {} })).status, 200);
+  assert.equal((await gm.call(view)).status, 404);
+  assert.equal((await player.call(char)).body.data.notes, data.notes);
+});
+
+test('retoma uma mesa antiga após editar e desvincular fichas com o multiplayer desligado', async () => {
+  const filename = join(tmpdir(), 'limiar-transicao-' + randomUUID() + '.sqlite');
+  let close;
+  const context = { after(fn) { close = fn; } };
+  try {
+    const initial = await setup(context, filename);
+    const master = await initial.user('retorno@example.test');
+    const { body: campaign } = await master.call('campaigns', { method: 'POST', data: { name: 'Retorno' } });
+    const path = 'campaigns/' + campaign.id;
+    const { body: agent } = await master.call('characters', { method: 'POST', data: { data: sheet } });
+    const char = 'characters/' + agent.id;
+    await master.call(path + '/link', { method: 'POST', data: { characterId: agent.id } });
+    const { body: first } = await master.call(path + '/mesa');
+    const original = first.sheets[0];
+    const added = await master.call(path + '/mesa', { method: 'PATCH', key: randomUUID(),
+      data: { expectedVersion: 0, command: { op: 'add-agent', id: original.id } } });
+    assert.equal(added.status, 200);
+    const restart = async (multiplayer) => {
+      await close();
+      close = null;
+      const env = await setup(context, filename, { multiplayer });
+      return (route, opts) => env.api(route, { ...opts, cookie: master.cookie });
+    };
+    const solo = await restart(false);
+    const current = (await solo(char)).body;
+    const data = { ...current.data, attributes: { ...current.data.attributes, VIG: 4 } };
+    assert.equal((await solo(char, { method: 'PATCH', data: { version: current.version, data } })).status, 200);
+    assert.equal((await solo(path + '/mesa')).status, 503);
+    const play = await restart(true);
+    const after = (await play(path + '/mesa')).body;
+    assert.equal(after.sheets[0].id, original.id);
+    assert.equal(after.sheets[0].sheet.attributes.VIG, 4);
+    assert.equal(after.sheets[0].version, original.version + 1);
+    assert.equal(after.encounter.state.participants[0].id, original.id);
+    const off = await restart(false);
+    assert.equal((await off(path + '/agent/' + agent.id, { method: 'DELETE', data: {} })).status, 200);
+    const last = await restart(true);
+    const board = (await last(path + '/mesa')).body;
+    assert.deepEqual(board.sheets, []);
+    assert.deepEqual(board.encounter.state.participants, []);
+    assert.equal((await last(char)).body.data.attributes.VIG, 4);
+  } finally {
+    await close?.();
+    for (const suffix of ['', '-wal', '-shm']) rmSync(filename + suffix, { force: true });
+  }
 });
 
 test('autoriza campanhas, expiração e reutilização dos convites e preserva ficha privada', async (t) => {
@@ -131,8 +234,8 @@ test('entrega eventos da campanha a membros conectados e permite reconectar', as
   assert.equal((await player.call('notifications')).body.items[0].message, 'Chegou o momento da sessão');
 });
 
-test('recupera os temas em outra sessão, preserva a privacidade e valida os dados', async (t) => {
-  const env = await setup(t);
+test('sem mesa, recupera os temas em outra sessão, preserva a privacidade e valida os dados', async (t) => {
+  const env = await setup(t, undefined, { multiplayer: false });
   const owner = await env.user('tema@example.test');
   const other = await env.user('outro-tema@example.test');
   const call = (data) => owner.call('appearance', { method: 'PUT', data });

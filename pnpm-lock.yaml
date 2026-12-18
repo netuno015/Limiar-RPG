@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      faye-websocket:
-        specifier: 0.11.4
-        version: 0.11.4
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
@@ -18,6 +15,10 @@ importers:
       playwright:
         specifier: 1.61.0
         version: 1.61.0
+    optionalDependencies:
+      faye-websocket:
+        specifier: 0.11.4
+        version: 0.11.4
 
 packages:
 
@@ -194,6 +195,7 @@ snapshots:
   faye-websocket@0.11.4:
     dependencies:
       websocket-driver: 0.8.3
+    optional: true
 
   find-up@4.1.0:
     dependencies:
@@ -205,7 +207,8 @@ snapshots:
 
   get-caller-file@2.0.5: {}
 
-  http-parser-js@0.5.10: {}
+  http-parser-js@0.5.10:
+    optional: true
 
   is-fullwidth-code-point@3.0.0: {}
 
@@ -245,7 +248,8 @@ snapshots:
 
   require-main-filename@2.0.0: {}
 
-  safe-buffer@5.2.1: {}
+  safe-buffer@5.2.1:
+    optional: true
 
   set-blocking@2.0.0: {}
 
@@ -264,8 +268,10 @@ snapshots:
       http-parser-js: 0.5.10
       safe-buffer: 5.2.1
       websocket-extensions: 0.3.0
+    optional: true
 
-  websocket-extensions@0.3.0: {}
+  websocket-extensions@0.3.0:
+    optional: true
 
   which-module@2.0.1: {}
 

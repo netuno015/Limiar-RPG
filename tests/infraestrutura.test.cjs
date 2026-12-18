@@ -14,6 +14,9 @@ const production = { NODE_ENV: 'production', RENDER_EXTERNAL_URL: 'https://jogo.
 test('produção exige origem HTTPS, dados persistentes e porta válida', () => {
   const local = config({});
   assert.equal(local.host, '127.0.0.1');
+  assert.equal(local.multiplayer, true);
+  assert.equal(config({ ...production, LIMIAR_MULTIPLAYER: 'off' }).multiplayer, false);
+  assert.throws(() => config({ LIMIAR_MULTIPLAYER: 'maybe' }), /MULTIPLAYER/);
   const deployed = config({ ...production, LIMIAR_PORT: '4173' });
   assert.equal(deployed.host, '0.0.0.0');
   assert.equal(deployed.port, 10000);
@@ -64,7 +67,7 @@ test('saúde separa API, banco, autenticação, mesa e e-mail sem registrar dado
   assert.equal(status.mail, 'error');
   assert.equal(status.database, 'ok');
   assert.equal(status.auth, 'ok');
-  assert.equal(status.multiplayer, 'ok');
+  assert.equal(status.multiplayer, 'idle');
   assert.equal(status.metrics.requests, 2);
   assert.equal((await get('/health/ready')).status, 200);
   assert.ok(logs.some((entry) => entry.service === 'mail' && entry.level === 'error'));
@@ -89,10 +92,26 @@ test('falha da autenticação tira prontidão sem derrubar liveness nem vazar SQ
   assert.equal((await get('/health/ready')).status, 200);
 });
 
+test('módulo de WebSocket ausente não bloqueia a plataforma nem a prontidão', async (t) => {
+  const previous = process.env.LIMIAR_WEBSOCKET;
+  process.env.LIMIAR_WEBSOCKET = './websocket-propositalmente-ausente.cjs';
+  t.after(() => {
+    if (previous === undefined) delete process.env.LIMIAR_WEBSOCKET;
+    else process.env.LIMIAR_WEBSOCKET = previous;
+  });
+  const { get } = await start(t);
+  assert.equal((await (await get('/health/ready')).json()).multiplayer, 'idle');
+  assert.equal((await get('/api/tables')).status, 503);
+  const status = await (await get('/health/ready')).json();
+  assert.equal(status.multiplayer, 'degraded');
+  assert.equal(status.ready, true);
+  assert.equal((await get('/api/platform/auth/me')).status, 200);
+});
+
 test('cookie HTTPS, renovação com limite absoluto, expiração e logout', async (t) => {
   let now = Date.now(), token;
   const { publicUrl } = config(production);
-  const { post, get } = await start(t, { publicUrl, now: () => now, mailer: async (mail) => { token = mail.token; } });
+  const { post, get } = await start(t, { publicUrl, multiplayer: false, now: () => now, mailer: async (mail) => { token = mail.token; } });
   const password = 'teste de renovação';
   const email = 'usuario@example.invalid';
   const day = 86400000;
@@ -106,7 +125,7 @@ test('cookie HTTPS, renovação com limite absoluto, expiração e logout', asyn
   const session = { ...origin, cookie: cookie.split(';')[0] };
   for (const days of [20, 20, 20, 20]) {
     now += days * day;
-    assert.equal((await post('presence', { away: false }, session)).status, 200);
+    assert.equal((await post('auth/renew', {}, session)).status, 200);
   }
   now += 11 * day;
   assert.equal((await (await get('/api/platform/campaigns', session)).json()).code, 'SESSION_EXPIRED');

@@ -6,7 +6,7 @@
   const rules = window.LimiarRules;
   const { motor, rituals } = rules;
   const catalog = window.LimiarFichaEditor;
-  const live = window.LimiarMesa;
+  const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
   const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
@@ -70,6 +70,9 @@
   const makeId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   const storage = readStorage();
   const state = storage;
+  // Preservar credenciais de mesas locais sem reabrir conexões na inicialização.
+  const pausedSessions = state.liveSessions;
+  state.liveSessions = {};
   let character = state.characters.find((agent) => agent.id === state.active) || state.characters[0];
   let page = 'sheet';
   let tab = 'combate';
@@ -252,7 +255,7 @@
     try {
       const local = state.characters.filter((agent) => !agent.cloud);
       const sessions = Object.fromEntries(Object.entries(state.liveSessions).filter(([, item]) => !item.platform));
-      localStorage.setItem(storageKey, JSON.stringify({ ...state, characters: local, liveSessions: sessions }));
+      localStorage.setItem(storageKey, JSON.stringify({ ...state, characters: local, liveSessions: { ...pausedSessions, ...sessions } }));
       const pending = state.liveSessions[character.id]?.queue.length;
       if (pending) $('#save-status').textContent = `${pending} ${pending === 1 ? 'alteração' : 'alterações'} aguardando a mesa`;
       else if (character.cloud) window.LimiarPlatform?.saveAgent(character);
@@ -719,9 +722,9 @@
     const session = state.liveSessions[agent.id];
     try {
       let roll;
-      if (live.available && session) {
+      if (apiClient.available && session) {
         await ensureSynced(agent.id, session);
-        roll = await live.api(live.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { ...payload, label } });
+        roll = await apiClient.api(window.LimiarMesa.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { ...payload, label } });
       } else {
         roll = payload.attribute ? rules.rollSheetCheck(agent, payload.attribute, payload.bonus || 0, payload.penalty || 0, Math.random, payload.finalBonus) : payload.components ? rules.rollWeaponDamage(payload.components, Math.random, 1, '', { sheet: agent, weapon: true }) : rules.rollFormula(payload.expression);
       }
@@ -788,10 +791,10 @@
     const ritual = agent.rituals.find((item) => item.id === id);
     if (!ritual) return;
     const session = state.liveSessions[agent.id];
-    const send = session && liveSubmission(live.sheetPath(session, 'actions'), session.ownerToken);
+    const send = session && liveSubmission(window.LimiarMesa.sheetPath(session, 'actions'), session.ownerToken);
     catalog.castPreview(editorHost, agent, ritual, version, (confirmed) => {
       const spell = rituals.cast(agent, ritual, version, rules, confirmed);
-      if (!session || !live.available) {
+      if (!session || !apiClient.available) {
         const outcome = rules.resolveAction(agent, spell);
         if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label });
         showActionResult(outcome);
@@ -821,12 +824,12 @@
     if (attack && ((!skill && !item.attribute) || skill && skillLocked(skill))) throw new Error('Selecione uma perícia disponível ou um atributo para este ataque.');
     const agent = character;
     const session = state.liveSessions[agent.id];
-    const send = session && liveSubmission(live.sheetPath(session, 'actions'), session.ownerToken);
+    const send = session && liveSubmission(window.LimiarMesa.sheetPath(session, 'actions'), session.ownerToken);
     const extra = field('difficulty', 'Classe de dificuldade (CD)', '', 'number', { max: 999, placeholder: 'Opcional', wide: true }) + (item.components?.some((part) => part.condition === 'manual') ? '<label class="checkline"><input type="checkbox" name="conditional">A condição para o dano adicional foi atendida</label>' : '');
     openDialog(`Ataque · ${item.name}`, `<form><p>Custo de ${item.pdCost} PD. Disponíveis neste turno: ${rules.combatBudget(agent)}.</p>${extra}<p class="form-error dice-error" role="alert"></p><div class="form-actions"><button class="button primary" type="submit">Resolver</button></div></form>`, ({ difficulty, conditional }) => {
       const includeConditional = conditional === 'on';
       const command = rules.weaponAction(agent, item, difficulty === '' ? null : Number(difficulty), includeConditional);
-      if (!live.available || !session) {
+      if (!apiClient.available || !session) {
         const result = rules.resolveAction(agent, command);
         if (result.cost) resourceChange({ kind: 'combat', op: 'spend', amount: result.cost, name: result.label });
         showActionResult(result);
@@ -1031,7 +1034,27 @@
     renderIdentity(); renderAttributes(); renderResources(); renderProgress(); renderDefense(); renderSkills(); renderTabs(); renderPlay(); renderHistory(); syncZoom(); syncAccent();
   }
 
+  function pausePlayer() {
+    const id = character.id;
+    const session = state.liveSessions[id];
+    if (!session) return;
+    stopPlayerSocket?.();
+    stopPlayerSocket = undefined;
+    clearTimeout(syncing.get(id)?.timer);
+    syncing.delete(id);
+    if (session.platform) {
+      persistCloudQueue(session);
+      window.LimiarPlatform?.bindingClosed(id);
+    } else pausedSessions[id] = session;
+    delete state.liveSessions[id];
+  }
+
   function openPage(next) {
+    if (next !== 'sheet') {
+      if (saveTimer !== undefined) saveNow();
+      pausePlayer();
+    }
+    window.LimiarPlatform?.navigate(next, next === 'sheet' && state.liveSessions[character.id]?.platform);
     closeWizard?.(); closeWizard = null;
     page = next;
     $('#sheet').hidden = page !== 'sheet';
@@ -1050,7 +1073,10 @@
   function openAgent(id) {
     const selected = state.characters.find((agent) => agent.id === id);
     if (!selected) return;
-    if (character !== selected && saveTimer !== undefined) saveNow();
+    if (character !== selected) {
+      if (saveTimer !== undefined) saveNow();
+      if (character.id !== selected.id) pausePlayer();
+    }
     character = selected;
     state.active = selected.id;
     if (location.hash.startsWith('#ficha=')) history.replaceState(null, '', location.href.split('#')[0]);
@@ -1064,6 +1090,9 @@
   }
 
   function newAgent(onExit) {
+    if (saveTimer !== undefined) saveNow();
+    pausePlayer();
+    window.LimiarPlatform?.navigate('criacao');
     page = 'criacao';
     $('#sheet').hidden = true;
     const root = $('#module');
@@ -1128,7 +1157,7 @@
   function refreshPlayer(agentId) {
     const session = state.liveSessions[agentId];
     if (!session) return;
-    const request = session.platform ? live.api(`platform/characters/${session.platform}/connection`).then(({ connection }) => connection) : live.api(`sheets/${session.id}`, { token: session.ownerToken });
+    const request = session.platform ? apiClient.api(`platform/characters/${session.platform}/connection`).then(({ connection }) => connection) : apiClient.api(`sheets/${session.id}`, { token: session.ownerToken });
     return request.then((result) => {
       if (result && state.liveSessions[agentId] === session) updatePlayer(agentId, result);
       else if (result === null && session.platform) disconnectCampaignSheet(agentId, session);
@@ -1170,7 +1199,7 @@
   }
 
   function queueFlush(agentId, delay) {
-    if (!live.available) return;
+    if (!apiClient.available) return;
     if (!syncing.has(agentId)) syncing.set(agentId, { busy: false, attempts: 0 });
     const job = syncing.get(agentId);
     if (job.busy) return;
@@ -1190,7 +1219,7 @@
         item.version ??= session.base.version;
         persistCloudQueue(session);
         try {
-          const result = await live.update(session, item);
+          const result = await window.LimiarMesa.update(session, item);
           if (state.liveSessions[agentId] !== session) return;
           job.attempts = 0;
           session.queue.shift();
@@ -1208,7 +1237,7 @@
             toast(error.message, true);
             continue;
           }
-          delay = [401, 403, 404].includes(error.status) ? -1 : live.retryDelay(job.attempts++);
+          delay = [401, 403, 404].includes(error.status) || job.attempts >= 3 ? -1 : apiClient.retryDelay(job.attempts++);
           if (delay < 0) toast(error.message, true);
           break;
         }
@@ -1232,7 +1261,7 @@
     stopPlayerSocket?.();
     const agentId = character.id;
     const session = state.liveSessions[agentId];
-    if (!live.available || !session) return;
+    if (!apiClient.available || !session) return;
     if (session.platform) {
       stopPlayerSocket = platformEvents(session.tableId, async (detail) => {
         if (detail?.revoked) return disconnectCampaignSheet(agentId, session);
@@ -1243,7 +1272,7 @@
       if (session.queue.length) queueFlush(agentId, 0);
       return;
     }
-    stopPlayerSocket = live.subscribe({ tableId: session.tableId, sheetId: session.id, token: session.ownerToken }, (event) => {
+    stopPlayerSocket = window.LimiarMesa.subscribe({ tableId: session.tableId, sheetId: session.id, token: session.ownerToken }, (event) => {
       if (event.type === 'ready' || (event.type === 'sheet.updated' && event.version > session.base.version)) refreshPlayer(agentId);
       if (event.type === 'ready' || event.type === 'encounter.updated') refreshEncounter(agentId);
       if (event.type === 'ready' && session.queue.length) queueFlush(agentId, 0);
@@ -1257,7 +1286,7 @@
     const session = state.liveSessions[agentId];
     if (!session) return;
     try {
-      const encounter = session.platform ? (await live.api(`platform/campaigns/${session.tableId}/mesa`)).encounter : await live.api(`tables/${session.tableId}/encounter?sheetId=${session.id}`, { token: session.ownerToken });
+      const encounter = session.platform ? (await apiClient.api(`platform/campaigns/${session.tableId}/mesa`)).encounter : await apiClient.api(`tables/${session.tableId}/encounter?sheetId=${session.id}`, { token: session.ownerToken });
       if (state.liveSessions[agentId] !== session || encounter.version < (session.encounter?.version ?? -1)) return;
       session.encounter = encounter;
       if (character.id === agentId) renderCombatAutomation();
@@ -1283,18 +1312,31 @@
     return (data) => {
       const next = JSON.stringify(data);
       if (payload !== next) { payload = next; key = makeId(); }
-      return live.api(path, { token, method: 'POST', key, data });
+      return apiClient.api(path, { token, method: 'POST', key, data });
     };
   }
 
-  function manageTable() {
-    if (live.staticHost) {
-      openDialog('Mesa ao vivo', `<p>${escapeHtml(live.staticMessage)}</p>`);
+  async function manageTable() {
+    if (apiClient.staticHost) {
+      openDialog('Mesa ao vivo', `<p>${escapeHtml(apiClient.staticMessage)}</p>`);
       return;
     }
+    if (character.cloud) {
+      if (state.liveSessions[character.id]?.platform) return window.LimiarPlatform.leavePlay();
+      return window.LimiarPlatform.playCampaign(character.id);
+    }
+    const selected = character;
+    if (apiClient.available) {
+      try { await apiClient.loadTable(); } catch (error) { toast(error.message, true); return; }
+    }
+    if (selected !== character || page !== 'sheet') return;
+    if (!state.liveSessions[character.id] && pausedSessions[character.id]) {
+      state.liveSessions[character.id] = pausedSessions[character.id];
+      delete pausedSessions[character.id];
+      connectPlayer();
+    }
     const session = state.liveSessions[character.id];
-    if (session?.platform) { window.LimiarPlatform.openCampaign(session.tableId, 'mesa'); return; }
-    if (session && live.available) {
+    if (session && apiClient.available) {
       const base = location.href.split('#')[0];
       const masterUrl = `${base}#mesa=${session.tableId}.${session.masterToken}`;
       const inviteUrl = `${base}#convite=${session.tableId}.${session.inviteToken}`;
@@ -1305,7 +1347,7 @@
       openDialog(session.tableName || 'Mesa ao vivo', `<p>${session.queue.length ? `${session.queue.length} alterações aguardando sincronização.` : 'Vida, Determinação e os dados usados nas fórmulas estão vinculados a esta mesa.'}</p>${links}`);
       return;
     }
-    if (!live.available) {
+    if (!apiClient.available) {
       openDialog('Mesa ao vivo', '<p>Abra o site do servidor Limiar para compartilhar as barras em tempo real.</p>');
       return;
     }
@@ -1324,7 +1366,12 @@
     if (submit.disabled) return;
     submit.disabled = true;
     try { const result = await send(); success(result, dialog.open && submit.isConnected); }
-    catch (error) { if (errorField?.isConnected) errorField.textContent = error.message; else toast(error.message, true); }
+    catch (error) {
+      if (errorField?.isConnected && (error.transient || error.data?.code === 'TABLE_UNAVAILABLE')) {
+        apiClient.tableFailure(errorField, submit, () => dialog.close());
+      } else if (errorField?.isConnected) errorField.textContent = error.message;
+      else toast(error.message, true);
+    }
     finally { submit.disabled = false; }
   }
 
@@ -1335,7 +1382,7 @@
     button.disabled = true;
     session.controlRequest ??= makeId();
     try {
-      const result = await live.api(`tables/${session.tableId}/control`, { token: session.ownerToken, method: 'POST', data: {}, key: session.controlRequest });
+      const result = await apiClient.api(`tables/${session.tableId}/control`, { token: session.ownerToken, method: 'POST', data: {}, key: session.controlRequest });
       session.controlToken = result.controlToken;
       delete session.controlRequest;
       saveNow();
@@ -1378,7 +1425,7 @@
   }
 
   function sendEncounter(view, command, key) {
-    return live.api(view.platform ? `platform/campaigns/${view.tableId}/mesa` : `tables/${view.tableId}/encounter`, { method: 'PATCH', token: view.token, key,
+    return apiClient.api(view.platform ? `platform/campaigns/${view.tableId}/mesa` : `tables/${view.tableId}/encounter`, { method: 'PATCH', token: view.token, key,
       data: { expectedVersion: view.data.encounter.version, command } });
   }
 
@@ -1440,7 +1487,7 @@
     const applyRoll = lastDamage && enc?.status === 'active' && masterView.data.canManageEncounter ?
       `<div class="combat-actions">${makeButton(`Aplicar dano rolado (${lastDamage.total})`, 'encounter-form', `roll-damage:${lastDamage.id}`, 'swords', 'outline-accent')}</div>` : '';
     const rollHistory = rolls.length ? `${applyRoll}<details class="encounter-log"><summary>Rolagens da mesa</summary>${rollList(rolls.slice(0, 12).map((roll) => ({ ...roll, label: `${roll.agent} · ${roll.label}` })))}</details>` : '';
-    body.innerHTML = `<p>${escapeHtml(masterView.error || [masterView.data?.tableName, masterView.connected ? 'Conectado ao vivo' : live.labels[masterView.state || 'connecting']].filter(Boolean).join(' · '))}</p>
+    body.innerHTML = `<p>${escapeHtml(masterView.error || [masterView.data?.tableName, masterView.connected ? 'Conectado ao vivo' : window.LimiarMesa.labels[masterView.state || 'connecting']].filter(Boolean).join(' · '))}</p>
       ${encounterPanel(masterView, rows)}
       <div class="entry-list">${rows.map(({ id, sheet, version }) => {
         const values = rules.resourceValues(sheet);
@@ -1456,7 +1503,7 @@
     openDialog('Painel do mestre', '<div id="master-content" aria-live="polite"><p>Conectando à mesa…</p></div>');
     const refresh = async () => {
       try {
-        const next = await live.api(view.platform ? `platform/campaigns/${view.tableId}/mesa` : `tables/${view.tableId}`, { token: view.token });
+        const next = await apiClient.api(view.platform ? `platform/campaigns/${view.tableId}/mesa` : `tables/${view.tableId}`, { token: view.token });
         if (view.data?.encounter.version > next.encounter.version) next.encounter = view.data.encounter;
         const prior = new Map((view.data?.sheets || []).map((item) => [item.id, item]));
         next.sheets = next.sheets.map((item) => prior.get(item.id)?.version > item.version ? prior.get(item.id) : item);
@@ -1485,7 +1532,7 @@
       stopMasterSocket = () => { unsubscribe(); window.removeEventListener('limiar-connection', status); };
       return;
     }
-    stopMasterSocket = live.subscribe(credentials, (event) => {
+    stopMasterSocket = window.LimiarMesa.subscribe(credentials, (event) => {
       if (['ready', 'sheet.updated', 'encounter.updated', 'roll.created'].includes(event.type)) refresh();
       if (event.type === 'roll.created') { view.roll = `${event.agent} · ${event.label || event.roll.formula} = ${event.roll.total}`; renderMasterView(); }
     }, (connected, state) => { view.connected = connected; view.state = state; renderMasterView(); });
@@ -1497,13 +1544,15 @@
     return () => window.removeEventListener('limiar-live', handle);
   }
 
-  function readTableLink() {
-    if (!live.available) return;
+  async function readTableLink() {
+    if (!apiClient.available) return;
     const link = location.hash.match(/^#(mesa|controle|convite)=([\da-f-]{36})\.([\w-]{43})$/);
     if (!link) return;
+    try { await apiClient.loadTable(); } catch (error) { toast(error.message, true); return; }
+    if (location.hash !== link[0]) return;
     const [, role, tableId, token] = link;
     if (role !== 'convite') { showMaster({ tableId, token }); return; }
-    if (state.liveSessions[character.id]) { toast('A ficha atual já está vinculada a uma mesa. Selecione outro agente para aceitar o convite.', true); return; }
+    if (state.liveSessions[character.id] || pausedSessions[character.id]) { toast('A ficha atual já está vinculada a uma mesa. Selecione outro agente para aceitar o convite.', true); return; }
     const agent = character;
     const join = liveSubmission(`tables/${tableId}/sheets`, token);
     openDialog('Convite de jogador', `<form><p>Vincular ${escapeHtml(agent.identity.name)} à mesa e compartilhar seus recursos com o mestre?</p><p class="form-error dice-error" role="alert"></p><div class="form-actions"><button class="button primary" type="submit">Vincular ficha</button></div></form>`, () => submitLive(
@@ -1699,7 +1748,7 @@
       const view = masterView;
       if (!view) return;
       try {
-        const result = await live.api(`sheets/${id}`, { token: view.token });
+        const result = await apiClient.api(`sheets/${id}`, { token: view.token });
         if (masterView !== view || !dialog.open) return;
         openDialog(`Histórico · ${result.sheet.identity.name}`, `${resourceLogList(result.events.reverse())}<div class="form-actions">${makeButton('Voltar à mesa', 'master-back')}</div>`);
       } catch (error) { toast(error.message, true); }
@@ -1728,6 +1777,7 @@
     'delete-agent': () => confirmAction('Excluir ficha', `Excluir ${character.identity.name} deste dispositivo?`, () => {
       state.characters = state.characters.filter(({ id }) => id !== character.id);
       delete state.liveSessions[character.id];
+      delete pausedSessions[character.id];
       if (!state.characters.length) state.characters.push(initialAgent());
       openAgent(state.characters[0].id); openPage('agentes');
     }),
@@ -1880,7 +1930,7 @@
     try {
       const expression = input.value;
       rules.parseDice(expression);
-      const result = live.available && session ? await live.api(live.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { expression } }) : rules.rollFormula(expression);
+      const result = apiClient.available && session ? await apiClient.api(window.LimiarMesa.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { expression } }) : rules.rollFormula(expression);
       if (input.isConnected) { recordRoll('Rolagem livre', { ...result, expression }); error.hidden = true; }
     }
     catch (problem) { error.textContent = problem.message; error.hidden = false; }
@@ -2027,6 +2077,7 @@
     cloudStatus(agent, message) {
       if (agent === character && !state.liveSessions[agent.id]?.queue.length) $('#save-status').textContent = message;
     },
+    isOpen: (id) => page === 'sheet' && character.id === id,
     pending: (id) => state.liveSessions[id]?.queue.length || 0,
   };
   function applyPreferences() {
@@ -2052,6 +2103,5 @@
   updateMobile();
   $('#sheet').removeAttribute('data-loading');
   readSharedLink();
-  connectPlayer();
   readTableLink();
 })();

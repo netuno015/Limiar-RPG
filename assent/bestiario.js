@@ -5,7 +5,7 @@
   const domain = window.LimiarAmeacas;
   const { esc, icon, toast } = host;
   const $ = (query, root = document) => root.querySelector(query);
-  const request = (path, options) => window.LimiarMesa.api(`platform/${path}`, options);
+  const request = (path, options) => window.LimiarApi.api(`platform/${path}`, options);
   const createId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(20)), (value) => value.toString(16).padStart(2, '0')).join('');
   const storePrefix = 'limiar-bestiario-draft-v1';
   const elements = { conhecimento: 'eye', sangue: 'heart', morte: 'activity', energia: 'bolt', medo: 'pentagon' };
@@ -572,7 +572,12 @@
     const submit = $('button[type="submit"]', current);
     current.dataset.busy = 'true'; if (submit) submit.disabled = true;
     try { await formAction(Object.fromEntries(new FormData(current))); }
-    catch (error) { const target = $('.creature-editor-footer .form-error', current) || $('.form-error:last-of-type', current); if (target) target.textContent = error.message; else toast(error.message, true); }
+    catch (error) {
+      const target = $('.creature-editor-footer .form-error', current) || $('.form-error:last-of-type', current);
+      if (target && submit && error.data?.code === 'TABLE_UNAVAILABLE') window.LimiarApi.tableFailure(target, submit, () => sheetDialog.close());
+      else if (target) target.textContent = error.message;
+      else toast(error.message, true);
+    }
     finally { delete current.dataset.busy; if (submit) submit.disabled = false; }
   });
   document.addEventListener('input', (event) => {

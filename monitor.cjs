@@ -1,7 +1,7 @@
 'use strict';
 
 function monitor({ db, log, mailer }) {
-  const status = { mail: mailer ? 'configured' : 'unconfigured', events: 'starting', outbox: 'starting' };
+  const status = { mail: mailer ? 'configured' : 'unconfigured', events: 'idle', outbox: 'idle' };
   let total = 0, failures = 0, elapsed = 0;
   function report(service, ok) {
     if (!ok && status[service] !== 'error') log({ level: 'error', service, event: 'unavailable' });
@@ -24,28 +24,27 @@ function monitor({ db, log, mailer }) {
       if (req.method !== 'GET' || status >= 400) log({ level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', service, method: req.method, status, ms });
     });
   }
-  function check({ sockets, events, shuttingDown }) {
+  function check({ multiplayer, sockets, events, shuttingDown }) {
     const start = performance.now();
     const query = (sql) => {
       try { db.prepare(sql).get(); return true; } catch { return false; }
     };
-    let database = query('SELECT 1 FROM server_secrets LIMIT 1') && !db.isTransaction;
+    let database = query('SELECT version FROM characters LIMIT 1') && !db.isTransaction;
     // Verifica a possibilidade de gravar sem mudar a base nem tocar numa transação da aplicação.
     if (database) {
-      try { db.exec('BEGIN IMMEDIATE; UPDATE server_secrets SET secret=secret WHERE 0; ROLLBACK;'); }
+      try { db.exec('BEGIN IMMEDIATE; UPDATE characters SET version=version WHERE 0; ROLLBACK;'); }
       catch {
         if (db.isTransaction) db.exec('ROLLBACK');
         database = false;
       }
     }
     const auth = database && query('SELECT s.expires_at, s.absolute_expiry, s.remember, p.verified_at FROM account_sessions s JOIN profiles p ON p.id=s.profile_id LIMIT 1');
-    const room = database && query('SELECT version FROM encounters LIMIT 1');
     const ready = auth && !shuttingDown;
-    const realtime = room && status.outbox === 'ok' && status.events === 'ok' && sockets < 250 && events < 150;
+    if (multiplayer === 'ok' && (status.outbox === 'error' || status.events === 'error' || sockets >= 250 || events >= 150)) multiplayer = 'degraded';
     return {
-      service: 'limiar', ready, status: !ready ? 'unavailable' : realtime && ['ok', 'configured'].includes(status.mail) ? 'ok' : 'degraded',
+      service: 'limiar', ready, status: !ready ? 'unavailable' : multiplayer !== 'degraded' && ['ok', 'configured'].includes(status.mail) ? 'ok' : 'degraded',
       api: shuttingDown ? 'stopping' : 'ok', database: database ? 'ok' : 'error', auth: auth ? 'ok' : 'error',
-      mail: status.mail, multiplayer: realtime ? 'ok' : 'degraded', outbox: status.outbox, events: status.events,
+      mail: status.mail, multiplayer, outbox: status.outbox, events: status.events,
       connections: { websocket: sockets, events },
       metrics: { requests: total, errors5xx: failures, errorRate: total ? failures / total : 0,
         meanResponseMs: total ? Math.round(elapsed / total) : 0, probeMs: Math.round((performance.now() - start) * 100) / 100 },

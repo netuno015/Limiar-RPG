@@ -3,7 +3,7 @@
 
   const themes = window.LimiarTemas;
   const host = window.LimiarHost;
-  const request = (options) => window.LimiarMesa.api('platform/appearance', options);
+  const request = (options) => window.LimiarApi.api('platform/appearance', options);
   const esc = host.esc;
   const copy = (value) => structuredClone(value);
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);

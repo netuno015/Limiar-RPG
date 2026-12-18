@@ -9,6 +9,8 @@ const { createLimiarServer } = require('../server.cjs');
 const site = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 const launchOptions = process.env.LIMIAR_BROWSER ? { executablePath: process.env.LIMIAR_BROWSER } : {};
 
+const isRealtime = (url) => /\/(?:mesa\.js|live|events|presence|mesa|connection|rolls|combat|actions|revelations|presence-threat|tables|sheets|session)(?:\/|\?|$)/.test(new URL(url).pathname) && !url.includes('/campanhas/');
+
 test('login com eventos fora do ar, ressincronização de Vida e PD e repetição segura de rolagem', async () => {
   const deliveries = [];
   const app = createLimiarServer({ mailer: async (mail) => deliveries.push(mail) });
@@ -41,28 +43,39 @@ test('login com eventos fora do ar, ressincronização de Vida e PD e repetiçã
     const campaign = await send(master, 'campaigns', { name: 'Ensaio de recuperação' });
     const prefix = `campaigns/${campaign.id}`;
     const invitation = await send(master, prefix + '/invites', { hours: 1, uses: 1 });
-    await player.route('**/api/platform/events', (route) => route.abort());
+    const liveTraffic = [];
+    player.on('request', (request) => { if (isRealtime(request.url())) liveTraffic.push(request.url()); });
+    await player.route('**/api/platform/events*', (route) => route.abort());
     await player.goto(origin);
     await player.getByRole('button', { name: 'Perfil', exact: true }).click();
     await player.getByLabel('E-mail', { exact: true }).fill('agente@exemplo.test');
     await player.getByLabel('Senha', { exact: true }).fill(password);
     await player.getByRole('button', { name: 'Entrar', exact: true }).click();
     await player.getByRole('heading', { name: 'Agente', exact: true }).waitFor();
-    await player.getByText(/A mesa está temporariamente indisponível/).waitFor();
+    assert.deepEqual(liveTraffic, []);
     await send(player, 'invites/' + invitation.token, {});
     const agent = await send(player, 'characters', { data: { identity: { name: 'Agente em missão', class: 'Combatente', origin: 'Investigação' }, attributes: { VIG: 2, PRE: 2 } } });
     await send(player, prefix + '/link', { characterId: agent.id });
-    await send(master, prefix + '/session', { mode: 'active' }, 'PATCH');
-    await master.goto(`${origin}/campanhas/${campaign.id}/agentes`);
-    await master.locator('[data-state=connected]').waitFor();
-    await master.locator('.campaign-meter').first().waitFor();
-    await player.unroute('**/api/platform/events');
-    await player.getByRole('button', { name: 'Tentar novamente' }).first().click();
+    const campaignUrl = `${origin}/campanhas/${campaign.id}/agentes`;
+    await master.goto(campaignUrl);
+    await master.getByRole('button', { name: 'Iniciar mesa' }).click();
+    await master.getByRole('button', { name: 'Abrir encontro' }).click();
+    const values = async () => {
+      const content = await master.locator('#master-content').innerText();
+      const match = /Vida (\d+)\/\d+ · Determinação (\d+)\//.exec(content);
+      return match?.slice(1).map(Number) || [];
+    };
+    await master.locator('#master-content').getByText(/Vida \d+\//).waitFor();
+    await player.goto(campaignUrl);
+    await player.getByRole('button', { name: 'Acessar minha ficha' }).waitFor();
+    assert.deepEqual(liveTraffic, []);
+    await player.getByRole('button', { name: 'Entrar na mesa' }).click();
+    await player.getByRole('heading', { name: 'Mesa virtual temporariamente indisponível' }).waitFor();
+    await player.unroute('**/api/platform/events*');
+    await player.getByRole('button', { name: 'Tentar novamente' }).click();
+    await player.getByRole('button', { name: 'Jogar com Agente em missão' }).click();
     await player.locator('[data-state=connected]').waitFor();
-    await player.goto(`${origin}/campanhas/${campaign.id}/agentes`);
-    await player.getByRole('button', { name: 'Acessar minha ficha' }).click();
-    await player.locator('[data-state=connected]').waitFor();
-    const values = () => master.locator('.campaign-meter progress').evaluateAll((bars) => bars.map((bar) => bar.value));
+    await player.locator('#dice-expression').waitFor();
     const [life, pd] = await values();
     assert.ok(life > 0 && pd > 0);
     const combatKeys = [];
@@ -82,8 +95,8 @@ test('login com eventos fora do ar, ressincronização de Vida e PD e repetiçã
     await player.context().setOffline(false);
     await player.locator('[data-state=connected]').waitFor();
     await master.waitForFunction(([hp, pd]) => {
-      const bars = document.querySelectorAll('.campaign-meter progress');
-      return bars[0]?.value === hp - 1 && bars[1]?.value === pd - 1;
+      const text = document.querySelector('#master-content').innerText;
+      return text.includes('Vida ' + (hp - 1) + '/') && text.includes('Determinação ' + (pd - 1) + '/');
     }, [life, pd]);
     assert.equal(combatKeys[0], combatKeys[1]);
     assert.notEqual(combatKeys[1], combatKeys[2]);
@@ -102,11 +115,23 @@ test('login com eventos fora do ar, ressincronização de Vida e PD e repetiçã
     const board = await (await master.request.get(api + prefix + '/mesa')).json();
     assert.equal(board.rolls.length, 1);
     assert.deepEqual(await values(), [life - 1, pd - 1]);
-    await player.reload();
+    await player.getByRole('button', { name: 'Voltar à campanha' }).click();
     await player.getByRole('button', { name: 'Acessar minha ficha' }).waitFor();
+    assert.equal(await player.locator('.connection-indicator').count(), 0);
+    liveTraffic.length = 0;
+    await player.getByRole('button', { name: 'Acessar minha ficha' }).click();
+    await player.locator('#dice-expression').fill('1d10');
+    await player.locator('#dice-form button[type=submit]').click();
+    await player.locator('#history-content .roll-result').first().waitFor();
+    await player.goto(campaignUrl.replace('/agentes', '/mesa'));
+    await player.getByRole('button', { name: 'Entrar na mesa' }).waitFor();
+    await player.reload();
+    await player.getByRole('button', { name: 'Entrar na mesa' }).waitFor();
+    assert.deepEqual(liveTraffic, []);
+    assert.equal(await player.locator('.connection-indicator').count(), 0);
     const sibling = await player.context().newPage();
     await sibling.goto(origin + '/campanhas');
-    await sibling.locator('[data-state=connected]').waitFor();
+    await sibling.getByRole('heading', { name: 'Ensaio de recuperação' }).waitFor();
     await player.getByRole('button', { name: 'Perfil', exact: true }).click();
     await player.getByRole('button', { name: 'Sair', exact: true }).click();
     await sibling.getByText(/Sua sessão expirou/).waitFor({ timeout: 5000 });
@@ -733,16 +758,23 @@ test('retoma rascunho, cria as três classes e remove os módulos antigos da nav
   } finally { await browser.close(); }
 });
 
-test('cadastro verificado, campanha e convites em duas contas pelo navegador', async () => {
+test('sem mesa, cadastro verificado, campanha e convites em duas contas pelo navegador', async () => {
   const deliveries = [];
-  const app = createLimiarServer({ mailer: async (mail) => { deliveries.push(mail); } });
+  const app = createLimiarServer({ multiplayer: false, mailer: async (mail) => { deliveries.push(mail); } });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const url = `http://127.0.0.1:${app.server.address().port}`;
   let browser;
   try {
     browser = await chromium.launch(launchOptions);
+    const traffic = [], errors = [];
+    const observe = (page) => {
+      page.on('request', (request) => { if (isRealtime(request.url())) traffic.push(new URL(request.url()).pathname); });
+      page.on('websocket', (socket) => traffic.push(socket.url()));
+      page.on('pageerror', (error) => errors.push(error.message));
+    };
     const register = async (page, name, email) => {
+      observe(page);
       await page.goto(url);
       await page.getByRole('button', { name: 'Perfil', exact: true }).click();
       await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
@@ -797,6 +829,34 @@ test('cadastro verificado, campanha e convites em duas contas pelo navegador', a
     await player.getByRole('button', { name: 'Selecionar Agente da campanha' }).click();
     await player.getByRole('button', { name: 'Confirmar vinculação' }).click();
     await player.getByRole('button', { name: 'Acessar minha ficha' }).waitFor();
+    await player.getByRole('button', { name: 'Acessar minha ficha' }).click();
+    await player.locator('#dice-expression').fill('1d20');
+    await player.locator('#dice-form button[type=submit]').click();
+    await player.locator('#history-content .roll-result').first().waitFor();
+    const beforeDamage = (await assigned.json()).data.resources.hp.current;
+    const [savedAgent] = await Promise.all([
+      player.waitForResponse((r) => r.url().includes('/platform/characters/') && r.request().method() === 'PATCH'),
+      player.locator('[data-value="hp:-1"]').click(),
+    ]);
+    assert.equal(savedAgent.status(), 200);
+    const updated = await savedAgent.json();
+    assert.equal(updated.data.resources.hp.current, beforeDamage - 1);
+    assert.match(updated.campaignId, /^[a-f0-9-]{36}$/);
+    await player.reload();
+    await player.getByRole('button', { name: 'Perfil de Jogadora de navegador' }).waitFor();
+    const anotherDevice = await browser.newPage();
+    observe(anotherDevice);
+    const login = async () => {
+      const response = await anotherDevice.request.post(url + '/api/platform/auth/login', { data: { email: 'player@browser.test', password: 'passphrase longa para teste' } });
+      assert.equal(response.status(), 200);
+      const restored = await (await anotherDevice.request.get(url + '/api/platform/characters/' + updated.id)).json();
+      assert.deepEqual(restored.data.resources, updated.data.resources);
+      assert.equal(restored.campaignId, updated.campaignId);
+    };
+    await login();
+    assert.equal((await anotherDevice.request.post(url + '/api/platform/auth/logout', { data: {} })).status(), 200);
+    assert.equal((await anotherDevice.request.get(url + '/api/platform/characters')).status(), 401);
+    await login();
     await gm.getByRole('button', { name: 'Voltar às campanhas' }).click();
     await gm.locator('.campaign-card').filter({ hasText: 'Arquivo paranormal' }).getByRole('button', { name: 'Acessar', exact: true }).click();
     await gm.waitForURL(/\/campanhas\/[a-f0-9-]{36}\/agentes$/);
@@ -816,12 +876,28 @@ test('cadastro verificado, campanha e convites em duas contas pelo navegador', a
     assert.equal(await player.locator('html').getAttribute('data-limiar-theme'), null);
 
     const secondDevice = await browser.newPage();
+    observe(secondDevice);
     await secondDevice.goto(url);
     await secondDevice.getByRole('button', { name: 'Perfil', exact: true }).click();
     await secondDevice.getByLabel('E-mail', { exact: true }).fill('mestre@browser.test');
     await secondDevice.getByLabel('Senha', { exact: true }).fill('passphrase longa para teste');
     await secondDevice.getByRole('button', { name: 'Entrar', exact: true }).click();
     await secondDevice.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#52E5AB');
+    assert.deepEqual(traffic, []);
+    assert.equal(await player.evaluate(() => window.LimiarMesa === undefined), true);
+    await gm.getByRole('button', { name: 'Campanhas', exact: true }).click();
+    await gm.getByRole('button', { name: 'Acessar', exact: true }).click();
+    await gm.getByRole('button', { name: 'Iniciar mesa' }).click();
+    const notice = gm.getByRole('heading', { name: 'Mesa virtual temporariamente indisponível' });
+    await notice.waitFor();
+    await gm.getByRole('button', { name: 'Tentar novamente' }).click();
+    await notice.waitFor();
+    await gm.getByRole('button', { name: 'Voltar à campanha' }).click();
+    await gm.getByRole('button', { name: 'Acessar ficha', exact: true }).waitFor();
+    assert.equal(await notice.count(), 0);
+    assert.equal(traffic.filter((path) => path.endsWith('/mesa')).length, 2);
+    assert.equal(traffic.filter((path) => !path.endsWith('/mesa') && !path.endsWith('/mesa.js')).length, 0);
+    assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
     await app.close();

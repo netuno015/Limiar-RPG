@@ -17,6 +17,8 @@ services:
         value: "24"
       - key: NODE_ENV
         value: production
+      - key: LIMIAR_MULTIPLAYER
+        value: "off"
       - key: LIMIAR_DATA
         value: /var/data
       - key: LIMIAR_PROXY_HOPS

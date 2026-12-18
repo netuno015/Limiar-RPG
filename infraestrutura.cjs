@@ -28,6 +28,8 @@ function config(env = process.env) {
     throw new Error('Em produção, use LIMIAR_DATA absoluto no volume persistente.');
   }
   const data = path.resolve(env.LIMIAR_DATA || path.join(__dirname, '.limiar'));
+  const multiplayer = env.LIMIAR_MULTIPLAYER ?? 'on';
+  if (!['on', 'off'].includes(multiplayer)) throw new Error('LIMIAR_MULTIPLAYER deve ser on ou off.');
   const proxyHops = env.LIMIAR_PROXY_HOPS || '0';
   if (!/^[0-5]$/.test(proxyHops)) throw new Error('LIMIAR_PROXY_HOPS deve ser um inteiro de 0 a 5.');
   for (const [a, b] of [['RESEND_KEY', 'MAIL_FROM'], ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET']]) {
@@ -35,7 +37,7 @@ function config(env = process.env) {
     const second = env['LIMIAR_' + b]?.trim();
     if ((first || second) && !(first && second && publicUrl)) throw new Error(`Confira LIMIAR_${a}, LIMIAR_${b} e a origem pública.`);
   }
-  return { production, host, port: Number(port), data, publicUrl, proxyHops: Number(proxyHops) };
+  return { production, multiplayer: multiplayer === 'on', host, port: Number(port), data, publicUrl, proxyHops: Number(proxyHops) };
 }
 
 // Só confiar nos saltos à direita adicionados pelos proxies que isolam o processo.

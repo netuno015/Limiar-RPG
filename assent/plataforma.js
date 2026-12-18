@@ -2,10 +2,10 @@
   'use strict';
 
   const host = window.LimiarHost;
-  const live = window.LimiarMesa;
+  const apiClient = window.LimiarApi;
   const $ = (query, root = document) => root.querySelector(query);
   const esc = host.esc;
-  const request = (path, options) => live.api(`platform/${path}`, options);
+  const request = (path, options) => apiClient.api(`platform/${path}`, options);
   const makeId = () => crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map((value) => value.toString(16).padStart(2, '0')).join('');
   const time = (value) => value ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
   const labels = { master: 'Mestre', player: 'Jogador', public: 'Pública', online: 'Online', offline: 'Offline', away: 'Ausente', session: 'Em sessão', idle: 'Preparação', active: 'Em sessão', paused: 'Pausada', finished: 'Finalizada' };
@@ -37,14 +37,14 @@
   let message = '';
   let mail = false;
   let providers = [];
-  let stopEvents;
-  let connectionState = 'connecting';
+  let table;
+  let connectionState = 'idle';
   let sessionVersion = 0;
   let bootVersion = 0;
   let bootFailure = '';
   let bootTimer;
   let bootAttempts = 0;
-  const channel = live.available && !live.staticHost && window.BroadcastChannel ? new BroadcastChannel('limiar-session') : null;
+  const channel = apiClient.available && !apiClient.staticHost && window.BroadcastChannel ? new BroadcastChannel('limiar-session') : null;
   let clock;
   let redrawTimer;
   let refreshId = 0;
@@ -66,8 +66,7 @@
     refreshId++;
     clearTimeout(bootTimer);
     clearTimeout(redrawTimer);
-    stopEvents?.();
-    stopEvents = undefined;
+    leaveTable();
     for (const entry of cache.values()) clearTimeout(entry.retry);
     agentQueue.clear();
     bootFailure = failure = message = '';
@@ -85,22 +84,116 @@
     authLabel();
     clearInterval(clock);
     campaignList = agents = campaign = notices = undefined;
-    if (user) {
-      const generation = sessionVersion;
-      let initial = true;
-      stopEvents = live.campaignStream(async () => {
-        if (initial) { initial = false; return; }
-        const data = await request('auth/me');
-        if (generation === sessionVersion && data.user?.id !== user.id) expire();
-      }, (detail) => {
-        if (!detail.campaignId) { ping(); retrySaves(); }
-        updateLive(detail);
-      }, (_, state) => {
+    if (user) clock = setInterval(renewSession, 15 * 60 * 1000);
+  }
+
+  function renewSession() {
+    if (!currentUser || document.hidden || navigator.onLine === false) return;
+    request('auth/renew', { method: 'POST', data: {} }).catch(() => {});
+  }
+
+  function leaveTable() {
+    const previous = table;
+    table = undefined;
+    clearTimeout(redrawTimer);
+    clearInterval(previous?.clock);
+    clearInterval(previous?.counter);
+    previous?.back?.remove();
+    previous?.stop?.();
+    tableExtras = {};
+    connectionState = 'idle';
+  }
+
+  function navigate(page, playing) {
+    if (playing && table?.agent === playing) return;
+    if (page !== 'campanhas' || campaignTab !== 'mesa') leaveTable();
+    if (page === 'sheet') mode = '';
+    if (currentUser && page !== 'campanhas' && location.pathname.startsWith('/campanhas')) history.pushState(null, '', '/');
+  }
+
+  function leavePlay() {
+    if (table) openCampaign(table.id);
+  }
+
+  async function playCampaign(id) {
+    const entry = cache.get(id);
+    if (!entry?.agent) return;
+    try { await saveAgent(entry.agent, { required: true }); }
+    catch (error) { host.toast(error.message, true); return; }
+    let result;
+    try { result = await request(`characters/${id}`); }
+    catch (error) { host.toast(error.message, true); return; }
+    if (cache.get(id) !== entry || !host.isOpen(id)) return;
+    if (!result.campaignId) {
+      host.toast('Vincule o agente a uma campanha para jogar ao vivo.');
+      openCampaigns();
+      return;
+    }
+    openCampaign(result.campaignId, 'mesa');
+  }
+
+  function unavailable(attempt) {
+    if (table !== attempt) return;
+    if (attempt.agent) {
+      connectionState = 'unavailable';
+      return;
+    }
+    leaveTable();
+    table = { id: attempt.id, failed: true, start: attempt.start };
+    draw();
+  }
+
+  async function tableDetails(attempt) {
+    const [reveal, presence] = await Promise.all(['revelations', 'presence-threat'].map((path) => request(`campaigns/${attempt.id}/${path}`)));
+    if (table === attempt) tableExtras = { reveal: reveal.items, presence: presence.items };
+  }
+
+  async function startTable(start) {
+    if (!campaign || campaign.archived || table?.connecting) return;
+    leaveTable();
+    if (campaignTab !== 'mesa') {
+      campaignTab = 'mesa';
+      history.pushState(null, '', `/campanhas/${campaignId}/mesa`);
+    }
+    const attempt = table = { id: campaignId, start, connecting: true };
+    draw();
+    try {
+      const service = await apiClient.loadTable();
+      if (table !== attempt) return;
+      await request(`campaigns/${attempt.id}/mesa`);
+      if (table !== attempt) return;
+      attempt.stop = service.campaignStream(attempt.id, async () => {
+        if (attempt.connected) await request(`campaigns/${attempt.id}/mesa`);
+      }, updateLive, async (connected, state) => {
+        if (table !== attempt) return;
         connectionState = state;
         window.dispatchEvent(new Event('limiar-connection'));
+        if (!connected) {
+          if (state === 'denied' || state === 'unavailable' || (!attempt.connected && state !== 'connecting')) unavailable(attempt);
+          return;
+        }
+        if (attempt.connected) { ping(); retrySaves(); updateLive({}); return; }
+        try {
+          await tableDetails(attempt);
+          if (table !== attempt) return;
+          if (start && campaign.session !== 'active') {
+            const updated = await request(`campaigns/${attempt.id}/session`, { method: 'PATCH', data: { mode: 'active' } });
+            if (table !== attempt) return;
+            campaign = updated;
+          }
+          attempt.connected = true;
+          attempt.connecting = false;
+          attempt.clock = setInterval(ping, 30000);
+          attempt.counter = setInterval(() => {
+            const target = $('[data-session-clock]');
+            if (target && campaign) target.textContent = elapsed(campaign);
+          }, 1000);
+          ping();
+          draw();
+        } catch { unavailable(attempt); }
       });
-      clock = setInterval(ping, 30000);
-    }
+      if (table !== attempt) attempt.stop();
+    } catch { unavailable(attempt); }
   }
 
   function expire() {
@@ -113,13 +206,14 @@
   }
 
   function ping() {
-    if (currentUser && navigator.onLine !== false) request('presence', { method: 'POST', data: { away: document.hidden } }).catch(() => {});
+    if (table?.connected && connectionState === 'connected' && currentUser && navigator.onLine !== false) request('presence', { method: 'POST', data: { away: document.hidden } }).catch(() => {});
   }
   document.addEventListener('visibilitychange', ping);
 
   function updateLive(detail) {
     window.dispatchEvent(new CustomEvent('limiar-live', { detail }));
     if (detail.revoked && detail.campaignId === campaignId) {
+      leaveTable();
       campaign = undefined; tableExtras = {}; privateView = null;
       window.LimiarBestiario?.revoke(detail.campaignId);
       if (dlg.open) dlg.close();
@@ -146,12 +240,13 @@
       window.LimiarBestiario.renderLibrary(area, currentUser);
       return true;
     }
-    if (!live.available || (page !== 'perfil' && !currentUser) || !['perfil', 'campanhas', 'agentes'].includes(page)) { mode = ''; return false; }
+    if (!apiClient.available || (page !== 'perfil' && !currentUser) || !['perfil', 'campanhas', 'agentes'].includes(page)) { mode = ''; return false; }
     root = area;
     const next = { perfil: 'profile', campanhas: 'campaigns', agentes: 'agents' }[page];
-    if (next !== mode) { mode = next; failure = ''; message = ''; }
+    const changed = next !== mode;
+    if (changed) { mode = next; failure = ''; message = ''; }
     draw();
-    if (currentUser && (mode === 'campaigns' ? campaignId ? !campaign : !campaignList : mode === 'agents' ? !agents : !notices)) refresh();
+    if (currentUser && (changed || (mode === 'campaigns' ? campaignId ? !campaign : !campaignList : mode === 'agents' ? !agents : !notices))) refresh();
     return true;
   }
 
@@ -180,10 +275,12 @@
         if (requested !== refreshId) return;
         if (activeId) {
           campaign = data;
-          if (campaignTab === 'mesa' && !data.archived) {
-            const [reveal, presence] = await Promise.all([request(`campaigns/${activeId}/revelations`), request(`campaigns/${activeId}/presence-threat`)]);
+          if (data.archived) leaveTable();
+          if (campaignTab === 'mesa' && table?.connected) {
+            const attempt = table;
+            try { await tableDetails(attempt); }
+            catch { unavailable(attempt); }
             if (requested !== refreshId || campaignId !== activeId) return;
-            tableExtras = { reveal: reveal.items, presence: presence.items };
           }
         } else campaignList = data;
       } else if (activeMode === 'agents') {
@@ -196,15 +293,15 @@
       failure = '';
     } catch (error) {
       if (requested !== refreshId) return;
-      if (activeId && [401, 403, 404].includes(error.status)) { campaign = undefined; tableExtras = {}; if (dlg.open) dlg.close(); }
+      if (activeId && [401, 403, 404].includes(error.status)) { leaveTable(); campaign = undefined; tableExtras = {}; if (dlg.open) dlg.close(); }
       failure = error.message;
     }
     if (activeMode === mode && !dlg.open) draw();
   }
 
   function drawAuth() {
-    if (live.staticHost) {
-      root.innerHTML = `${backToSheet()}<section class="panel platform-panel"><h1>Perfil local</h1><p role="alert">${esc(live.staticMessage)}</p>
+    if (apiClient.staticHost) {
+      root.innerHTML = `${backToSheet()}<section class="panel platform-panel"><h1>Perfil local</h1><p role="alert">${esc(apiClient.staticMessage)}</p>
         <div class="action-row">${button('Tentar novamente', 'retry')}${button('Baixar backup local', 'backup')}</div></section>`;
       return;
     }
@@ -259,7 +356,7 @@
     const c = campaign;
     const cover = picture(c.cover);
     const master = c.role === 'master';
-    const tools = `${c.canInvite ? button('Convidar jogador', 'invite-list') : ''}${master ? button('Convidar agente', 'agent-invite') : ''}${master && ['idle', 'finished'].includes(c.session) ? button('Iniciar sessão', 'session', 'active', 'primary') : ''}`;
+    const tools = `${c.canInvite ? button('Convidar jogador', 'invite-list') : ''}${master ? button('Convidar agente', 'agent-invite') : ''}${!c.archived && campaignTab !== 'mesa' ? tableButton(c) : ''}`;
     root.innerHTML = `${button('Voltar às campanhas', 'campaign-back')}<header class="campaign-hero">${cover ? `<img src="${cover}" alt="" width="900" height="280">` : ''}<div>${status(c.archived ? 'Arquivada' : c.session)}<h1>${esc(c.name)}</h1><p>${esc(c.description)}</p><p>Mestre ${esc(c.master)} · ${c.membersCount}/${c.capacity} participantes · ${c.members.filter((item) => item.status !== 'offline').length} online</p><div class="action-row">${tools}</div></div></header>${errorBox()}
       <nav class="platform-tabs" aria-label="Áreas da campanha">${Object.entries(tabs).filter(([key]) => !['configuracoes', 'ameacas'].includes(key) || master).map(([key, label]) => `<button type="button" class="button ${key === campaignTab ? 'primary' : ''}" aria-pressed="${key === campaignTab}" data-platform="campaign-tab" data-value="${key}">${label}</button>`).join('')}</nav><section class="panel platform-panel">${campaignContent(c)}</section>`;
   }
@@ -283,9 +380,20 @@
     const master = c.role === 'master';
     return `<div class="section-row"><h2>Agentes vinculados <small>${c.agents.length}</small></h2>${!c.archived && (master || c.settings.playerLink) ? button('+ Adicionar agente', 'link-agent', c.id, 'primary') : ''}</div>${c.agents.length ? `<div class="agent-browser">${c.agents.map((entry) => `<article class="campaign-agent-card entry-card">${avatar(entry)}<div><h3>${esc(entry.name)}</h3><p>${esc(entry.className || 'Sem classe')}${entry.canRead ? ` · Nível ${entry.level} · NEX ${entry.nex}%` : ''}</p><p>${esc(entry.player)}${entry.canRead && entry.origin ? ` · ${esc(entry.origin)}` : ''}</p>${status(entry.status)}</div>${entry.canRead && entry.resources ? `<div class="campaign-agent-values">${resourceBar('Vida', entry.resources.hp)}${resourceBar('Determinação', entry.resources.determination)}${entry.conditions.length ? `<small>${entry.conditions.map(({ name }) => esc(name)).join(' · ')}</small>` : ''}</div>` : ''}<div class="action-row">${entry.canRead ? button(entry.own ? 'Acessar minha ficha' : 'Acessar ficha', 'campaign-agent', entry.id, 'outline-accent') : `<span class="agent-private" title="Esta ficha é privada. Somente o proprietário e o mestre da campanha possuem acesso." tabindex="0">${host.icon('lock')} Ficha privada</span>`}${master || entry.own ? `<details><summary>Gerenciar</summary>${button('Desvincular', 'agent-unlink', entry.id)}${entry.own && !master ? button(entry.grantsMaster ? 'Revogar edição do mestre' : 'Autorizar edição do mestre', 'agent-permission', `${entry.id}:${!entry.grantsMaster}`) : ''}</details>` : ''}</div></article>`).join('')}</div>` : none('Nenhum agente vinculado.')}`;
   }
+  function tableButton(c) {
+    const start = c.role === 'master' && c.session !== 'active';
+    return button(start ? (c.session === 'paused' ? 'Retomar mesa' : 'Iniciar mesa') : 'Entrar na mesa', 'table-start', start ? 'start' : '', 'primary');
+  }
   function campaignTable(c) {
+    if (c.archived) return none('Campanha arquivada.');
+    if (table?.failed) return `<div role="alert"><h2>Mesa virtual temporariamente indisponível</h2>
+      <p>${apiClient.tableMessage}</p>
+      <div class="action-row">${button('Tentar novamente', 'table-start', table.start ? 'start' : '', 'primary')}${button('Voltar à campanha', 'table-back')}</div></div>`;
+    if (table?.connecting) return '<p role="status">Conectando à mesa virtual…</p>' + button('Voltar à campanha', 'table-back');
+    if (!table?.connected) return tableButton(c);
     const master = c.role === 'master';
-    return `<div class="section-row"><h2>Mesa ao vivo</h2><span data-session-clock>${elapsed(c)}</span></div><p>${esc(c.settings.tableNotes)}</p><div class="action-row">${button('Abrir encontro', 'board', '', 'primary')}
+    const play = c.agents.filter((agent) => agent.own).map((agent) => button('Jogar com ' + agent.name, 'table-play', agent.id)).join('');
+    return `<div class="section-row"><h2>Mesa ao vivo</h2><span data-session-clock>${elapsed(c)}</span></div><p>${esc(c.settings.tableNotes)}</p><div class="action-row">${button('Abrir encontro', 'board', '', 'primary')}${play}${button('Voltar à campanha', 'table-back')}
       ${master ? `${c.session === 'active' ? button('Pausar sessão', 'session', 'paused') : c.session === 'paused' ? button('Retomar sessão', 'session', 'active') : ''}${['active', 'paused'].includes(c.session) ? button('Finalizar sessão', 'session-end') : ''}${button('Rolagem privada', 'private-roll')}${button('Enviar aviso', 'notice-send')}` : ''}</div>${window.LimiarBestiario.tableMarkup(c, tableExtras)}`;
   }
 
@@ -293,17 +401,18 @@
     const seconds = Math.max(0, Math.floor((c.elapsed + (c.startedAt ? Date.now() - c.startedAt : 0)) / 1000));
     return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((n) => String(n).padStart(2, '0')).join(':');
   }
-  setInterval(() => { const target = $('[data-session-clock]'); if (campaign && target) target.textContent = elapsed(campaign); }, 1000);
 
   function openCampaign(id, tab = 'agentes', navigation = true) {
+    leaveTable();
     if (dlg.open) dlg.close();
     if (navigation) window.history.pushState(null, '', `/campanhas/${id}/${tab}`);
     campaignId = id; campaignTab = tab; campaign = undefined; failure = ''; tableExtras = {};
     host.openPage('campanhas');
   }
   function openCampaigns(navigation = true) {
+    leaveTable();
     if (navigation && location.pathname !== '/campanhas') window.history.pushState(null, '', '/campanhas');
-    campaignId = campaign = undefined; tableExtras = {}; failure = '';
+    campaignList = campaignId = campaign = undefined; tableExtras = {}; failure = '';
     host.openPage('campanhas');
   }
   function routeCampaign() {
@@ -396,17 +505,31 @@
     modal(record.name, `<article class="private-sheet"><p>${esc(record.className)} · ${esc(record.origin || 'Sem origem')} · Nível ${record.level} · NEX ${record.nex}%</p>${resourceBar('Vida', values.hp)}${resourceBar('Determinação', values.determination)}<p>${esc(data.description)}</p><dl class="wizard-review">${Object.entries(rules.motor.attributes(data)).map(([key, value]) => `<dt>${key}</dt><dd>${value}</dd>`).join('')}</dl>${list('Perícias', rules.mechanics.skills, (skill) => `<li>${esc(skill.name)} · ${rules.motor.skill(data, skill.key).total}</li>`)}${list('Habilidades', items(data.abilities), (item) => `<li><b>${esc(item.name)}</b>${rules.rituals.rich(item.description)}</li>`)}${list('Inventário', [...items(data.inventory), ...items(data.attacks)], (item) => `<li>${esc(item.name)}${item.quantity ? ` · ${item.quantity} unidades` : ''}${item.notes ? ` · ${esc(item.notes)}` : ''}</li>`)}${list('Rituais', items(data.rituals), (item) => `<li><b>${esc(item.name)}</b> · ${esc(item.element)}${rules.rituals.rich(item.description)}</li>`)}${list('Condições', items(data.combat.conditions), (item) => `<li>${esc(item.name)}</li>`)}${data.notes ? `<details><summary>Anotações da ficha</summary><p>${esc(data.notes)}</p></details>` : ''}${record.canEdit ? button('Editar ficha autorizada', 'agent-edit-permitted', record.id) : ''}</article>`);
     privateView = scope;
   }
-  async function openAgent(id) {
+  async function openAgent(id, attempt = null) {
     const generation = sessionVersion;
     const previous = cache.get(id);
     if (previous?.agent && (previous.retry || host.pending(id) || agentQueue.has(id))) {
       if (dlg.open) dlg.close();
+      if (attempt) { host.toast('Aguarde a sincronização da ficha antes de jogar.'); return; }
       host.openLocal(id);
       return;
     }
     const result = await request(`characters/${id}`);
-    const { connection } = await request(`characters/${id}/connection`);
-    if (generation !== sessionVersion) return;
+    if (generation !== sessionVersion || (attempt && table !== attempt)) return;
+    let connection;
+    if (attempt) {
+      try { ({ connection } = await request(`characters/${id}/connection`)); }
+      catch { unavailable(attempt); return; }
+      if (attempt !== table || generation !== sessionVersion) return;
+      if (!connection || connection.tableId !== attempt.id) { refresh(); return; }
+      attempt.agent = id;
+      attempt.back = document.createElement('button');
+      attempt.back.type = 'button';
+      attempt.back.className = 'plain-button';
+      attempt.back.textContent = 'Voltar à campanha';
+      attempt.back.addEventListener('click', leavePlay);
+      $('#connections').append(attempt.back);
+    }
     cache.set(id, { server: result, linked: Boolean(connection) });
     if (dlg.open) dlg.close();
     const entry = cache.get(id);
@@ -471,7 +594,7 @@
     entry.retry = undefined;
     if (equals(entry.local, data)) { host.cloudStatus(agent, 'Ficha sincronizada'); return; }
     host.cloudStatus(agent, 'Sincronizando ficha…');
-    const job = { user: currentUser.id }; agentQueue.set(agent.id, job);
+    const job = { user: currentUser.id, playing: entry.linked }; agentQueue.set(agent.id, job);
     try {
       const remote = await request(`characters/${agent.id}`);
       if (currentUser?.id !== job.user || cache.get(agent.id) !== entry) {
@@ -479,8 +602,8 @@
         return;
       }
       // Os comandos de combate da mesa já alteram estes campos no servidor.
-      if (entry.linked) for (const key of ['attributes', 'attributeAdjustments', 'dtBonus', 'graphScale', 'pointsLabel', 'effectSources', 'hpMax', 'bonuses', 'resourceRules', 'resources', 'combat', 'progression', 'trainingPlan', 'damageProfile']) { data[key] = remote.data[key]; entry.local[key] = remote.data[key]; }
-      if (entry.linked) {
+      if (job.playing) for (const key of ['attributes', 'attributeAdjustments', 'dtBonus', 'graphScale', 'pointsLabel', 'effectSources', 'hpMax', 'bonuses', 'resourceRules', 'resources', 'combat', 'progression', 'trainingPlan', 'damageProfile']) { data[key] = remote.data[key]; entry.local[key] = remote.data[key]; }
+      if (job.playing) {
         for (const key of ['level', 'pd', 'nex', 'benefits']) { data.progress[key] = remote.data.progress[key]; entry.local.progress[key] = remote.data.progress[key]; }
         for (const key of ['name', 'class']) { data.identity[key] = remote.data.identity[key]; entry.local.identity[key] = remote.data.identity[key]; }
       }
@@ -500,7 +623,7 @@
         host.cloudStatus(agent, 'Alterações pendentes no servidor');
         if (error.transient || error.data?.code === 'STALE_CHARACTER') {
           entry.attempts = (entry.attempts || 0) + 1;
-          entry.retry = setTimeout(() => saveAgent(agent), live.retryDelay(entry.attempts - 1));
+          entry.retry = setTimeout(() => saveAgent(agent), apiClient.retryDelay(entry.attempts - 1));
         }
         if (!required && (!entry.retry || entry.attempts === 1)) host.toast(error.message, true);
       }
@@ -546,14 +669,14 @@
   }
 
   const control = {
-    retry: () => live.staticHost ? location.reload() : currentUser ? refresh() : bootstrap(),
+    retry: () => apiClient.staticHost ? location.reload() : currentUser ? refresh() : bootstrap(),
     close: () => dlg.close(),
     'auth-mode': (stage) => { authMode = stage; message = failure = ''; draw(); },
     'toggle-password': (_, target) => { const input = target.previousElementSibling; input.type = input.type === 'password' ? 'text' : 'password'; target.textContent = input.type === 'text' ? 'Ocultar' : 'Mostrar'; },
     terms: () => modal('Termos e privacidade do Limiar', '<p>Use a plataforma para organizar suas mesas e compartilhar conteúdo com autorização dos participantes. Guarde suas credenciais e links de convite.</p><p>O servidor armazena o nome, o e-mail, a senha em forma de hash e os registros de jogo. As permissões das campanhas controlam quem vê as fichas, as notas e as rolagens. O e-mail é usado para confirmação e recuperação de acesso.</p>'),
     oauth: (provider) => form('Continuar com o provedor', `<label class="checkline"><input type="checkbox" required>Aceito os termos de uso e a política de privacidade.</label>${button('Ler termos e privacidade', 'terms')}`, async () => {
       if (pendingInvite()) sessionStorage.setItem('limiar-oauth-invite', pendingInvite());
-      location.assign(live.endpoints.api(`platform/auth/oauth/${provider}/start?terms=yes`));
+      location.assign(apiClient.endpoints.api(`platform/auth/oauth/${provider}/start?terms=yes`));
     }, 'Continuar'),
     logout: () => logout(false), 'logout-all': () => logout(true),
     'edit-profile': () => form('Editar perfil', host.field('name', 'Nome de exibição', currentUser.name, 'text', { required: true }) + imageField('Foto de perfil', currentUser.avatar), async (values, element) => {
@@ -599,7 +722,7 @@
       waiting.creating = true; dlg.close(); mode = '';
       host.newAgent(() => { openCampaign(waiting.id); chooseAgent(waiting.id, waiting.notification).catch((error) => host.toast(error.message, true)); });
     },
-    'agent-open': openAgent,
+    'agent-open': (id) => openAgent(id),
     'agent-delete-own': async (id) => {
       const record = await request(`characters/${id}`);
       form('Excluir minha ficha', `<p>Excluir ${esc(record.name)} da conta e encerrar seu vínculo com a campanha?</p>`, async () => {
@@ -615,7 +738,17 @@
     }, 'Confirmar participação'),
     'campaign-back': () => openCampaigns(),
     'campaign-new': editCampaign, 'campaign-edit': editCampaign,
-    'campaign-tab': (value) => { if (Object.hasOwn(tabs, value) && campaignTab !== value) { campaignTab = value; window.history.pushState(null, '', `/campanhas/${campaignId}/${value}`); draw(); refresh(); } },
+    'campaign-tab': (value) => {
+      if (!Object.hasOwn(tabs, value) || campaignTab === value) return;
+      leaveTable();
+      campaignTab = value;
+      window.history.pushState(null, '', `/campanhas/${campaignId}/${value}`);
+      draw();
+      refresh();
+    },
+    'table-start': (value) => startTable(value === 'start'),
+    'table-play': (id) => table?.connected && openAgent(id, table),
+    'table-back': () => openCampaign(campaignId),
     'filter-favorite': () => { favorites = !favorites; draw(); }, 'filter-archived': () => { filterArchived = !filterArchived; draw(); },
     'campaign-favorite': async (value) => { const [id, yes] = value.split(':'); await request(`campaigns/${id}/favorite`, { method: 'PATCH', data: { value: yes === 'true' } }); refresh(); },
     'campaign-rules': () => form('Regras de progressão', '<p>Uma linha por marco. Separe nível, NEX e pontos por vírgulas. Benefícios podem ser separados por |. Uma tabela vazia restaura os marcos iniciais.</p>' + host.field('rules', 'Tabela', campaign.settings.progression ? rowsToText(campaign.settings.progression) : '', 'textarea', { placeholder: '1, 5, 1\n4, 20, 4' }), async ({ rules }) => {
@@ -672,7 +805,7 @@
     'member-remove': (id) => form('Remover jogador', '<p>O jogador perderá o acesso à campanha. A ficha continua na conta dele.</p>', async () => { await campaignAction(`member/${id}`, {}, 'DELETE'); dlg.close(); draw(); }, 'Remover'),
     notes: (kind) => form(kind === 'private' ? 'Notas privadas' : 'Diário da campanha', host.field('text', 'Anotações', kind === 'private' ? campaign.secretNotes : campaign.notes, 'textarea'), async (data) => { await campaignAction('notes', { ...data, private: kind === 'private', version: campaign.version }); dlg.close(); draw(); }),
     session: async (modeValue) => { await campaignAction('session', { mode: modeValue }); draw(); },
-    'session-end': () => form('Finalizar sessão', '<p>A sessão ficará registrada no histórico.</p>', async () => { await campaignAction('session', { mode: 'finished' }); dlg.close(); draw(); }, 'Finalizar'),
+    'session-end': () => form('Finalizar sessão', '<p>A sessão ficará registrada no histórico.</p>', async () => { await campaignAction('session', { mode: 'finished' }); dlg.close(); leavePlay(); }, 'Finalizar'),
     board: () => host.showMaster({ tableId: campaignId, platform: true }),
     'threat-edit': (id) => {
       const item = campaign.threats.find((entry) => entry.id === id);
@@ -725,6 +858,7 @@
       const payload = { ...values, accept: values.accept === 'on', remember: values.remember === 'on' };
       if (['reset', 'confirm'].includes(authMode)) payload.token = location.hash.split('=')[1];
       const result = await request(`auth/${authMode}`, { method: 'POST', data: payload });
+      if (authMode === 'login' && !result.user?.id) throw new Error('Não foi possível autenticar. Tente novamente.');
       if (result.user) { setUser(result.user); channel?.postMessage('session'); draw(); refresh(); routeHash(); }
       else { message = result.message; failure = ''; authMode = 'login'; if (/^#(?:redefinir|confirmar)=/.test(location.hash)) history.replaceState(null, '', '/'); draw(); }
     } catch (error) {
@@ -777,7 +911,7 @@
       bootFailure = error.message;
       if (pendingInvite() || location.pathname.startsWith('/campanhas')) host.openPage('perfil');
       else if (mode === 'profile' && !currentUser) draw();
-      if (error.transient && navigator.onLine !== false) bootTimer = setTimeout(bootstrap, live.retryDelay(bootAttempts++));
+      if (error.transient && bootAttempts < 3 && navigator.onLine !== false) bootTimer = setTimeout(bootstrap, apiClient.retryDelay(bootAttempts++));
     }
   }
   function unsaved() {
@@ -785,9 +919,9 @@
       (!host.pending(entry.agent.id) && !equals(entry.local, exportable(entry.agent)))));
   }
   window.LimiarPlatform = { render, get user() { return currentUser; }, get connectionState() { return connectionState; },
-    openCampaign, openCampaigns, createAgent, saveAgent, refresh, unsaved, campaign: () => campaign,
+    openCampaign, openCampaigns, navigate, playCampaign, leavePlay, createAgent, saveAgent, refresh, unsaved, campaign: () => campaign,
     bindingClosed: (id) => { const entry = cache.get(id); if (entry) entry.linked = false; } };
-  if (live.available && !live.staticHost) {
+  if (apiClient.available && !apiClient.staticHost) {
     window.addEventListener('limiar-expired', expire);
     channel?.addEventListener('message', bootstrap);
     window.addEventListener('online', () => { if (bootFailure) bootstrap(); else retrySaves(); });

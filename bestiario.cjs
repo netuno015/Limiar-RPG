@@ -6,7 +6,7 @@ const creatures = require('./assent/ameacas.js');
 const idPattern = /^[a-f0-9-]{36}$/;
 const text = rules.motor.text;
 
-function createBestiary({ db, transaction, fail, checked, json, image, bridge, emit, audit, now }) {
+function createBestiary({ db, transaction, fail, checked, json, image, requireTable, emit, audit, now }) {
   const sql = (query) => db.prepare(query);
   const find = sql('SELECT * FROM threat_models WHERE id=? AND archived=0');
   const getBinding = sql('SELECT 1 FROM campaign_creatures WHERE campaign_id=? AND threat_id=?');
@@ -188,7 +188,7 @@ function createBestiary({ db, transaction, fail, checked, json, image, bridge, e
   }
 
   function presenceList(id, user, master) {
-    const state = bridge.encounterState(id);
+    const state = requireTable().encounterState(id);
     const active = state.status === 'active' ? new Set(state.participants.map((item) => item.id)) : new Set();
     const entries = sql(`SELECT c.id,c.state,c.result,c.data,c.at,c.character_id,c.instance_id,c.sheet_id FROM threat_presence_checks c
       JOIN campaign_agents a ON a.campaign_id=c.campaign_id AND a.character_id=c.character_id AND a.sheet_id=c.sheet_id
@@ -202,7 +202,7 @@ function createBestiary({ db, transaction, fail, checked, json, image, bridge, e
 
   function startPresence(id, user, body) {
     return transaction(() => {
-      const state = bridge.encounterState(id);
+      const state = requireTable().encounterState(id);
       const entry = state.participants.find((item) => item.id === body.instanceId && item.model);
       if (state.status !== 'active' || !entry || entry.hp.current === 0) fail(409, 'Selecione uma criatura ativa no encontro.');
       const config = entry.model.phases[entry.phase]?.presence || entry.model.presence;
@@ -233,10 +233,10 @@ function createBestiary({ db, transaction, fail, checked, json, image, bridge, e
         return { state: 'declined', result: null };
       }
       if (body.accept !== true) fail(422, 'Confirme o teste e a aplicação dos efeitos.');
-      const state = bridge.encounterState(id);
+      const state = requireTable().encounterState(id);
       if (state.status !== 'active' || !state.participants.some((item) => item.id === check.instance_id) || !state.participants.some((item) => item.id === check.sheet_id)) fail(409, 'O encontro deste teste foi encerrado.');
       const saved = JSON.parse(check.data);
-      const outcome = checked(() => bridge.resolvePresence(check.sheet_id, JSON.parse(check.character), saved.presence, saved.requestOnly, user.id, damageRules));
+      const outcome = checked(() => requireTable().resolvePresence(check.sheet_id, JSON.parse(check.character), saved.presence, saved.requestOnly, user.id, damageRules));
       sql("UPDATE threat_presence_checks SET state='resolved',result=? WHERE id=?").run(JSON.stringify(outcome), checkId);
       return { state: 'resolved', result: outcome };
     });
@@ -277,7 +277,7 @@ function createBestiary({ db, transaction, fail, checked, json, image, bridge, e
       }
     }
     if (action === 'threat-roll' && target && method === 'POST') {
-      const entry = bridge.encounterState(id).participants.find((item) => item.id === target && item.model);
+      const entry = requireTable().encounterState(id).participants.find((item) => item.id === target && item.model);
       const model = entry?.model || snapshot(id, target);
       return json(res, 200, checked(() => modelRoll(model, body, entry?.model.phases[entry.phase])));
     }
@@ -287,7 +287,7 @@ function createBestiary({ db, transaction, fail, checked, json, image, bridge, e
       return json(res, 201, { items: result });
     }
     if (action === 'revelations' && method === 'POST') {
-      const entry = bridge.encounterState(id).participants.find((item) => item.id === body.id && item.model);
+      const entry = requireTable().encounterState(id).participants.find((item) => item.id === body.id && item.model);
       const model = entry?.model || snapshot(id, body.id);
       const phase = entry?.model.phases[entry.phase];
       const selected = Array.isArray(body.fields) ? body.fields : [];

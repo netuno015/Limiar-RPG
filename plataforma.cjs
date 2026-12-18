@@ -2,7 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { crc32, inflateSync } = require('node:zlib');
-const { createAccounts, newToken, digest, TOKEN, profileView } = require('./contas.cjs');
+const { newToken, digest, TOKEN, profileView } = require('./contas.cjs');
 const rules = require('./assent/regras.js');
 const mechanics = rules.mechanics;
 const { motor, rituals } = rules;
@@ -120,8 +120,7 @@ function cleanCharacter(raw, previous = {}) {
     loadAdjustment: mechanics.loadAdjustment(raw), loadPenalty: Number.isInteger(raw.loadPenalty) ? Math.max(0, Math.min(99, raw.loadPenalty)) : 2 };
 }
 
-function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, bridge, report, now = Date.now }) {
-  const accounts = createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, report, now });
+function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, accounts, publicUrl, requireTable, report, now = Date.now }) {
   const clients = new Set();
   const presence = new Map();
   const campaign = db.prepare('SELECT * FROM campaigns WHERE id = ?');
@@ -129,7 +128,6 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
   const character = db.prepare('SELECT * FROM characters WHERE id = ?');
   const linked = db.prepare('SELECT * FROM campaign_agents WHERE character_id = ?');
   const actor = db.prepare('SELECT name FROM profiles WHERE id = ?');
-  const room = db.prepare('SELECT table_id FROM campaign_bridge WHERE campaign_id = ?');
   const sql = (source) => db.prepare(source);
   const fail = (status, message, code, data) => { throw new ApiError(status, message, code, data); };
   const integer = (value, min, max, label) => {
@@ -159,9 +157,11 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     return row;
   }
   function emit(campaignId, userId, revoked = false) {
+    if (!clients.size) return;
     const data = JSON.stringify({ campaignId });
     for (const client of clients) {
       try {
+        if (client.campaignId && campaignId && client.campaignId !== campaignId) continue;
         if (!accounts.get(client.req, false)) { client.res.end(); continue; }
         if (userId && client.id === userId && revoked) client.res.write(`event: change\ndata: ${JSON.stringify({ campaignId, revoked: true })}\n\n`);
         else if ((userId && client.id === userId) || (campaignId && membership.get(campaignId, client.id))) client.res.write(`event: change\ndata: ${data}\n\n`);
@@ -179,7 +179,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
   function notice(id, campaignId, kind, message) {
     sql('INSERT INTO notifications(id,profile_id,campaign_id,kind,message,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), id, campaignId, kind, message, now());
   }
-  const bestiary = createBestiary({ db, transaction, fail, checked, json, image: creatureImage, bridge, emit, audit, now });
+  const bestiary = createBestiary({ db, transaction, fail, checked, json, image: creatureImage, requireTable, emit, audit, now });
   function summary(row, member) {
     const count = sql('SELECT count(*) AS n FROM campaign_members WHERE campaign_id = ?').get(row.id).n;
     return { id: row.id, name: row.name, description: row.description, cover: row.cover, capacity: row.capacity, privacy: row.privacy,
@@ -237,8 +237,6 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     sql(`INSERT INTO campaigns(id,owner_id,name,description,cover,capacity,privacy,settings,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
       .run(id, user.id, name, string(body.description), checked(() => image(body.cover)), integer(body.capacity ?? 6, 1, 100, 'Limite de participantes'), body.privacy === 'public' ? 'public' : 'private', JSON.stringify(saveConfig(body.settings)), now(), now());
     sql('INSERT INTO campaign_members(campaign_id,profile_id,role,joined_at) VALUES(?,?,?,?)').run(id, user.id, 'master', now());
-    bridge.create(id, name);
-    sql('INSERT INTO campaign_bridge(campaign_id,table_id) VALUES(?,?)').run(id, id);
     audit(user.id, id, 'Campanha criada', {});
     return id;
   }
@@ -250,7 +248,6 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     sql('UPDATE characters SET data=?,version=version+1,updated_at=? WHERE id=?').run(JSON.stringify(data), now(), row.id);
     const link = linked.get(row.id);
     if (link) {
-      bridge.sync(link.sheet_id, data);
       audit(auditUser, link.campaign_id, 'Ficha atualizada', { agent: data.identity.name, before: rules.resourceValues(before), after: rules.resourceValues(data) }, row.id);
     }
     return character.get(row.id);
@@ -279,14 +276,12 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     const { progression: tableRules, pointsLabel } = config(row);
     const projection = tableRules ? rules.applyResourceCommand(original, { kind: 'progression', patch: { progressionRules: tableRules } }).sheet : original;
     if (tableRules || original.pointsLabel !== pointsLabel) updateCharacter(agent, { ...original, ...projection, pointsLabel, identity: original.identity, progress: { ...original.progress, ...projection.progress } });
-    const id = bridge.add(room.get(row.id).table_id, { ...projection, pointsLabel });
-    sql('INSERT INTO campaign_agents(campaign_id,character_id,sheet_id,linked_at) VALUES(?,?,?,?)').run(row.id, agent.id, id, now());
+    sql('INSERT INTO campaign_agents(campaign_id,character_id,linked_at) VALUES(?,?,?)').run(row.id, agent.id, now());
     if (request) {
       sql("UPDATE notifications SET state='read' WHERE id=?").run(request.id);
       notice(row.owner_id, row.id, 'notice', `${user.name} vinculou ${original.identity.name}.`);
     }
     audit(user.id, row.id, 'Agente vinculado', { agent: original.identity.name }, agent.id);
-    return id;
   }
 
   function setPresence(user, away) {
@@ -306,17 +301,29 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
       for (const { campaign_id } of sql('SELECT campaign_id FROM campaign_members WHERE profile_id=?').all(id)) emit(campaign_id);
     }
   }
-  const heartbeat = setInterval(() => {
-    try { keepAlive(); report('events', true); }
-    catch { report('events', false); for (const { res } of clients) res.end(); }
-  }, 15000);
-  keepAlive();
-  report('events', true);
-  heartbeat.unref();
+  let heartbeat;
+  function subscribe(client) {
+    clients.add(client);
+    if (!heartbeat) {
+      heartbeat = setInterval(() => {
+        try { keepAlive(); report('events', true); }
+        catch { report('events', false); for (const { res } of clients) res.end(); }
+      }, 15000);
+      heartbeat.unref();
+    }
+    report('events', true);
+    client.res.once('close', () => {
+      clients.delete(client);
+      if (!clients.size) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+        presence.clear();
+      }
+    });
+  }
 
   async function route(req, res, url) {
     const path = url.pathname.slice('/api/platform/'.length);
-    if (path.startsWith('auth/')) return accounts.route(req, res, path.slice(5));
     const method = req.method;
     if (method === 'GET' && path.startsWith('invites/') && !accounts.get(req, false)) {
       rateLimit(`invite-preview:${req.clientIp}`, 25);
@@ -330,13 +337,14 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     const user = accounts.get(req);
     rateLimit(`platform:${user.id}`, 160);
     if (method === 'GET' && path === 'events') {
+      const campaignId = url.searchParams.get('campaign');
+      if (campaignId) requireMember(campaignId, user);
+      requireTable();
       if (clients.size >= 150 || [...clients].filter((client) => client.id === user.id).length >= 4) fail(429, 'Limite de conexões atingido.');
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
-      const client = { req, res, id: user.id };
-      clients.add(client);
-      res.on('error', () => { clients.delete(client); res.destroy(); });
+      subscribe({ req, res, id: user.id, campaignId });
+      res.on('error', () => res.destroy());
       res.write('event: ready\ndata: {}\n\n');
-      res.on('close', () => clients.delete(client));
       return;
     }
     const body = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? await bodyOf(req, path === 'appearance' ? themes.libraryLimit + 55000 : 1600000) : {};
@@ -360,7 +368,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
       }));
     }
     if (path === 'presence' && method === 'POST') {
-      if (!body.away) accounts.renew(req, res, user);
+      requireTable();
       setPresence(user, body.away === true);
       return json(res, 200, {});
     }
@@ -389,7 +397,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     if (agentRoute) {
       const [, id, action] = agentRoute;
       const row = owned(id, user);
-      if (!action && method === 'GET') return json(res, 200, agentView(row, true));
+      if (!action && method === 'GET') return json(res, 200, agentView({ ...row, binding_id: linked.get(id)?.campaign_id }, true));
       if (!action && method === 'PATCH') {
         const result = transaction(() => {
           const current = owned(id, user);
@@ -397,23 +405,30 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
           return updateCharacter(current, body.data, user.id);
         });
         emit(linked.get(id)?.campaign_id, user.id);
-        return json(res, 200, agentView(result, true));
+        return json(res, 200, agentView({ ...result, binding_id: linked.get(id)?.campaign_id }, true));
       }
-      const link = linked.get(id);
+      let link = linked.get(id);
       if (!action && method === 'DELETE') {
         transaction(() => {
           if (row.version !== body.version) fail(409, 'A ficha mudou. Abra novamente antes de excluir.');
-          if (link) { bridge.detach(link.campaign_id, [link.sheet_id]); audit(user.id, link.campaign_id, 'Ficha própria excluída', { agent: JSON.parse(row.data).identity.name }, id, true); }
+          if (link) { audit(user.id, link.campaign_id, 'Ficha própria excluída', { agent: JSON.parse(row.data).identity.name }, id, true); }
           sql('DELETE FROM characters WHERE id=? AND owner_id=?').run(id, user.id);
         });
         emit(link?.campaign_id, user.id);
         return json(res, 200, { deleted: true });
       }
+      let bridge;
+      if (link && ['connection', 'combat', 'rolls', 'actions'].includes(action)) {
+        const { row: campaign } = requireMember(link.campaign_id, user);
+        if (campaign.archived) fail(403, 'Campanha arquivada.');
+        bridge = requireTable();
+        bridge.prepare(link.campaign_id);
+        link = linked.get(id);
+      }
       if (action === 'connection' && method === 'GET') {
         return json(res, 200, { connection: link ? { id: link.sheet_id, tableId: link.campaign_id, platform: id, ...bridge.view(link.sheet_id) } : null });
       }
       if (link && (action === 'combat' && method === 'PATCH' || ['rolls', 'actions'].includes(action) && method === 'POST')) {
-        requireMember(link.campaign_id, user);
         const savedAction = action === 'actions' && (body.weaponId || body.ritualId) ? (core) => {
           const data = JSON.parse(owned(id, user).data);
           const sheet = { ...data, ...core, skills: data.skills };
@@ -499,6 +514,13 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     const master = isMaster(member);
     const cfg = config(row);
     const canInvite = master || cfg.playerInvites;
+    let bridge;
+    if (['mesa', 'private-roll', 'presence-threat', 'presence-answer', 'threat-roll', 'revelations', 'reveal-image', 'creature-image'].includes(action)
+        || (action === 'session' && method === 'PATCH' && body.mode === 'active')) {
+      if (row.archived || (!master && ['private-roll', 'session', 'threat-roll'].includes(action))) fail(403, 'Acesso à mesa negado.');
+      bridge = requireTable();
+      bridge.prepare(id);
+    }
     if (bestiary.campaignRoute(req, res, { id, action, target, user, master, row, cfg }, body) !== false) return;
     if (method === 'GET' && !action) return json(res, 200, campaignView(row, member));
     if (action === 'agent' && target && method === 'GET') {
@@ -533,7 +555,6 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
       const binding = linked.get(target);
       if (!agent || binding?.campaign_id !== id || (!master && agent.owner_id !== user.id)) fail(404, 'Ficha indisponível.');
       transaction(() => {
-        bridge.detach(id, [binding.sheet_id]);
         sql('DELETE FROM campaign_agents WHERE campaign_id=? AND character_id=?').run(id, target);
         audit(user.id, id, 'Agente desvinculado', { agent: JSON.parse(agent.data).identity.name }, target);
       });
@@ -654,8 +675,6 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
         audit(user.id, id, { active: 'Sessão em andamento', paused: 'Sessão pausada', finished: 'Sessão encerrada' }[mode], {});
       } else if (action === 'member' && target && method === 'DELETE') {
         if (target === row.owner_id) fail(422, 'O mestre principal precisa permanecer na campanha.');
-        const entries = sql('SELECT a.* FROM campaign_agents a JOIN characters c ON a.character_id=c.id WHERE a.campaign_id=? AND c.owner_id=?').all(id, target);
-        bridge.detach(id, entries.map((entry) => entry.sheet_id));
         sql('DELETE FROM campaign_agents WHERE campaign_id=? AND character_id IN (SELECT id FROM characters WHERE owner_id=?)').run(id, target);
         sql('DELETE FROM campaign_members WHERE campaign_id=? AND profile_id=?').run(id, target);
         notifyUser = target;

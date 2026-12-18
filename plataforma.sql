@@ -1,3 +1,24 @@
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 3000;
+
+-- Referências de chaves estrangeiras das campanhas antigas. As linhas só são criadas ao jogar.
+CREATE TABLE IF NOT EXISTS tables (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  master_hash TEXT NOT NULL,
+  invite_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sheets (
+  id TEXT PRIMARY KEY,
+  table_id TEXT NOT NULL REFERENCES tables(id),
+  owner_hash TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+  data TEXT NOT NULL CHECK (json_valid(data)),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS sheets_table ON sheets(table_id);
+
 CREATE TABLE IF NOT EXISTS profiles (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT '', verified_at INTEGER, accepted_at INTEGER NOT NULL
@@ -108,10 +129,6 @@ CREATE TABLE IF NOT EXISTS legacy_campaign_imports (
   owner_id TEXT NOT NULL REFERENCES profiles(id), source_id TEXT NOT NULL, campaign_id TEXT NOT NULL REFERENCES campaigns(id),
   PRIMARY KEY(owner_id,source_id)
 );
-CREATE TABLE IF NOT EXISTS encounter_undo (
-  table_id TEXT NOT NULL REFERENCES tables(id), version INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
-  sheet_id TEXT REFERENCES sheets(id), sheet_version INTEGER, event_id TEXT, PRIMARY KEY(table_id, version)
-);
 CREATE TABLE IF NOT EXISTS campaign_threats (
   id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
   name TEXT NOT NULL, notes TEXT NOT NULL, hp INTEGER NOT NULL CHECK(hp BETWEEN 1 AND 999),
@@ -136,22 +153,4 @@ CREATE TABLE IF NOT EXISTS threat_health_log (
   actor_id TEXT NOT NULL REFERENCES profiles(id), version INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)), at INTEGER NOT NULL,
   UNIQUE(threat_id,version)
 );
-CREATE TABLE IF NOT EXISTS threat_revelations (
-  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
-  data TEXT NOT NULL CHECK(json_valid(data)), image TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS threat_revelations_campaign ON threat_revelations(campaign_id,at DESC);
-CREATE TABLE IF NOT EXISTS encounter_creature_media (
-  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
-  source_id TEXT NOT NULL, model_version INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
-  UNIQUE(campaign_id,source_id,model_version)
-);
-CREATE TABLE IF NOT EXISTS threat_presence_checks (
-  id TEXT PRIMARY KEY, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
-  instance_id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets(id), character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, data TEXT NOT NULL CHECK(json_valid(data)),
-  state TEXT NOT NULL CHECK(state IN ('pending','immune','resolved','declined')), result TEXT CHECK(result IS NULL OR json_valid(result)), at INTEGER NOT NULL,
-  UNIQUE(instance_id,sheet_id)
-);
-CREATE INDEX IF NOT EXISTS threat_presence_audience ON threat_presence_checks(campaign_id,owner_id,at DESC);
 CREATE TABLE IF NOT EXISTS legacy_threat_imports (id TEXT PRIMARY KEY);

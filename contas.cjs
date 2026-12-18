@@ -191,6 +191,11 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     sameOrigin(req);
     rateLimit(`account:${req.clientIp}`, 25);
     const body = await bodyOf(req);
+    if (path === 'renew') {
+      const user = get(req);
+      renew(req, res, user);
+      return json(res, 200, { user: profileView(user) });
+    }
     if (path === 'register') {
       const addr = email(body.email);
       const display = name(body.name);
