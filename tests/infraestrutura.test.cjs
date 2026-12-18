@@ -1,0 +1,117 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { join, resolve } = require('node:path');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { DatabaseSync } = require('node:sqlite');
+const { config, clientIp, validOrigin } = require('../infraestrutura.cjs');
+const { createLimiarServer } = require('../server.cjs');
+
+const production = { NODE_ENV: 'production', RENDER_EXTERNAL_URL: 'https://jogo.example.test/', PORT: '10000', LIMIAR_DATA: resolve('data') };
+test('produção exige origem HTTPS, dados persistentes e porta válida', () => {
+  const local = config({});
+  assert.equal(local.host, '127.0.0.1');
+  const deployed = config({ ...production, LIMIAR_PORT: '4173' });
+  assert.equal(deployed.host, '0.0.0.0');
+  assert.equal(deployed.port, 10000);
+  assert.equal(deployed.publicUrl, 'https://jogo.example.test');
+  for (const url of ['http://host.test', 'https://localhost', 'https://127.0.0.1', 'https://usuario@host.test', 'https://host.test/site', 'https://netuno015.github.io/', 'inválido']) {
+    assert.throws(() => config({ ...production, LIMIAR_PUBLIC_URL: url }), /LIMIAR_PUBLIC_URL/);
+  }
+  assert.throws(() => config({ ...production, PORT: '99999' }), /PORT/);
+  assert.throws(() => config({ ...production, LIMIAR_DATA: '' }), /LIMIAR_DATA/);
+  assert.throws(() => config({ ...production, LIMIAR_MAIL_FROM: 'exemplo' }), /RESEND_KEY/);
+  assert.throws(() => config({ ...production, RENDER_EXTERNAL_URL: '' }), /PUBLIC_URL/);
+});
+
+test('proxy só usa endereços confiáveis e a origem canônica para a API e o WebSocket', () => {
+  const req = { socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'interno:10000', origin: 'https://jogo.example.test', 'x-forwarded-for': '203.0.113.80, 192.0.2.11' } };
+  assert.equal(clientIp(req, 0), '127.0.0.1');
+  assert.equal(clientIp(req, 1), '192.0.2.11');
+  assert.equal(clientIp(req, 3), '127.0.0.1');
+  const { publicUrl } = config(production);
+  assert.ok(validOrigin(req, publicUrl));
+  req.headers.origin = 'https://interno:10000';
+  assert.ok(!validOrigin(req, publicUrl));
+});
+
+async function start(t, options = {}) {
+  const app = createLimiarServer(options);
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const get = (path, headers) => fetch(base + path, { headers });
+  const post = (path, data, headers) => fetch(base + '/api/platform/' + path, { method: 'POST', headers, body: JSON.stringify(data) });
+  return { get, post };
+}
+
+test('saúde separa API, banco, autenticação, mesa e e-mail sem registrar dados privados', async (t) => {
+  const logs = [];
+  const { get, post } = await start(t, { mailer: async () => { throw new Error('privado'); }, log: (entry) => logs.push(entry) });
+  assert.equal((await (await get('/health/live')).json()).live, true);
+  const email = 'privado@teste.invalid';
+  const password = 'privado123456789';
+  const registration = await post('auth/register', { email, name: 'Teste', password, confirm: password, accept: true });
+  assert.equal(registration.status, 202);
+  assert.equal((await get('/api/platform/events')).status, 401);
+  assert.equal((await get('/api/platform/invites/privado?token=privado')).status, 410);
+  const status = await (await get('/health')).json();
+  assert.equal(status.status, 'degraded');
+  assert.equal(status.mail, 'error');
+  assert.equal(status.database, 'ok');
+  assert.equal(status.auth, 'ok');
+  assert.equal(status.multiplayer, 'ok');
+  assert.equal(status.metrics.requests, 2);
+  assert.equal((await get('/health/ready')).status, 200);
+  assert.ok(logs.some((entry) => entry.service === 'mail' && entry.level === 'error'));
+  assert.doesNotMatch(JSON.stringify([logs, status]), /privado/);
+});
+
+test('falha da autenticação tira prontidão sem derrubar liveness nem vazar SQL', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'limiar-infra-'));
+  const filename = join(dir, 'sandbox.sqlite');
+  const { get } = await start(t, { filename, mailer: null });
+  const db = new DatabaseSync(filename);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
+  db.exec('ALTER TABLE account_sessions RENAME TO sessions_unavailable');
+  assert.equal((await get('/health/live')).status, 200);
+  const response = await get('/health/ready');
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).auth, 'error');
+  const me = await get('/api/platform/auth/me', { cookie: 'limiar_session=' + 'a'.repeat(43) });
+  assert.equal(me.status, 503);
+  assert.equal((await me.json()).code, 'DATABASE_UNAVAILABLE');
+  db.exec('ALTER TABLE sessions_unavailable RENAME TO account_sessions');
+  assert.equal((await get('/health/ready')).status, 200);
+});
+
+test('cookie HTTPS, renovação com limite absoluto, expiração e logout', async (t) => {
+  let now = Date.now(), token;
+  const { publicUrl } = config(production);
+  const { post, get } = await start(t, { publicUrl, now: () => now, mailer: async (mail) => { token = mail.token; } });
+  const password = 'teste de renovação';
+  const email = 'usuario@example.invalid';
+  const day = 86400000;
+  const origin = { origin: publicUrl };
+  assert.equal((await post('auth/register', { name: 'Teste', password, confirm: password, email, accept: true }, origin)).status, 202);
+  assert.equal((await post('auth/confirm', { token, password, confirm: password }, origin)).status, 200);
+  assert.equal((await post('auth/login', { email, password }, { origin: 'https://outro.test' })).status, 403);
+  const login = await post('auth/login', { email, password, remember: true }, origin);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly; SameSite=Lax; Secure; Max-Age=2592000/);
+  const session = { ...origin, cookie: cookie.split(';')[0] };
+  for (const days of [20, 20, 20, 20]) {
+    now += days * day;
+    assert.equal((await post('presence', { away: false }, session)).status, 200);
+  }
+  now += 11 * day;
+  assert.equal((await (await get('/api/platform/campaigns', session)).json()).code, 'SESSION_EXPIRED');
+  const fresh = await post('auth/login', { email, password }, origin);
+  session.cookie = fresh.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('auth/logout', {}, session)).status, 200);
+  assert.equal((await (await get('/api/platform/auth/me', session)).json()).user, null);
+});

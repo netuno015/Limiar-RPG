@@ -2,6 +2,7 @@
 
 const { randomBytes, randomUUID, createHash, scrypt, timingSafeEqual } = require('node:crypto');
 const { promisify } = require('node:util');
+const { validOrigin } = require('./infraestrutura.cjs');
 const derive = promisify(scrypt);
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const DAY = 86400000;
@@ -10,10 +11,17 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 
 function profileView({ id, name, avatar, email }) { return { id, name, avatar, email }; }
 
-function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, env = process.env, now = Date.now }) {
+function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, report, env = process.env, now = Date.now }) {
+  // Sessões anteriores à migração conservam o vencimento original.
+  if (!db.prepare("PRAGMA table_info(account_sessions)").all().some((column) => column.name === 'absolute_expiry')) {
+    db.exec('ALTER TABLE account_sessions ADD COLUMN absolute_expiry INTEGER');
+  }
+  if (!db.prepare("PRAGMA table_info(account_sessions)").all().some((column) => column.name === 'remember')) {
+    db.exec('ALTER TABLE account_sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 0');
+  }
   const findByEmail = db.prepare('SELECT * FROM profiles WHERE email = ?');
   const findById = db.prepare('SELECT * FROM profiles WHERE id = ?');
-  const accountSession = db.prepare(`SELECT p.*, s.expires_at FROM account_sessions s JOIN profiles p ON p.id = s.profile_id
+  const accountSession = db.prepare(`SELECT p.*, s.expires_at, s.absolute_expiry, s.remember FROM account_sessions s JOIN profiles p ON p.id = s.profile_id
     WHERE s.key_hash = ? AND s.expires_at > ? AND p.verified_at IS NOT NULL`);
   const cookieName = 'limiar_session';
   const generic = { message: 'Se houver uma solicitação válida, enviaremos um link ao e-mail informado.' };
@@ -52,13 +60,11 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
   function get(req, required = true) {
     const token = rawCookie(req);
     const user = TOKEN.test(token || '') ? accountSession.get(digest(token), now()) : null;
-    if (!user && required) fail(401, 'Entre na sua conta para continuar.');
+    if (!user && required) throw new ApiError(401, 'Sua sessão expirou. Entre novamente.', 'SESSION_EXPIRED');
     return user || null;
   }
   function sameOrigin(req) {
-    const expected = publicUrl ? new URL(publicUrl).origin : null;
-    const { origin, host } = req.headers;
-    if (req.headers['sec-fetch-site'] === 'cross-site' || (origin && origin !== expected && origin !== `http://${host}` && origin !== `https://${host}`)) fail(403, 'Origem da solicitação inválida.');
+    if (!validOrigin(req, publicUrl)) fail(403, 'Origem da solicitação inválida.');
   }
   function setCookie(req, res, token, ttl) {
     const secure = req.socket.encrypted || publicUrl?.startsWith('https:');
@@ -68,8 +74,21 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     const token = newToken();
     const ttl = remember ? 30 * DAY : DAY;
     db.prepare('DELETE FROM account_sessions WHERE expires_at <= ?').run(now());
-    db.prepare('INSERT INTO account_sessions (key_hash,profile_id,expires_at) VALUES (?,?,?)').run(digest(token), user.id, now() + ttl);
+    db.prepare('INSERT INTO account_sessions (key_hash,profile_id,expires_at,absolute_expiry,remember) VALUES (?,?,?,?,?)')
+      .run(digest(token), user.id, now() + ttl, now() + (remember ? 90 : 7) * DAY, Number(remember));
     setCookie(req, res, token, remember ? ttl / 1000 : null);
+  }
+  function renew(req, res, user) {
+    if (!user.absolute_expiry) return;
+    const stamp = now();
+    const remember = Boolean(user.remember);
+    const ttl = (remember ? 30 : 1) * DAY;
+    const expiry = Math.min(stamp + ttl, user.absolute_expiry);
+    if (expiry <= user.expires_at || (expiry - user.expires_at < ttl / 4 && expiry !== user.absolute_expiry)) return;
+    const token = rawCookie(req);
+    const result = db.prepare('UPDATE account_sessions SET expires_at=? WHERE key_hash=? AND expires_at=? AND expires_at>?')
+      .run(expiry, digest(token), user.expires_at, stamp);
+    if (result.changes) setCookie(req, res, token, remember ? Math.floor((expiry - stamp) / 1000) : null);
   }
   function checkMailer() { if (!mailer) fail(503, 'O envio de e-mail precisa ser configurado no servidor.'); }
   async function issue(user, purpose) {
@@ -84,8 +103,9 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
       return true;
     });
     if (!sent) return;
-    try { await mailer({ to: user.email, purpose, token }); }
+    try { await mailer({ to: user.email, purpose, token }); report('mail', true); }
     catch {
+      report('mail', false);
       db.prepare('DELETE FROM account_links WHERE key_hash = ?').run(key);
       // Respostas públicas devem permanecer iguais para endereços cadastrados e desconhecidos.
     }
@@ -100,7 +120,7 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
   async function oauth(req, res, path) {
     const [, provider, step] = path.match(/^oauth\/(google|discord)\/(start|callback)$/) || [];
     if (!configured.includes(provider)) fail(404, 'Provedor de login indisponível.');
-    rateLimit(`oauth:${req.socket.remoteAddress}`, 12);
+    rateLimit(`oauth:${req.clientIp}`, 12);
     const settings = providers[provider];
     const requestUrl = new URL(req.url, publicUrl);
     const redirect = new URL(`/api/platform/auth/oauth/${provider}/callback`, publicUrl).href;
@@ -169,7 +189,7 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     if (req.method === 'GET' && path.startsWith('oauth/')) return oauth(req, res, path);
     if (req.method !== 'POST') fail(404, 'Rota de conta inexistente.');
     sameOrigin(req);
-    rateLimit(`account:${req.socket.remoteAddress}`, 25);
+    rateLimit(`account:${req.clientIp}`, 25);
     const body = await bodyOf(req);
     if (path === 'register') {
       const addr = email(body.email);
@@ -225,9 +245,10 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
       const user = findByEmail.get(addr);
       const secret = typeof body.password === 'string' && body.password.length <= 128 ? body.password : '';
       const valid = await matchPassword(secret, user?.password);
-      if (!valid || !user?.verified_at) fail(401, 'Credenciais inválidas ou conta aguardando confirmação.');
+      if (!valid) fail(401, 'E-mail ou senha incorretos.');
+      if (!user?.verified_at) fail(401, 'Confirme seu e-mail antes de entrar.');
       // Uma recuperação ocorrida enquanto o hash era calculado invalida a senha anterior.
-      if (findById.get(user.id)?.password !== user.password) fail(401, 'Credenciais inválidas.');
+      if (findById.get(user.id)?.password !== user.password) fail(401, 'E-mail ou senha incorretos.');
       startSession(req, res, user, body.remember === true);
       return json(res, 200, { user: profileView(user) });
     }
@@ -240,7 +261,7 @@ function createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     }
     fail(404, 'Rota de conta inexistente.');
   }
-  return { route, get, sameOrigin };
+  return { route, get, sameOrigin, renew };
 }
 
 module.exports = { createAccounts, newToken, digest, TOKEN, profileView };

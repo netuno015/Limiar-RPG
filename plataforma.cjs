@@ -120,8 +120,8 @@ function cleanCharacter(raw, previous = {}) {
     loadAdjustment: mechanics.loadAdjustment(raw), loadPenalty: Number.isInteger(raw.loadPenalty) ? Math.max(0, Math.min(99, raw.loadPenalty)) : 2 };
 }
 
-function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, bridge, now = Date.now }) {
-  const accounts = createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, now });
+function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, bridge, report, now = Date.now }) {
+  const accounts = createAccounts({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, report, now });
   const clients = new Set();
   const presence = new Map();
   const campaign = db.prepare('SELECT * FROM campaigns WHERE id = ?');
@@ -161,9 +161,15 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
   function emit(campaignId, userId, revoked = false) {
     const data = JSON.stringify({ campaignId });
     for (const client of clients) {
-      if (!accounts.get(client.req, false)) { client.res.end(); continue; }
-      if (userId && client.id === userId && revoked) client.res.write(`event: change\ndata: ${JSON.stringify({ campaignId, revoked: true })}\n\n`);
-      else if ((userId && client.id === userId) || (campaignId && membership.get(campaignId, client.id))) client.res.write(`event: change\ndata: ${data}\n\n`);
+      try {
+        if (!accounts.get(client.req, false)) { client.res.end(); continue; }
+        if (userId && client.id === userId && revoked) client.res.write(`event: change\ndata: ${JSON.stringify({ campaignId, revoked: true })}\n\n`);
+        else if ((userId && client.id === userId) || (campaignId && membership.get(campaignId, client.id))) client.res.write(`event: change\ndata: ${data}\n\n`);
+        if (client.res.writableNeedDrain) client.res.destroy();
+      } catch {
+        report('events', false);
+        client.res.destroy();
+      }
     }
   }
   function audit(userId, campaignId, kind, detail, characterId = null, privateLog = false) {
@@ -290,16 +296,22 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
       for (const { campaign_id } of sql('SELECT campaign_id FROM campaign_members WHERE profile_id=?').all(user.id)) emit(campaign_id);
     }
   }
-  const heartbeat = setInterval(() => {
+  function keepAlive() {
     for (const client of clients) {
       if (!accounts.get(client.req, false)) client.res.end();
-      else client.res.write(': limiar\n\n');
+      else client.res.write('event: heartbeat\ndata: {}\n\n');
     }
     for (const [id, entry] of presence) if (now() - entry.at > 80000) {
       presence.delete(id);
       for (const { campaign_id } of sql('SELECT campaign_id FROM campaign_members WHERE profile_id=?').all(id)) emit(campaign_id);
     }
+  }
+  const heartbeat = setInterval(() => {
+    try { keepAlive(); report('events', true); }
+    catch { report('events', false); for (const { res } of clients) res.end(); }
   }, 15000);
+  keepAlive();
+  report('events', true);
   heartbeat.unref();
 
   async function route(req, res, url) {
@@ -307,7 +319,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     if (path.startsWith('auth/')) return accounts.route(req, res, path.slice(5));
     const method = req.method;
     if (method === 'GET' && path.startsWith('invites/') && !accounts.get(req, false)) {
-      rateLimit(`invite-preview:${req.socket.remoteAddress}`, 25);
+      rateLimit(`invite-preview:${req.clientIp}`, 25);
       const token = path.slice(8);
       const live = TOKEN.test(token) && sql(`SELECT 1 FROM campaign_invites i JOIN campaigns c ON c.id=i.campaign_id WHERE i.key_hash=?
         AND i.revoked=0 AND c.archived=0 AND i.uses<i.capacity AND i.expires_at>?`).get(digest(token), now());
@@ -319,10 +331,11 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     rateLimit(`platform:${user.id}`, 160);
     if (method === 'GET' && path === 'events') {
       if (clients.size >= 150 || [...clients].filter((client) => client.id === user.id).length >= 4) fail(429, 'Limite de conexões atingido.');
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
       const client = { req, res, id: user.id };
       clients.add(client);
-      res.write('retry: 2200\nevent: ready\ndata: {}\n\n');
+      res.on('error', () => { clients.delete(client); res.destroy(); });
+      res.write('event: ready\ndata: {}\n\n');
       res.on('close', () => clients.delete(client));
       return;
     }
@@ -346,7 +359,11 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
         return { version, library };
       }));
     }
-    if (path === 'presence' && method === 'POST') { setPresence(user, body.away === true); return json(res, 200, {}); }
+    if (path === 'presence' && method === 'POST') {
+      if (!body.away) accounts.renew(req, res, user);
+      setPresence(user, body.away === true);
+      return json(res, 200, {});
+    }
     if (path === 'profile' && method === 'PATCH') {
       const name = string(body.name, 80);
       if (name.length < 2) fail(422, 'Informe seu nome de exibição.');
@@ -559,7 +576,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
         sql('INSERT INTO campaign_invites(id,campaign_id,profile_id,key_hash,created_at,expires_at,capacity) VALUES(?,?,?,?,?,?,?)').run(inviteId, id, user.id, digest(token), now(), expires, integer(body.uses, 1, 100, 'Número de usos'));
         audit(user.id, id, 'Convite criado', {}, null, true);
       });
-      return json(res, 201, { id: inviteId, token, expires });
+      return json(res, 201, { id: inviteId, token, expires, link: new URL(`/convite/${token}`, publicUrl || `http://${req.headers.host}`).href });
     }
     if (action === 'favorite' && method === 'PATCH') {
       sql('UPDATE campaign_members SET favorite=? WHERE campaign_id=? AND profile_id=?').run(Number(body.value === true), id, user.id);
@@ -649,7 +666,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ma
     return json(res, 200, campaignView(campaign.get(id), member));
   }
 
-  return { route, onSheet, emit, close() { clearInterval(heartbeat); for (const client of clients) client.res.end(); } };
+  return { route, onSheet, emit, get connections() { return clients.size; }, close() { clearInterval(heartbeat); for (const client of clients) client.res.end(); } };
 }
 
 module.exports = { createPlatform };

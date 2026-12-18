@@ -3,7 +3,8 @@ CREATE TABLE IF NOT EXISTS profiles (
   password TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT '', verified_at INTEGER, accepted_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS account_sessions (
-  key_hash TEXT PRIMARY KEY, profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL
+  key_hash TEXT PRIMARY KEY, profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL,
+  absolute_expiry INTEGER, remember INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS account_appearance (
   profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,

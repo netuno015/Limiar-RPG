@@ -37,7 +37,14 @@
   let message = '';
   let mail = false;
   let providers = [];
-  let eventSource;
+  let stopEvents;
+  let connectionState = 'connecting';
+  let sessionVersion = 0;
+  let bootVersion = 0;
+  let bootFailure = '';
+  let bootTimer;
+  let bootAttempts = 0;
+  const channel = live.available && !live.staticHost && window.BroadcastChannel ? new BroadcastChannel('limiar-session') : null;
   let clock;
   let redrawTimer;
   let refreshId = 0;
@@ -55,25 +62,58 @@
     $('#account-avatar').setAttribute('aria-label', currentUser ? `Perfil de ${currentUser.name}` : 'Perfil e conta');
   }
   function setUser(user) {
+    sessionVersion++;
+    refreshId++;
+    clearTimeout(bootTimer);
+    clearTimeout(redrawTimer);
+    stopEvents?.();
+    stopEvents = undefined;
+    for (const entry of cache.values()) clearTimeout(entry.retry);
+    agentQueue.clear();
+    bootFailure = failure = message = '';
+    if (currentUser && currentUser.id !== user?.id) {
+      if (dlg.open) dlg.close();
+      dlg.replaceChildren();
+      lastInvite = pendingLink = campaignId = undefined;
+      host.logout();
+    }
     privateView = null;
     cache.clear();
     tableExtras = {};
     currentUser = user;
     window.dispatchEvent(new CustomEvent('limiar-account', { detail: user?.id || '' }));
     authLabel();
-    eventSource?.close();
     clearInterval(clock);
     campaignList = agents = campaign = notices = undefined;
     if (user) {
-      eventSource = new EventSource('/api/platform/events');
-      eventSource.addEventListener('ready', () => { ping(); updateLive({}); });
-      eventSource.addEventListener('change', (event) => { try { updateLive(JSON.parse(event.data)); } catch { /* aviso inválido */ } });
+      const generation = sessionVersion;
+      let initial = true;
+      stopEvents = live.campaignStream(async () => {
+        if (initial) { initial = false; return; }
+        const data = await request('auth/me');
+        if (generation === sessionVersion && data.user?.id !== user.id) expire();
+      }, (detail) => {
+        if (!detail.campaignId) { ping(); retrySaves(); }
+        updateLive(detail);
+      }, (_, state) => {
+        connectionState = state;
+        window.dispatchEvent(new Event('limiar-connection'));
+      });
       clock = setInterval(ping, 30000);
-    } else { cache.clear(); agentQueue.clear(); host.logout(); }
+    }
+  }
+
+  function expire() {
+    if (!currentUser) return;
+    setUser(null);
+    authMode = 'login';
+    host.openPage('perfil');
+    failure = 'Sua sessão expirou. Entre novamente.';
+    draw();
   }
 
   function ping() {
-    if (currentUser) request('presence', { method: 'POST', data: { away: document.hidden } }).catch(() => {});
+    if (currentUser && navigator.onLine !== false) request('presence', { method: 'POST', data: { away: document.hidden } }).catch(() => {});
   }
   document.addEventListener('visibilitychange', ping);
 
@@ -122,7 +162,10 @@
     if (mode === 'agents') { drawAgents(); return; }
     if (mode === 'campaigns') drawCampaigns();
   }
-  function errorBox() { return failure ? `<p class="platform-error" role="alert">${esc(failure)}</p>` : ''; }
+  function errorBox() {
+    const error = failure || bootFailure;
+    return error ? `<div class="platform-error" role="alert">${esc(error)} ${button('Tentar novamente', 'retry')}</div>` : '';
+  }
   function loading() { return `<div class="platform-skeleton" role="status" aria-label="Carregando"><i></i><i></i><i></i></div>`; }
   function backToSheet() { return '<button type="button" class="plain-button" data-action="page" data-value="sheet">← Voltar à ficha</button>'; }
 
@@ -160,6 +203,11 @@
   }
 
   function drawAuth() {
+    if (live.staticHost) {
+      root.innerHTML = `${backToSheet()}<section class="panel platform-panel"><h1>Perfil local</h1><p role="alert">${esc(live.staticMessage)}</p>
+        <div class="action-row">${button('Tentar novamente', 'retry')}${button('Baixar backup local', 'backup')}</div></section>`;
+      return;
+    }
     const options = { login: ['Entrar', 'Entrar'], register: ['Criar conta', 'Cadastrar'], forgot: ['Recuperar acesso', 'Enviar link'], resend: ['Confirmar e-mail', 'Reenviar confirmação'], reset: ['Nova senha', 'Alterar senha'], confirm: ['Ativar conta', 'Confirmar e-mail e ativar'] };
     const [heading, action] = options[authMode];
     const login = authMode === 'login';
@@ -307,7 +355,7 @@
   function createInvite() {
     form('Gerar link de convite', host.field('hours', 'Validade em horas', 48, 'number', { min: 1, max: 720, required: true }) + host.field('uses', 'Limite de utilizações', 1, 'number', { min: 1, max: 100, required: true }), async (data) => {
       const result = await request(`campaigns/${campaignId}/invites`, { method: 'POST', data: { hours: Number(data.hours), uses: Number(data.uses) } });
-      lastInvite = { link: `${location.origin}/convite/${result.token}`, ...result };
+      lastInvite = result;
       try { Object.assign(lastInvite, await request(`campaigns/${campaignId}/qr`, { method: 'POST', data: { token: result.token } })); } catch (error) { host.toast(error.message, true); }
       modal('Convite criado', `<label class="field"><span>Link de entrada</span><input class="text-input" id="platform-invite-url" readonly value="${esc(lastInvite.link)}"></label>${lastInvite.qr ? `<img class="invite-qr" src="${picture(lastInvite.qr)}" alt="Código QR do convite" width="220" height="220">` : ''}<div class="action-row">${button('Copiar link', 'invite-copy')}${navigator.share ? button('Compartilhar link', 'invite-share') : ''}${button('Ver convites', 'invite-list')}</div>`);
     }, 'Gerar link');
@@ -349,11 +397,21 @@
     privateView = scope;
   }
   async function openAgent(id) {
+    const generation = sessionVersion;
+    const previous = cache.get(id);
+    if (previous?.agent && (previous.retry || host.pending(id) || agentQueue.has(id))) {
+      if (dlg.open) dlg.close();
+      host.openLocal(id);
+      return;
+    }
     const result = await request(`characters/${id}`);
     const { connection } = await request(`characters/${id}/connection`);
+    if (generation !== sessionVersion) return;
     cache.set(id, { server: result, linked: Boolean(connection) });
     if (dlg.open) dlg.close();
-    cache.get(id).local = exportable(host.openCloud(result, connection));
+    const entry = cache.get(id);
+    entry.agent = host.openCloud(result, connection);
+    entry.local = exportable(entry.agent);
   }
   async function createAgent(data) {
     const result = await request('characters', { method: 'POST', data: { data, sourceId: data.id } });
@@ -390,8 +448,17 @@
     return data;
   }
   function withoutMeta(data) { const { id, ...rest } = data; return rest; }
+  function retrySaves() {
+    for (const entry of cache.values()) {
+      if (entry.retry && entry.agent) { clearTimeout(entry.retry); saveAgent(entry.agent); }
+    }
+  }
   async function saveAgent(agent, { required = false } = {}) {
     const entry = cache.get(agent.id);
+    if (entry && entry.agent !== agent) {
+      if (required) throw new Error('Reabra a ficha antes de executar a ação.');
+      return;
+    }
     if (required) {
       const deadline = Date.now() + 4500;
       while (agentQueue.has(agent.id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -400,11 +467,17 @@
     const data = exportable(agent);
     const captured = structuredClone(data);
     if (!entry.local) { entry.local = data; return; }
-    if (equals(entry.local, data)) return;
+    clearTimeout(entry.retry);
+    entry.retry = undefined;
+    if (equals(entry.local, data)) { host.cloudStatus(agent, 'Ficha sincronizada'); return; }
+    host.cloudStatus(agent, 'Sincronizando ficha…');
     const job = { user: currentUser.id }; agentQueue.set(agent.id, job);
     try {
       const remote = await request(`characters/${agent.id}`);
-      if (currentUser?.id !== job.user) return;
+      if (currentUser?.id !== job.user || cache.get(agent.id) !== entry) {
+        if (required) throw new Error('Reabra a ficha antes de executar a ação.');
+        return;
+      }
       // Os comandos de combate da mesa já alteram estes campos no servidor.
       if (entry.linked) for (const key of ['attributes', 'attributeAdjustments', 'dtBonus', 'graphScale', 'pointsLabel', 'effectSources', 'hpMax', 'bonuses', 'resourceRules', 'resources', 'combat', 'progression', 'trainingPlan', 'damageProfile']) { data[key] = remote.data[key]; entry.local[key] = remote.data[key]; }
       if (entry.linked) {
@@ -419,8 +492,20 @@
       if (!equals(merged, withoutMeta(remote.data))) entry.server = await request(`characters/${agent.id}`, { method: 'PATCH', data: { version: remote.version, data: merged } });
       else entry.server = remote;
       entry.local = captured;
+      entry.attempts = 0;
+      host.cloudStatus(agent, 'Ficha sincronizada');
       if (!equals(captured, exportable(agent))) setTimeout(() => saveAgent(agent), 80);
-    } catch (error) { if (required) throw error; host.toast(error.message, true); }
+    } catch (error) {
+      if (cache.get(agent.id) === entry) {
+        host.cloudStatus(agent, 'Alterações pendentes no servidor');
+        if (error.transient || error.data?.code === 'STALE_CHARACTER') {
+          entry.attempts = (entry.attempts || 0) + 1;
+          entry.retry = setTimeout(() => saveAgent(agent), live.retryDelay(entry.attempts - 1));
+        }
+        if (!required && (!entry.retry || entry.attempts === 1)) host.toast(error.message, true);
+      }
+      if (required) throw error;
+    }
     finally { if (agentQueue.get(agent.id) === job) agentQueue.delete(agent.id); }
   }
 
@@ -461,13 +546,14 @@
   }
 
   const control = {
+    retry: () => live.staticHost ? location.reload() : currentUser ? refresh() : bootstrap(),
     close: () => dlg.close(),
     'auth-mode': (stage) => { authMode = stage; message = failure = ''; draw(); },
     'toggle-password': (_, target) => { const input = target.previousElementSibling; input.type = input.type === 'password' ? 'text' : 'password'; target.textContent = input.type === 'text' ? 'Ocultar' : 'Mostrar'; },
     terms: () => modal('Termos e privacidade do Limiar', '<p>Use a plataforma para organizar suas mesas e compartilhar conteúdo com autorização dos participantes. Guarde suas credenciais e links de convite.</p><p>O servidor armazena o nome, o e-mail, a senha em forma de hash e os registros de jogo. As permissões das campanhas controlam quem vê as fichas, as notas e as rolagens. O e-mail é usado para confirmação e recuperação de acesso.</p>'),
     oauth: (provider) => form('Continuar com o provedor', `<label class="checkline"><input type="checkbox" required>Aceito os termos de uso e a política de privacidade.</label>${button('Ler termos e privacidade', 'terms')}`, async () => {
       if (pendingInvite()) sessionStorage.setItem('limiar-oauth-invite', pendingInvite());
-      location.assign(`/api/platform/auth/oauth/${provider}/start?terms=yes`);
+      location.assign(live.endpoints.api(`platform/auth/oauth/${provider}/start?terms=yes`));
     }, 'Continuar'),
     logout: () => logout(false), 'logout-all': () => logout(true),
     'edit-profile': () => form('Editar perfil', host.field('name', 'Nome de exibição', currentUser.name, 'text', { required: true }) + imageField('Foto de perfil', currentUser.avatar), async (values, element) => {
@@ -611,8 +697,11 @@
   async function campaignAction(action, data, method = 'PATCH') { campaign = await request(`campaigns/${campaignId}/${action}`, { method, data }); }
   async function changeCampaign(data) { campaign = await request(`campaigns/${campaignId}`, { method: 'PATCH', data: { ...data, version: campaign.version } }); }
   async function logout(all) {
+    // Uma falha de gravação nunca pode impedir a revogação de credenciais.
+    if (unsaved() && !window.confirm('Há alterações aguardando sincronização. Sair agora pode descartar edições da ficha. Continuar?')) return;
     await request(all ? 'auth/logout-all' : 'auth/logout', { method: 'POST', data: {} });
     setUser(null); campaignId = undefined; host.openPage('perfil');
+    channel?.postMessage('session');
   }
 
   document.addEventListener('click', async (event) => {
@@ -636,9 +725,12 @@
       const payload = { ...values, accept: values.accept === 'on', remember: values.remember === 'on' };
       if (['reset', 'confirm'].includes(authMode)) payload.token = location.hash.split('=')[1];
       const result = await request(`auth/${authMode}`, { method: 'POST', data: payload });
-      if (result.user) { setUser(result.user); draw(); refresh(); routeHash(); }
+      if (result.user) { setUser(result.user); channel?.postMessage('session'); draw(); refresh(); routeHash(); }
       else { message = result.message; failure = ''; authMode = 'login'; if (/^#(?:redefinir|confirmar)=/.test(location.hash)) history.replaceState(null, '', '/'); draw(); }
-    } catch (error) { if (errorField) errorField.textContent = error.message; else host.toast(error.message, true); }
+    } catch (error) {
+      if (errorField) errorField.textContent = error.message; else host.toast(error.message, true);
+      if (error.transient && formEl.dataset.platformForm === 'auth') submit.textContent = 'Tentar novamente';
+    }
     finally { submit.disabled = false; }
   });
   document.addEventListener('input', (event) => {
@@ -665,10 +757,42 @@
     if (event.altKey && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { event.preventDefault(); control['global-search']().catch((error) => host.toast(error.message, true)); }
   });
   dlg.addEventListener('close', () => { if (!dlg.open) { privateView = null; dlg.replaceChildren(); if (!pendingLink?.creating) pendingLink = null; } });
-  window.LimiarPlatform = { render, get user() { return currentUser; }, openCampaign, openCampaigns, createAgent, saveAgent, refresh, campaign: () => campaign, bindingClosed: (id) => { const entry = cache.get(id); if (entry) entry.linked = false; } };
-  if (live.available) {
+  async function bootstrap() {
+    clearTimeout(bootTimer);
+    const generation = ++bootVersion;
+    const session = sessionVersion;
+    try {
+      const data = await request('auth/me');
+      if (generation !== bootVersion || session !== sessionVersion) return;
+      bootFailure = '';
+      bootAttempts = 0;
+      mail = data.mail;
+      providers = data.providers || [];
+      if (currentUser && !data.user) return expire();
+      if (data.user && data.user.id !== currentUser?.id) setUser(data.user);
+      host.rerender();
+      routeHash();
+    } catch (error) {
+      if (generation !== bootVersion || session !== sessionVersion) return;
+      bootFailure = error.message;
+      if (pendingInvite() || location.pathname.startsWith('/campanhas')) host.openPage('perfil');
+      else if (mode === 'profile' && !currentUser) draw();
+      if (error.transient && navigator.onLine !== false) bootTimer = setTimeout(bootstrap, live.retryDelay(bootAttempts++));
+    }
+  }
+  function unsaved() {
+    return [...cache.values()].some((entry) => entry.agent && (entry.retry || agentQueue.has(entry.agent.id) ||
+      (!host.pending(entry.agent.id) && !equals(entry.local, exportable(entry.agent)))));
+  }
+  window.LimiarPlatform = { render, get user() { return currentUser; }, get connectionState() { return connectionState; },
+    openCampaign, openCampaigns, createAgent, saveAgent, refresh, unsaved, campaign: () => campaign,
+    bindingClosed: (id) => { const entry = cache.get(id); if (entry) entry.linked = false; } };
+  if (live.available && !live.staticHost) {
+    window.addEventListener('limiar-expired', expire);
+    channel?.addEventListener('message', bootstrap);
+    window.addEventListener('online', () => { if (bootFailure) bootstrap(); else retrySaves(); });
     window.addEventListener('hashchange', routeHash);
     window.addEventListener('popstate', routeHash);
-    request('auth/me').then((data) => { mail = data.mail; providers = data.providers || []; if (data.user) setUser(data.user); host.rerender(); routeHash(); }).catch(() => { if (location.hash.startsWith('#convite-conta=')) host.openPage('perfil'); });
+    bootstrap();
   }
 })();

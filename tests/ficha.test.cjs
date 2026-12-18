@@ -9,6 +9,158 @@ const { createLimiarServer } = require('../server.cjs');
 const site = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 const launchOptions = process.env.LIMIAR_BROWSER ? { executablePath: process.env.LIMIAR_BROWSER } : {};
 
+test('login com eventos fora do ar, ressincronização de Vida e PD e repetição segura de rolagem', async () => {
+  const deliveries = [];
+  const app = createLimiarServer({ mailer: async (mail) => deliveries.push(mail) });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const origin = `http://127.0.0.1:${app.server.address().port}`;
+  const api = origin + '/api/platform/';
+  const password = 'credencial local de teste';
+  let browser;
+  try {
+    browser = await chromium.launch(launchOptions);
+    const player = await (await browser.newContext()).newPage();
+    const master = await browser.newPage();
+    const errors = [];
+    for (const page of [player, master]) {
+      page.setDefaultTimeout(9000);
+      page.on('pageerror', (error) => errors.push(error.message));
+    }
+    async function send(page, route, data, method = 'POST') {
+      const response = await page.request.fetch(api + route, { data, method });
+      assert.ok(response.ok(), `${route} HTTP ${response.status()}`);
+      return response.json();
+    }
+    for (const [page, name] of [[master, 'Mestre'], [player, 'Agente']]) {
+      const email = name + '@exemplo.test';
+      await send(page, 'auth/register', { name, password, confirm: password, email, accept: true });
+      await send(page, 'auth/confirm', { token: deliveries.at(-1).token, password, confirm: password });
+    }
+    await send(master, 'auth/login', { email: 'mestre@exemplo.test', password });
+    const campaign = await send(master, 'campaigns', { name: 'Ensaio de recuperação' });
+    const prefix = `campaigns/${campaign.id}`;
+    const invitation = await send(master, prefix + '/invites', { hours: 1, uses: 1 });
+    await player.route('**/api/platform/events', (route) => route.abort());
+    await player.goto(origin);
+    await player.getByRole('button', { name: 'Perfil', exact: true }).click();
+    await player.getByLabel('E-mail', { exact: true }).fill('agente@exemplo.test');
+    await player.getByLabel('Senha', { exact: true }).fill(password);
+    await player.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await player.getByRole('heading', { name: 'Agente', exact: true }).waitFor();
+    await player.getByText(/A mesa está temporariamente indisponível/).waitFor();
+    await send(player, 'invites/' + invitation.token, {});
+    const agent = await send(player, 'characters', { data: { identity: { name: 'Agente em missão', class: 'Combatente', origin: 'Investigação' }, attributes: { VIG: 2, PRE: 2 } } });
+    await send(player, prefix + '/link', { characterId: agent.id });
+    await send(master, prefix + '/session', { mode: 'active' }, 'PATCH');
+    await master.goto(`${origin}/campanhas/${campaign.id}/agentes`);
+    await master.locator('[data-state=connected]').waitFor();
+    await master.locator('.campaign-meter').first().waitFor();
+    await player.unroute('**/api/platform/events');
+    await player.getByRole('button', { name: 'Tentar novamente' }).first().click();
+    await player.locator('[data-state=connected]').waitFor();
+    await player.goto(`${origin}/campanhas/${campaign.id}/agentes`);
+    await player.getByRole('button', { name: 'Acessar minha ficha' }).click();
+    await player.locator('[data-state=connected]').waitFor();
+    const values = () => master.locator('.campaign-meter progress').evaluateAll((bars) => bars.map((bar) => bar.value));
+    const [life, pd] = await values();
+    assert.ok(life > 0 && pd > 0);
+    const combatKeys = [];
+    await player.route('**/characters/*/combat', async (route) => {
+      combatKeys.push(route.request().headers()['idempotency-key']);
+      if (combatKeys.length === 1) {
+        const response = await route.fetch();
+        assert.ok(response.ok());
+        await route.abort();
+      } else await route.continue();
+    });
+    await player.context().setOffline(true);
+    await player.locator('[data-state=offline]').waitFor();
+    await player.locator('[data-value="hp:-1"]').click();
+    await player.locator('[data-value="determination:-1"]').click();
+    await player.getByText(/2 alterações aguardando/).waitFor();
+    await player.context().setOffline(false);
+    await player.locator('[data-state=connected]').waitFor();
+    await master.waitForFunction(([hp, pd]) => {
+      const bars = document.querySelectorAll('.campaign-meter progress');
+      return bars[0]?.value === hp - 1 && bars[1]?.value === pd - 1;
+    }, [life, pd]);
+    assert.equal(combatKeys[0], combatKeys[1]);
+    assert.notEqual(combatKeys[1], combatKeys[2]);
+    const rollKeys = [];
+    await player.route('**/characters/*/rolls', async (route) => {
+      rollKeys.push(route.request().headers()['idempotency-key']);
+      if (rollKeys.length === 1) { await route.fetch(); await route.abort(); }
+      else await route.continue();
+    });
+    await player.locator('#dice-expression').fill('1d20');
+    const rolled = player.waitForResponse((response) => response.url().endsWith('/rolls') && response.ok());
+    await player.locator('#dice-form button[type=submit]').click();
+    await rolled;
+    assert.equal(rollKeys.length, 2);
+    assert.equal(rollKeys[0], rollKeys[1]);
+    const board = await (await master.request.get(api + prefix + '/mesa')).json();
+    assert.equal(board.rolls.length, 1);
+    assert.deepEqual(await values(), [life - 1, pd - 1]);
+    await player.reload();
+    await player.getByRole('button', { name: 'Acessar minha ficha' }).waitFor();
+    const sibling = await player.context().newPage();
+    await sibling.goto(origin + '/campanhas');
+    await sibling.locator('[data-state=connected]').waitFor();
+    await player.getByRole('button', { name: 'Perfil', exact: true }).click();
+    await player.getByRole('button', { name: 'Sair', exact: true }).click();
+    await sibling.getByText(/Sua sessão expirou/).waitFor({ timeout: 5000 });
+    assert.equal((await player.request.get(api + 'characters')).status(), 401);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await app.close();
+  }
+});
+
+test('WebSocket recupera a mesa após reinício com alteração pendente', async () => {
+  const { mkdtempSync, rmSync } = require('node:fs');
+  const directory = mkdtempSync(path.join(require('node:os').tmpdir(), 'limiar-ws-'));
+  const filename = path.join(directory, 'mesa.sqlite');
+  let app, browser;
+  try {
+    app = createLimiarServer({ filename });
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    const { port } = app.server.address();
+    const origin = `http://127.0.0.1:${port}`;
+    browser = await chromium.launch(launchOptions);
+    const player = await browser.newPage();
+    const gm = await browser.newPage();
+    gm.setDefaultTimeout(10000);
+    player.setDefaultTimeout(10000);
+    await player.goto(origin);
+    await player.getByRole('button', { name: 'Mesa ao vivo', exact: true }).click();
+    await player.getByLabel('Nome da mesa').fill('Retorno');
+    await player.getByRole('button', { name: 'Criar mesa', exact: true }).click();
+    await gm.goto(await player.getByLabel('Link do mestre · acesso de leitura').inputValue());
+    await gm.getByText(/Vida 26\/26/).waitFor();
+    await player.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await player.locator('[data-state=connected]').waitFor();
+    await app.close();
+    app = undefined;
+    await player.locator('[data-state=retrying]').waitFor();
+    await player.locator('[data-value="hp:-1"]').click();
+    await player.getByText(/1 alteração aguardando/).waitFor();
+    app = createLimiarServer({ filename });
+    app.server.listen(port, '127.0.0.1');
+    await once(app.server, 'listening');
+    await player.locator('[data-state=connected]').waitFor({ timeout: 15000 });
+    await gm.getByText(/Vida 25\/26/).waitFor();
+    const health = await (await gm.request.get(origin + '/health')).json();
+    assert.equal(health.connections.websocket, 2);
+  } finally {
+    await browser?.close();
+    await app?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('cria, recarrega e usa uma ameaça colossal pelo celular', async () => {
   const browser = await chromium.launch(launchOptions);
   try {

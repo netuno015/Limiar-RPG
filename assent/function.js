@@ -8,7 +8,7 @@
   const catalog = window.LimiarFichaEditor;
   const live = window.LimiarMesa;
   const storageKey = 'limiar-rpg-v1';
-  const portrait = live.available ? '/assent/retrato.jpg' : 'assent/retrato.jpg';
+  const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
     sigil: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Z"/><path d="M5.5 12s2.6-4 6.5-4 6.5 4 6.5 4-2.6 4-6.5 4-6.5-4-6.5-4Z"/><circle cx="12" cy="12" r="1.6"/>',
     die: '<path d="m12 2 8.7 5v10L12 22l-8.7-5V7z"/><path d="m12 2 5 15H7L12 2ZM3.3 7 17 17l3.7-10M3.3 17 7 17l5 5 5-5h3.7M20.7 7 7 17 3.3 7"/>',
@@ -253,9 +253,10 @@
       const local = state.characters.filter((agent) => !agent.cloud);
       const sessions = Object.fromEntries(Object.entries(state.liveSessions).filter(([, item]) => !item.platform));
       localStorage.setItem(storageKey, JSON.stringify({ ...state, characters: local, liveSessions: sessions }));
-      if (character.cloud) window.LimiarPlatform?.saveAgent(character);
       const pending = state.liveSessions[character.id]?.queue.length;
-      $('#save-status').innerHTML = pending ? `${icon('history')} Salvo localmente · ${pending} aguardando a mesa` : `${icon('check-circle')} Salvo neste dispositivo`;
+      if (pending) $('#save-status').textContent = `${pending} ${pending === 1 ? 'alteração' : 'alterações'} aguardando a mesa`;
+      else if (character.cloud) window.LimiarPlatform?.saveAgent(character);
+      else $('#save-status').innerHTML = `${icon('check-circle')} Salvo neste dispositivo`;
     } catch {
       $('#save-status').textContent = 'O navegador não conseguiu salvar os dados locais.';
     }
@@ -1049,6 +1050,7 @@
   function openAgent(id) {
     const selected = state.characters.find((agent) => agent.id === id);
     if (!selected) return;
+    if (character !== selected && saveTimer !== undefined) saveNow();
     character = selected;
     state.active = selected.id;
     if (location.hash.startsWith('#ficha=')) history.replaceState(null, '', location.href.split('#')[0]);
@@ -1169,7 +1171,7 @@
 
   function queueFlush(agentId, delay) {
     if (!live.available) return;
-    if (!syncing.has(agentId)) syncing.set(agentId, { busy: false });
+    if (!syncing.has(agentId)) syncing.set(agentId, { busy: false, attempts: 0 });
     const job = syncing.get(agentId);
     if (job.busy) return;
     clearTimeout(job.timer);
@@ -1186,11 +1188,16 @@
       while (session.queue.length && state.liveSessions[agentId] === session) {
         const item = session.queue[0];
         item.version ??= session.base.version;
+        persistCloudQueue(session);
         try {
           const result = await live.update(session, item);
+          if (state.liveSessions[agentId] !== session) return;
+          job.attempts = 0;
           session.queue.shift();
+          persistCloudQueue(session);
           updatePlayer(agentId, result);
         } catch (error) {
+          if (state.liveSessions[agentId] !== session) return;
           if (error.data?.code === 'STALE_VERSION') {
             updatePlayer(agentId, error.data);
             item.version = session.base.version;
@@ -1201,17 +1208,23 @@
             toast(error.message, true);
             continue;
           }
-          delay = [401, 403, 404].includes(error.status) ? -1 : 3000;
+          delay = [401, 403, 404].includes(error.status) ? -1 : live.retryDelay(job.attempts++);
           if (delay < 0) toast(error.message, true);
           break;
         }
       }
     } finally {
       job.busy = false;
-      persistCloudQueue(session);
-      if (session.queue.length && delay >= 0) queueFlush(agentId, delay);
-      else if (!session.queue.length) refreshPlayer(agentId);
-      scheduleSave();
+      if (state.liveSessions[agentId] === session) {
+        persistCloudQueue(session);
+        if (session.queue.length && delay >= 0) queueFlush(agentId, delay);
+        else if (!session.queue.length) {
+          await refreshPlayer(agentId);
+          const agent = state.characters.find((item) => item.id === agentId);
+          if (agent?.cloud && agent !== character) window.LimiarPlatform?.saveAgent(agent);
+        }
+        scheduleSave();
+      }
     }
   }
 
@@ -1221,7 +1234,11 @@
     const session = state.liveSessions[agentId];
     if (!live.available || !session) return;
     if (session.platform) {
-      stopPlayerSocket = platformEvents(session.tableId, (detail) => { if (detail?.revoked) disconnectCampaignSheet(agentId, session); else { refreshPlayer(agentId); refreshEncounter(agentId); } });
+      stopPlayerSocket = platformEvents(session.tableId, async (detail) => {
+        if (detail?.revoked) return disconnectCampaignSheet(agentId, session);
+        await Promise.all([refreshPlayer(agentId), refreshEncounter(agentId)]);
+        if (!detail?.campaignId && state.liveSessions[agentId] === session && session.queue.length) queueFlush(agentId, 0);
+      });
       refreshPlayer(agentId); refreshEncounter(agentId);
       if (session.queue.length) queueFlush(agentId, 0);
       return;
@@ -1271,6 +1288,10 @@
   }
 
   function manageTable() {
+    if (live.staticHost) {
+      openDialog('Mesa ao vivo', `<p>${escapeHtml(live.staticMessage)}</p>`);
+      return;
+    }
     const session = state.liveSessions[character.id];
     if (session?.platform) { window.LimiarPlatform.openCampaign(session.tableId, 'mesa'); return; }
     if (session && live.available) {
@@ -1285,7 +1306,7 @@
       return;
     }
     if (!live.available) {
-      openDialog('Mesa ao vivo', '<p>Para compartilhar as barras em tempo real, inicie o servidor com <code>npm start</code> e abra a versão servida do site.</p><a class="button primary" href="http://127.0.0.1:4173/">Abrir versão do servidor</a>');
+      openDialog('Mesa ao vivo', '<p>Abra o site do servidor Limiar para compartilhar as barras em tempo real.</p>');
       return;
     }
     const name = campaignFor()?.name || '';
@@ -1419,7 +1440,7 @@
     const applyRoll = lastDamage && enc?.status === 'active' && masterView.data.canManageEncounter ?
       `<div class="combat-actions">${makeButton(`Aplicar dano rolado (${lastDamage.total})`, 'encounter-form', `roll-damage:${lastDamage.id}`, 'swords', 'outline-accent')}</div>` : '';
     const rollHistory = rolls.length ? `${applyRoll}<details class="encounter-log"><summary>Rolagens da mesa</summary>${rollList(rolls.slice(0, 12).map((roll) => ({ ...roll, label: `${roll.agent} · ${roll.label}` })))}</details>` : '';
-    body.innerHTML = `<p>${escapeHtml(masterView.error || [masterView.data?.tableName, masterView.connected ? 'Conectado ao vivo' : 'Conectando'].filter(Boolean).join(' · '))}</p>
+    body.innerHTML = `<p>${escapeHtml(masterView.error || [masterView.data?.tableName, masterView.connected ? 'Conectado ao vivo' : live.labels[masterView.state || 'connecting']].filter(Boolean).join(' · '))}</p>
       ${encounterPanel(masterView, rows)}
       <div class="entry-list">${rows.map(({ id, sheet, version }) => {
         const values = rules.resourceValues(sheet);
@@ -1450,17 +1471,24 @@
     };
     refresh();
     if (view.platform) {
-      view.connected = true;
-      stopMasterSocket = platformEvents(view.tableId, (detail) => {
+      const status = () => {
+        view.state = window.LimiarPlatform.connectionState;
+        view.connected = view.state === 'connected';
+        if (masterView === view) renderMasterView();
+      };
+      status();
+      window.addEventListener('limiar-connection', status);
+      const unsubscribe = platformEvents(view.tableId, (detail) => {
         if (detail?.revoked) { view.data = undefined; view.roll = undefined; if (masterView === view) { dialog.close(); dialog.replaceChildren(); masterView = undefined; } stopMasterSocket?.(); return; }
         refresh();
       });
+      stopMasterSocket = () => { unsubscribe(); window.removeEventListener('limiar-connection', status); };
       return;
     }
     stopMasterSocket = live.subscribe(credentials, (event) => {
       if (['ready', 'sheet.updated', 'encounter.updated', 'roll.created'].includes(event.type)) refresh();
       if (event.type === 'roll.created') { view.roll = `${event.agent} · ${event.label || event.roll.formula} = ${event.roll.total}`; renderMasterView(); }
-    }, (connected) => { view.connected = connected; renderMasterView(); });
+    }, (connected, state) => { view.connected = connected; view.state = state; renderMasterView(); });
   }
 
   function platformEvents(id, callback) {
@@ -1843,6 +1871,9 @@
   document.addEventListener('submit', async (event) => {
     if (event.target.id !== 'dice-form') return;
     event.preventDefault();
+    const submit = $('button[type="submit"]', event.target);
+    if (submit.disabled) return;
+    submit.disabled = true;
     const error = $('#dice-error');
     const input = $('#dice-expression');
     const session = state.liveSessions[character.id];
@@ -1853,6 +1884,7 @@
       if (input.isConnected) { recordRoll('Rolagem livre', { ...result, expression }); error.hidden = true; }
     }
     catch (problem) { error.textContent = problem.message; error.hidden = false; }
+    finally { submit.disabled = false; }
   });
 
   document.addEventListener('input', (event) => {
@@ -1936,6 +1968,11 @@
   window.addEventListener('hashchange', readSharedLink);
   window.addEventListener('hashchange', readTableLink);
   window.addEventListener('pagehide', () => { if (saveTimer !== undefined) saveNow(); });
+  window.addEventListener('beforeunload', (event) => {
+    if (!window.LimiarPlatform?.unsaved()) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
   window.LimiarHost = {
     esc: escapeHtml, icon, field, selectField, button: makeButton, toast, newAgent, openPage, showMaster,
     damageProfileFields, readDamageProfile,
@@ -1979,11 +2016,16 @@
     },
     logout() {
       stopPlayerSocket?.();
+      if (masterView?.platform) { stopMasterSocket?.(); masterView = null; }
+      if (dialog.open) { dialog.close(); dialog.replaceChildren(); }
       state.characters = state.characters.filter((agent) => !agent.cloud);
       if (!state.characters.length) state.characters.push(initialAgent());
       for (const [id, session] of Object.entries(state.liveSessions)) if (session.platform) delete state.liveSessions[id];
-      if (character.cloud) character = state.characters[0];
+      if (character.cloud) { character = state.characters[0]; state.active = character.id; renderAll(); }
       scheduleSave();
+    },
+    cloudStatus(agent, message) {
+      if (agent === character && !state.liveSessions[agent.id]?.queue.length) $('#save-status').textContent = message;
     },
     pending: (id) => state.liveSessions[id]?.queue.length || 0,
   };

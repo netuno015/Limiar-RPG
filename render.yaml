@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: limiar-rpg
+    runtime: node
+    plan: starter
+    numInstances: 1
+    branch: main
+    buildCommand: pnpm install --prod --frozen-lockfile
+    startCommand: node server.cjs
+    healthCheckPath: /health/ready
+    disk:
+      name: limiar-dados
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: LIMIAR_DATA
+        value: /var/data
+      - key: LIMIAR_PROXY_HOPS
+        value: "1"
+      - key: LIMIAR_RESEND_KEY
+        sync: false
+      - key: LIMIAR_MAIL_FROM
+        sync: false

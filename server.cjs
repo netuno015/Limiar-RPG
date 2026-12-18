@@ -12,8 +12,11 @@ const creatures = require('./assent/ameacas.js');
 const { emptyEncounter, encounterStep } = require('./encontros.cjs');
 const { createPlatform } = require('./plataforma.cjs');
 const { createMailer } = require('./mail.cjs');
+const { config, validOrigin, clientIp } = require('./infraestrutura.cjs');
+const { monitor } = require('./monitor.cjs');
 
 const staticFiles = new Map(Object.entries({
+  '/assent/publicacao.js': ['assent/publicacao.js', 'text/javascript; charset=utf-8'],
   '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/assent/style.css': ['assent/style.css', 'text/css; charset=utf-8'], '/assent/regras.js': ['assent/regras.js', 'text/javascript; charset=utf-8'],
   '/assent/function.js': ['assent/function.js', 'text/javascript; charset=utf-8'], '/assent/mesa.js': ['assent/mesa.js', 'text/javascript; charset=utf-8'],
@@ -67,8 +70,11 @@ async function bodyOf(request, limit = 180000) {
   } catch { throw new ApiError(400, 'Envie um objeto JSON válido.'); }
 }
 
-function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = createMailer(), publicUrl = process.env.LIMIAR_PUBLIC_URL, now = Date.now } = {}) {
+function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = createMailer(), publicUrl = process.env.LIMIAR_PUBLIC_URL, proxyHops = 0, now = Date.now } = {}) {
+  if (publicUrl) publicUrl = new URL(publicUrl).origin;
   const db = new DatabaseSync(filename);
+  const health = monitor({ db, log, mailer });
+  let shuttingDown = false;
   db.exec(readFileSync(path.join(__dirname, 'mesa.sql'), 'utf8'));
   db.exec(readFileSync(path.join(__dirname, 'plataforma.sql'), 'utf8'));
   db.exec(`BEGIN IMMEDIATE;
@@ -370,7 +376,7 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
     });
   }
 
-  const platform = createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, now,
+  const platform = createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, mailer, publicUrl, now, report: health.report,
     bridge: {
       create(id, name) { db.prepare('INSERT INTO tables(id,name,master_hash,invite_hash) VALUES (?,?,?,?)').run(id, name, hash(createToken()), hash(createToken())); },
       add(id, data) { return insertSheet(id, data, createToken()); },
@@ -480,9 +486,14 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
       response.writeHead(200, { ...reusable, 'Content-Type': type, 'Content-Length': bytes.length, ...(compressed ? { 'Content-Encoding': 'br' } : {}) });
       return response.end(method === 'HEAD' ? undefined : bytes);
     }
-    if (method === 'GET' && pathname === '/api/health') return json(response, 200, { service: 'limiar' });
+    if (['GET', 'HEAD'].includes(method) && ['/health', '/health/live', '/health/ready', '/api/health'].includes(pathname)) {
+      if (pathname === '/health/live') return json(response, 200, { service: 'limiar', live: true });
+      const result = health.check({ sockets: upgraded.size, events: platform.connections, shuttingDown });
+      return json(response, result.ready ? 200 : 503, result);
+    }
     if (!pathname.startsWith('/api/')) throw new ApiError(404, 'Página não encontrada.');
-    rateLimit(request.socket.remoteAddress || 'local', 450);
+    request.clientIp = clientIp(request, proxyHops);
+    rateLimit(request.clientIp, 450);
     if (pathname.startsWith('/api/platform/')) return platform.route(request, response, url);
 
     if (method === 'POST' && pathname === '/api/tables') {
@@ -563,29 +574,27 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
   }
 
   const server = createServer((request, response) => {
-    const start = performance.now();
-    response.on('finish', () => {
-      const safePath = request.url.split('?')[0].replace(/(\/invites\/|\/convite\/)[A-Za-z0-9_-]{43}/g, '$1[ref]');
-      if (request.method !== 'GET' || response.statusCode >= 400) log({ method: request.method, path: safePath, status: response.statusCode, ms: Math.round(performance.now() - start) });
-    });
+    health.observe(request, response);
     route(request, response).catch((error) => {
-      if (!(error instanceof ApiError)) log({ error: error.message });
-      if (!response.headersSent) json(response, error.status || 500, { message: error.status ? error.message : 'Erro interno na mesa.', code: error.code, ...error.data });
-      else response.destroy();
+      if (response.headersSent) return response.destroy();
+      if (error instanceof ApiError) return json(response, error.status, { message: error.message, code: error.code, ...error.data });
+      const database = error.code?.startsWith('ERR_SQLITE');
+      log({ level: 'error', service: database ? 'database' : 'api', event: 'request_failed', code: database ? error.errcode : undefined });
+      json(response, database ? 503 : 500, database ?
+        { code: 'DATABASE_UNAVAILABLE', message: 'Não foi possível carregar suas informações.' } :
+        { code: 'INTERNAL', message: 'Ocorreu um problema inesperado. Tente novamente.' });
     });
   });
 
   server.on('upgrade', (request, socket, head) => {
-    const origin = request.headers.origin;
-    const sameOrigin = !origin || ['http:', 'https:'].some((protocol) => origin === `${protocol}//${request.headers.host}`);
-    if (request.url !== '/live' || !sameOrigin || !WebSocket.isWebSocket(request) || upgraded.size >= 250) return socket.destroy();
-    try { rateLimit(`ws:${request.socket.remoteAddress}`, 40); } catch { return socket.destroy(); }
+    if (shuttingDown || request.url !== '/live' || !validOrigin(request, publicUrl) || !WebSocket.isWebSocket(request) || upgraded.size >= 250) return socket.destroy();
+    try { rateLimit(`ws:${clientIp(request, proxyHops)}`, 40); } catch { return socket.destroy(); }
     upgraded.add(socket);
     socket.once('close', () => upgraded.delete(socket));
     const client = new WebSocket(request, socket, head, [], { maxLength: 1024, ping: 25 });
     const listener = { socket: client };
     const authenticate = setTimeout(() => client.close(4001, 'Identificação necessária'), 5000);
-    client.on('error', () => client.close());
+    client.on('error', () => { log({ level: 'warn', service: 'websocket', event: 'connection_error' }); client.close(); });
     client.on('close', () => { clearTimeout(authenticate); listeners.delete(listener); });
     client.once('message', ({ data }) => {
       try {
@@ -599,12 +608,21 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
     });
   });
 
-  const poll = setInterval(() => {
-    try { deliverOutbox(); } catch (error) { log({ outbox: error.message }); }
-  }, 150);
+  function publish() {
+    try { deliverOutbox(); health.report('outbox', true); } catch { health.report('outbox', false); }
+  }
+  publish();
+  const poll = setInterval(publish, 150);
   poll.unref();
-  server.on('close', () => { clearInterval(poll); db.close(); });
+  const heartbeat = setInterval(() => {
+    for (const { socket } of listeners) {
+      try { socket.send('{"type":"heartbeat"}'); } catch { socket.close(); }
+    }
+  }, 15000);
+  heartbeat.unref();
+  server.on('close', () => { clearInterval(poll); clearInterval(heartbeat); db.close(); });
   function close() {
+    shuttingDown = true;
     platform.close();
     for (const socket of upgraded) socket.destroy();
     return new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -613,13 +631,24 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
 }
 
 if (require.main === module) {
-  const data = path.resolve(process.env.LIMIAR_DATA || path.join(__dirname, '.limiar'));
-  mkdirSync(data, { recursive: true });
-  const app = createLimiarServer({ filename: path.join(data, 'mesa.sqlite'), log: (entry) => console.log(JSON.stringify(entry)) });
-  const host = process.env.LIMIAR_BIND || '127.0.0.1';
-  const port = Number(process.env.LIMIAR_PORT || 4173);
-  app.server.listen(port, host, () => console.log(`Limiar disponível em http://${host}:${app.server.address().port}`));
-  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close().catch(console.error));
+  const log = (entry) => console.log(JSON.stringify({ time: new Date().toISOString(), ...entry }));
+  let stage = 'configuration';
+  const fatal = (error) => {
+    log({ level: 'error', service: stage, event: 'startup_failed', code: error.code, message: stage === 'configuration' ? error.message : undefined });
+    process.exitCode = 1;
+  };
+  try {
+    const { data, host, port, publicUrl, production, proxyHops } = config();
+    const mailer = createMailer({ ...process.env, LIMIAR_PUBLIC_URL: publicUrl });
+    if (!mailer) log({ level: 'warn', service: 'mail', event: 'unconfigured' });
+    stage = 'database';
+    mkdirSync(data, { recursive: true });
+    const app = createLimiarServer({ filename: path.join(data, 'mesa.sqlite'), log, mailer, publicUrl, proxyHops });
+    stage = 'http';
+    app.server.on('error', fatal);
+    app.server.listen(port, host, () => log({ service: 'http', event: 'listening', production, host, port, publicUrl }));
+    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close().catch(() => { process.exitCode = 1; }));
+  } catch (error) { fatal(error); }
 }
 
 module.exports = { createLimiarServer };

@@ -142,3 +142,12 @@
   .sheet-skill-filters { padding-inline: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+/* A faixa não bloqueia o acesso à ficha se a conexão cair. */
+#connections:empty { display: none; }
+.connection-indicator { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .45rem 0; font-size: .85rem; }
+.connection-indicator span::before { content: ""; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .55rem; background: #ffca57; }
+.connection-indicator[data-state=connected] span::before { background: #55d498; }
+.connection-indicator[data-state=retrying] span::before { background: #ff9138; }
+.connection-indicator:is([data-state=unavailable], [data-state=denied]) span::before { background: #ff6274; }
+.connection-indicator[data-state=offline] span::before { background: #ccc; }
+.connection-indicator button[hidden] { display: none; }
