@@ -1,0 +1,2015 @@
+(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const rules = window.LimiarRules;
+  const { motor, rituals } = rules;
+  const catalog = window.LimiarFichaEditor;
+  const live = window.LimiarMesa;
+  const storageKey = 'limiar-rpg-v1';
+  const portrait = live.available ? '/assent/retrato.jpg' : 'assent/retrato.jpg';
+  const icons = {
+    sigil: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Z"/><path d="M5.5 12s2.6-4 6.5-4 6.5 4 6.5 4-2.6 4-6.5 4-6.5-4-6.5-4Z"/><circle cx="12" cy="12" r="1.6"/>',
+    die: '<path d="m12 2 8.7 5v10L12 22l-8.7-5V7z"/><path d="m12 2 5 15H7L12 2ZM3.3 7 17 17l3.7-10M3.3 17 7 17l5 5 5-5h3.7M20.7 7 7 17 3.3 7"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>',
+    map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/>',
+    triangle: '<path d="M10.3 4 2.5 18a1.8 1.8 0 0 0 1.6 2.6h15.8a1.8 1.8 0 0 0 1.6-2.6L13.7 4a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/>',
+    minus: '<path d="M5 12h14"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+    'chevron-right': '<path d="m9 6 6 6-6 6"/>', 'chevron-left': '<path d="m15 6-6 6 6 6"/>',
+    'chevrons-left': '<path d="m11 6-6 6 6 6m8-12-6 6 6 6"/>', 'chevrons-right': '<path d="m5 6 6 6-6 6m8-12 6 6-6 6"/>',
+    'arrow-up-right': '<path d="M7 17 17 7M7 7h10v10"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18h1.4a1.8 1.8 0 0 0 1.3-3 1.7 1.7 0 0 1 1.3-2.9h1.8A3.2 3.2 0 0 0 21 12a9 9 0 0 0-9-9Z"/><path d="M7.5 12h.01m2-4h.01m4.5-1h.01m3.5 3h.01" stroke-width="2.5"/>',
+    share: '<path d="M12 16V3m-4 4 4-4 4 4M5 11H4v9h16v-9h-1"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="m10 2-.6 2.4-2 .9-2.1-1.2-2 2 1.2 2.1-.9 2L1 11v2l2.6.8.9 2-1.2 2.1 2 2 2.1-1.2 2 .9.6 2.4h4l.6-2.4 2-.9 2.1 1.2 2-2-1.2-2.1.9-2L23 13v-2l-2.6-.8-.9-2 1.2-2.1-2-2-2.1 1.2-2-.9L14 2h-4Z"/>',
+    contact: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M6 16a3 3 0 0 1 6 0m3-6h3m-3 4h3"/>',
+    pencil: '<path d="m14 5 5 5M4 20l4.5-1 11-11A2.1 2.1 0 0 0 16.5 5l-11 11L4 20Z"/>',
+    pentagon: '<path d="m12 3 9 6.5-3.5 10.5h-11L3 9.5 12 3Z"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.2"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    crosshair: '<circle cx="12" cy="12" r="8"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/>',
+    activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    trend: '<path d="m3 17 6-6 4 4 8-9m-6 0h6v6"/>',
+    shield: '<path d="m12 2 8 4v6c0 4.5-4.5 8-8 10-3.5-2-8-5.5-8-10V6l8-4Z"/>',
+    list: '<path d="m3 7 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2M10 7h11m-11 6h11m-11 6h11"/>',
+    filter: '<path d="M3 6h18M6 12h12m-9 6h6"/>',
+    swords: '<path d="m3 3 6 2 9 9m-6 4 6-6m-3 4 5 5m-2-2-2 2m3-7 2-2M21 3l-6 2-4 4M9 12l-3 3m-1-2 6 6m-3-3-5 5"/>',
+    spark: '<path d="M12 2 14.5 9.5 22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Z"/>',
+    eye: '<path d="M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+    bag: '<rect x="5" y="7" width="14" height="14" rx="3"/><path d="M9 7V4h6v3M5 13h14m-9 0v3h4v-3"/>',
+    document: '<path d="M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6"/>',
+    history: '<path d="M3 12a9 9 0 1 1 2.4 6.1M3 5v7h7m2-5v5l3 2"/>',
+    'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5-8 8-2-2-3 3"/>',
+    heart: '<path d="M20.8 8.5c0 5.1-8.8 10.6-8.8 10.6S3.2 13.6 3.2 8.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.8 1.5Z"/>',
+    bolt: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+    lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    trash: '<path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>',
+    undo: '<path d="m8 5-5 5 5 5M3 10h11a6 6 0 0 1 0 12"/>',
+    redo: '<path d="m16 5 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/>',
+  };
+
+  const mechanics = window.LimiarMecanicas;
+  const { attributes: abilities, skills } = mechanics;
+
+  const tabs = {
+    combate: ['Combate', 'swords'], habilidades: ['Habilidades', 'spark'], rituais: ['Rituais', 'eye'], inventario: ['Inventário', 'bag'], descricao: ['Descrição', 'document'],
+  };
+  const resourceTypes = { hp: ['Vida', 'heart'], determination: ['Determinação', 'bolt'] };
+  const freeFields = { protection: 'Proteção', resistances: 'Resistências', proficiencies: 'Proficiências' };
+  const accents = { violeta: ['Violeta', '#b091fa', '176, 145, 250'], ciano: ['Ciano', '#71cce3', '113, 204, 227'], rosa: ['Rosa', '#f192bc', '241, 146, 188'], verde: ['Verde', '#8cdab1', '140, 218, 177'] };
+  const entries = {
+    attacks: { one: 'arma', many: 'Armas e ataques', icon: 'swords' },
+    abilities: { one: 'habilidade', many: 'Habilidades', icon: 'spark' },
+    rituals: { one: 'ritual', many: 'Rituais', icon: 'eye' },
+    inventory: { one: 'item', many: 'Inventário', icon: 'bag', fields: [['category', 'Categoria', 'roman'], ['weight', 'Carga por unidade', 'weight'], ['quantity', 'Quantidade cadastrada', 'quantity'], ['consumable', 'Uso do item', 'consumable'], ['carryBonus', 'Modificador de carga quando equipado', 'carry'], ['modifier', 'Bônus de testes quando equipado', 'signed'], ['attribute', 'Atributo do bônus', 'attribute'], ['defense', 'Bônus de Defesa quando equipado', 'signed'], ['restoreHp', 'Vida que recupera', 'number'], ['restorePd', 'Determinação que recupera', 'number'], ['notes', 'Anotações', 'textarea']] },
+    threats: { one: 'ameaça', many: 'Ameaças', icon: 'triangle', fields: [['danger', 'Nível de perigo'], ['notes', 'Descrição', 'textarea']] },
+  };
+
+  const makeId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const storage = readStorage();
+  const state = storage;
+  let character = state.characters.find((agent) => agent.id === state.active) || state.characters[0];
+  let page = 'sheet';
+  let tab = 'combate';
+  let mobileColumn = 'character';
+  let showTrainedOnly = false;
+  let showFavoriteSkills = false;
+  let inventoryFilter = { search: '', category: '', favorite: false };
+  let closeWizard;
+  let saveTimer;
+  let dialogReturnFocus;
+  let diceInput = '';
+  const syncing = new Map();
+  let stopPlayerSocket;
+  let stopMasterSocket;
+  let masterView;
+  const dialog = $('#dialog');
+  const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId, pointsLabel: () => character.pointsLabel || 'PD' };
+  const tabScroll = new Map();
+
+  function icon(name, extra = '') {
+    return `<svg class="icon ${extra}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name] || ''}</svg>`;
+  }
+
+  function escapeHtml(value = '') {
+    return String(value).replace(/[&<>"']/g, (match) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[match]);
+  }
+
+  function asText(value, limit = 4000) { return typeof value === 'string' ? value.slice(0, limit) : ''; }
+
+  function int(value, fallback, min, max) {
+    const parsed = Number(value);
+    return value != null && value !== '' && Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.trunc(parsed))) : fallback;
+  }
+
+  function imageSource(value) {
+    return typeof value === 'string' && value.length < 3500000 && /^data:image\/(?:png|jpeg|webp);base64,[a-z\d+/]+=*$/i.test(value) ? value : portrait;
+  }
+
+  function initialAgent() {
+    return {
+      id: 'ficha-de-exemplo',
+      identity: { name: 'Ficha de exemplo', player: '', origin: '', class: 'Ocultista', avatar: '' },
+      attributes: { AGI: 2, FOR: 1, INT: 4, PRE: 2, VIG: 2 },
+      progress: { level: 4, pd: 4, m: 9, q: 6 },
+      resources: { hp: { current: 26 }, determination: { current: 33 } },
+      bonuses: { hp: 0, determination: 0 }, resourceRules: {}, resourceEvents: [],
+      combat: { turn: 1, spent: 0, conditions: [], used: {}, equipment: {}, initiativeBonus: 5 },
+      defense: { equipment: 0, others: 0 },
+      skills: Object.fromEntries(skills.map(({ key, training, others }) => [key, { training, others }])),
+      text: { protection: '', resistances: '', proficiencies: 'Armas simples' },
+      campaignId: '', description: '', appearance: '', notes: '',
+      attacks: [], abilities: [], rituals: [], inventory: [], loadAdjustment: 0, loadPenalty: 2, accent: 'violeta',
+    };
+  }
+
+  function normalizeEntries(raw, type) {
+    if (!Array.isArray(raw)) return [];
+    return raw.slice(0, 200).filter((item) => item && asText(item.name)).map((item) => {
+      if (type === 'attacks') {
+        const candidate = { ...item, id: asText(item.id, 100) || makeId(), photo: imageSource(item.photo) === portrait ? '' : item.photo };
+        try { return mechanics.weapon(candidate, rules.parseDice, { strict: false }); }
+        catch { delete candidate.components; return mechanics.weapon(candidate, rules.parseDice, { strict: false }); }
+      }
+      const normalized = { id: asText(item.id, 100) || makeId(), name: asText(item.name, 120) };
+      if (type === 'threats' && item.hp && item.attrs) {
+        try { return { ...window.LimiarAmeacas.normalize(item), ...normalized, version: int(item.version, 1, 1, Number.MAX_SAFE_INTEGER), history: Array.isArray(item.history) ? item.history.slice(0, 30) : [], thumb: item.thumb || '' }; }
+        catch { return { ...item, ...normalized }; }
+      }
+      if (type === 'abilities') return motor.ability({ ...item, ...normalized }, rituals.rich, rituals.fromPlain);
+      if (type === 'rituals') return rituals.normalize({ ...item, ...normalized }, rules.parseDice);
+      if (type === 'inventory') return motor.inventoryItem({ ...item, ...normalized }, item.schema !== 2);
+      for (const [key, , kind] of entries[type].fields) {
+        normalized[key] = kind === 'quantity' ? int(item[key], 1, 1, 999) :
+          kind === 'number' ? int(item[key], 0, 0, 999) : kind === 'signed' ? int(item[key], 0, -30, 30) : kind === 'carry' ? int(item[key], 0, -99, 999) : asText(item[key], kind === 'textarea' ? 4000 : 120);
+      }
+      if (type === 'inventory') normalized.favorite = item.favorite === true;
+      return normalized;
+    });
+  }
+
+  function normalizeAgent(raw = {}) {
+    const base = initialAgent();
+    base.id = asText(raw.id, 100) || base.id;
+    for (const key of ['name', 'player', 'origin', 'class']) {
+      if (typeof raw.identity?.[key] === 'string') base.identity[key] = asText(raw.identity[key], 120);
+    }
+    base.identity.name ||= 'Agente sem nome';
+    base.identity.age = asText(raw.identity?.age, 40);
+    const normalizedImage = imageSource(raw.identity?.avatar);
+    base.identity.avatar = normalizedImage === portrait ? '' : normalizedImage;
+    for (const attr of Object.keys(abilities)) base.attributes[attr] = int(raw.attributes?.[attr], base.attributes[attr], 0, 99);
+    for (const key of Object.keys(base.progress)) base.progress[key] = int(raw.progress?.[key], base.progress[key], 0, key === 'nex' ? 100 : 999);
+    if (Number.isInteger(raw.progress?.nex)) base.progress.nex = raw.progress.nex;
+    for (const key of Object.keys(base.defense)) base.defense[key] = int(raw.defense?.[key], 0, -99, 99);
+    for (const skill of skills) {
+      base.skills[skill.key] = {
+        training: int(raw.skills?.[skill.key]?.training, skill.training, 0, 99),
+        others: int(raw.skills?.[skill.key]?.others, skill.others, -99, 99),
+        ...(Number.isInteger(raw.skills?.[skill.key]?.manualTraining) ? { manualTraining: int(raw.skills[skill.key].manualTraining, 0, 0, 99), manualSource: asText(raw.skills[skill.key].manualSource, 80) } : {}),
+      };
+    }
+    for (const key of Object.keys(base.text)) if (typeof raw.text?.[key] === 'string') base.text[key] = asText(raw.text[key]);
+    for (const key of ['attacks', 'abilities', 'rituals', 'inventory']) base[key] = normalizeEntries(raw[key], key);
+    mergeResourceSheet(base, rules.normalizeResourceSheet({ ...raw, identity: base.identity, skills: base.skills, attributes: base.attributes, progress: base.progress, abilities: base.abilities, inventory: base.inventory }));
+    for (const key of ['description', 'appearance', 'notes', 'personality']) base[key] = asText(raw[key]);
+    base.skillFavorites = Array.isArray(raw.skillFavorites) ? raw.skillFavorites.filter((key) => skills.some((skill) => skill.key === key)) : [];
+    if (typeof raw.campaignId === 'string') base.campaignId = asText(raw.campaignId, 100);
+    base.loadAdjustment = mechanics.loadAdjustment({ ...raw, attributes: base.attributes });
+    base.loadPenalty = int(raw.loadPenalty, base.loadPenalty, 0, 99);
+    if (Object.hasOwn(accents, raw.accent)) base.accent = raw.accent;
+    return base;
+  }
+
+  function mergeResourceSheet(agent, sheet) {
+    Object.assign(agent.identity, sheet.identity);
+    agent.attributes = sheet.attributes;
+    for (const key of ['attributeAdjustments', 'effectSources', 'dtBonus', 'graphScale', 'pointsLabel']) agent[key] = sheet[key];
+    Object.assign(agent.progress, sheet.progress);
+    agent.bonuses = sheet.bonuses;
+    agent.resourceRules = sheet.resourceRules;
+    agent.resources = sheet.resources;
+    agent.combat = sheet.combat;
+    agent.hpMax = sheet.hpMax;
+    agent.progression = sheet.progression;
+    agent.damageProfile = sheet.damageProfile;
+    if (agent.trainingPlan && !sheet.trainingPlan) agent.skills = Object.fromEntries(Object.entries(agent.skills).map(([key, { training, others }]) => [key, { training, others }]));
+    agent.trainingPlan = sheet.trainingPlan;
+    agent.skills = mechanics.skillTraining(agent.skills, agent.identity.class, rules.trainingIntellect(agent), agent.trainingPlan);
+  }
+
+  function legacySignature(value) {
+    let hash = 2166136261;
+    for (const char of value) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+    return hash >>> 0;
+  }
+
+  function readStorage() {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { saved = null; }
+    let migratedExample = false;
+    const characters = Array.isArray(saved?.characters) ? saved.characters.filter(Boolean).map((raw) => {
+      const { name, player, origin } = raw.identity || {};
+      if (legacySignature([raw.id, name, player, origin].join('|')) !== 463234142) return normalizeAgent(raw);
+      migratedExample = true;
+      return normalizeAgent({ ...raw, identity: { ...raw.identity, name: 'Ficha de exemplo', player: '', origin: '' } });
+    }) : [];
+    for (const agent of characters) {
+      const old = saved.characters.find((item) => item?.id === agent.id);
+      agent.resourceEvents = Array.isArray(old?.resourceEvents) ? old.resourceEvents.filter(validResourceEvent).slice(-120) : [];
+      agent.resourceArchive = Array.isArray(old?.resourceArchive) ? old.resourceArchive.filter(validResourceEvent).slice(-120) : [];
+    }
+    return {
+      characters: characters.length ? characters : [normalizeAgent(initialAgent())], active: saved?.active || 'ficha-de-exemplo',
+      campaigns: Array.isArray(saved?.campaigns) ? saved.campaigns.filter((item) => item && asText(item.name)).map((item) => ({ id: asText(item.id, 100) || makeId(), name: asText(item.name, 120), notes: asText(item.notes) })) : [],
+      zoom: int(saved?.zoom, 100, 60, 120), threats: normalizeEntries(saved?.threats, 'threats'),
+      history: Array.isArray(saved?.history) ? saved.history.slice(0, 120).filter((item) => item && Number.isFinite(item.total)) : [],
+      profile: migratedExample && legacySignature(saved?.profile || '') === 2336314118 ? '' : asText(saved?.profile, 80),
+      legacyArchive: saved?.legacyArchive || { homebrew: saved?.homebrew || [], rank: saved?.rank || '', rankNotes: saved?.rankNotes || '' },
+      layout: saved?.layout || {},
+      diceFavorites: Array.isArray(saved?.diceFavorites) ? saved.diceFavorites.filter((item) => typeof item === 'string').slice(0, 12) : [],
+      preferences: { compact: false, animations: true, sound: false, columns: 'balanced', ...saved?.preferences },
+      liveSessions: saved?.liveSessions && typeof saved.liveSessions === 'object' ? saved.liveSessions : {},
+    };
+  }
+
+  function validResourceEvent(event) {
+    return event && typeof event.id === 'string' && typeof event.at === 'string' && Array.isArray(event.affected) &&
+      [event.before, event.after].every((snapshot) => snapshot?.identity && snapshot.attributes && snapshot.progress && snapshot.resources?.hp && snapshot.resources?.determination && snapshot.bonuses);
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    $('#save-status').innerHTML = `${icon('history')} Salvando alterações…`;
+    saveTimer = setTimeout(saveNow, 500);
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    try {
+      const local = state.characters.filter((agent) => !agent.cloud);
+      const sessions = Object.fromEntries(Object.entries(state.liveSessions).filter(([, item]) => !item.platform));
+      localStorage.setItem(storageKey, JSON.stringify({ ...state, characters: local, liveSessions: sessions }));
+      if (character.cloud) window.LimiarPlatform?.saveAgent(character);
+      const pending = state.liveSessions[character.id]?.queue.length;
+      $('#save-status').innerHTML = pending ? `${icon('history')} Salvo localmente · ${pending} aguardando a mesa` : `${icon('check-circle')} Salvo neste dispositivo`;
+    } catch {
+      $('#save-status').textContent = 'O navegador não conseguiu salvar os dados locais.';
+    }
+  }
+
+  function syncZoom() {
+    $('#sheet').style.setProperty('--sheet-zoom', state.zoom / 100);
+    $('#zoom-label').textContent = `${state.zoom}%`;
+    $('[data-action="zoom"][data-value="-10"]').disabled = state.zoom <= 60;
+    $('[data-action="zoom"][data-value="10"]').disabled = state.zoom >= 120;
+    updateMobile();
+  }
+
+  function syncAccent() {
+    const [, color, rgb] = accents[character.accent];
+    document.documentElement.style.setProperty('--accent', color);
+    document.documentElement.style.setProperty('--accent-rgb', rgb);
+    window.LimiarPersonalizacao?.refresh();
+    drawGraph();
+  }
+
+  function toast(message, error = false) {
+    const element = document.createElement('div');
+    element.className = `toast${error ? ' error' : ''}`;
+    element.innerHTML = `${icon(error ? 'triangle' : 'check-circle')}<span>${escapeHtml(message)}</span>`;
+    $('#toasts').append(element);
+    setTimeout(() => element.remove(), 3500);
+  }
+
+  function campaignFor(agent = character) {
+    return state.campaigns.find((campaign) => campaign.id === agent.campaignId);
+  }
+
+  function renderIdentity() {
+    const { identity } = character;
+    $('#character-title').textContent = identity.name;
+    $('#campaign-name').textContent = campaignFor()?.name || 'Vincular campanha';
+    $('#account-avatar').textContent = Array.from((window.LimiarPlatform?.user?.name || state.profile).trim() || 'L')[0].toUpperCase();
+    document.title = `${identity.name} — Limiar`;
+    $('#identity-content').innerHTML = `<div class="identity-body">
+      <div class="identity-profile"><button type="button" class="portrait" data-action="gallery" aria-label="Alterar retrato"><img src="${imageSource(identity.avatar)}" alt="Retrato de ${escapeHtml(identity.name)}"><span>${icon('image')}</span></button>
+      <div><strong class="identity-name">${escapeHtml(identity.name)}</strong><span class="identity-class">${icon('spark')}${escapeHtml(identity.class || 'Sem classe')}</span></div></div>
+      <dl class="identity-meta"><div><dt>Origem</dt><dd>${escapeHtml(identity.origin || '—')}</dd></div><div><dt>Jogador</dt><dd>${escapeHtml(identity.player || '—')}</dd></div></dl>
+    </div>`;
+  }
+
+  const chartPoints = [['AGI', .5, .193], ['FOR', .801, .456], ['INT', .688, .861], ['PRE', .312, .861], ['VIG', .199, .456]];
+  let chartLast;
+  let chartFrame;
+
+  function renderAttributes() {
+    const values = motor.attributes(character);
+    const highest = Math.max(...Object.values(values));
+    $('#attributes-content').innerHTML = `<div class="attribute-chart"><canvas aria-hidden="true"></canvas>${chartPoints.map(([key, x, y]) => `<button type="button" class="attribute-button${values[key] === highest ? ' strong' : ''}" data-modified="${values[key] !== character.attributes[key]}" style="left:${x * 100}%;top:${y * 100}%" data-action="roll-attribute" data-value="${key}" aria-label="Rolar ${abilities[key]}, valor ${values[key]}" title="${abilities[key]} · base ${character.attributes[key]} · final ${values[key]}"><b>${values[key]}</b><span class="attribute-label">${key}</span></button>`).join('')}</div><div class="attribute-scale"><small>Escala ${character.graphScale ? `fixa · ${character.graphScale}` : `dinâmica · ${Math.max(5, highest)}`}</small>${makeButton('Detalhar atributos', 'attributes-inspect', '', 'info')}</div>`;
+    drawGraph();
+  }
+
+  function drawGraph() {
+    cancelAnimationFrame(chartFrame);
+    const canvas = $('.attribute-chart canvas');
+    if (!canvas?.clientWidth) return;
+    const appearance = window.LimiarPersonalizacao?.graph();
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const ratio = Math.min(devicePixelRatio || 1, appearance?.performance ? 1 : 2);
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.scale(ratio, ratio);
+    const center = [width * .5, height * .565];
+    const points = chartPoints.map(([, x, y]) => [width * x, height * y]);
+    const [, , rgb] = accents[character.accent];
+    const projected = ([x, y], scale) => [center[0] + (x - center[0]) * scale, center[1] + (y - center[1]) * scale];
+    const final = motor.attributes(character);
+    const limit = character.graphScale || Math.max(5, ...Object.values(final));
+    const values = chartPoints.map(([key]) => Math.min(1, final[key] / limit));
+    const before = chartLast?.id === character.id ? chartLast.values : values;
+    const animate = appearance?.animate && appearance.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches && values.some((value, i) => value !== before[i]);
+    const started = performance.now();
+    function polygon(coords) {
+      context.beginPath();
+      context.moveTo(...coords[0]);
+      for (const point of coords.slice(1)) context.lineTo(...point);
+      context.closePath();
+    }
+    function frame(now) {
+      const time = animate ? Math.min(1, (now - started) / 220) : 1;
+      const eased = 1 - (1 - time) ** 3;
+      const shown = values.map((value, i) => before[i] + (value - before[i]) * eased);
+      chartLast = { id: character.id, values: shown };
+      context.clearRect(0, 0, width, height);
+      context.save();
+      context.strokeStyle = appearance?.colors.graphLine || `rgb(${rgb})`;
+      for (const scale of [.25, .5, .75, 1]) {
+        context.globalAlpha = scale === 1 ? .37 : .17;
+        polygon(points.map((point) => projected(point, scale))); context.stroke();
+      }
+      context.globalAlpha = .20;
+      for (const point of points) {
+        context.beginPath(); context.moveTo(...center); context.lineTo(...point); context.stroke();
+      }
+      polygon(points.map((point, index) => projected(point, shown[index])));
+      context.fillStyle = appearance?.colors.graphFill || `rgb(${rgb})`;
+      context.globalAlpha = appearance ? appearance.opacity / 100 : .21;
+      context.fill();
+      context.globalAlpha = appearance ? 1 : .79;
+      context.lineWidth = appearance?.width || 1.5;
+      if (appearance?.glow && !appearance.performance) { context.shadowColor = appearance.colors.glow; context.shadowBlur = appearance.glow; }
+      context.stroke(); context.restore();
+      if (time < 1) chartFrame = requestAnimationFrame(frame);
+    }
+    frame(started);
+  }
+
+  function renderResources() {
+    const resources = rules.resourceValues(character);
+    $('#resources-content').innerHTML = `<div class="resource-list">${Object.entries(resourceTypes).map(([key, [label, glyph]]) => {
+      const { current, max } = resources[key];
+      const canUndo = rules.historyTarget(character.resourceEvents, 'undo', key);
+      const canRedo = rules.historyTarget(character.resourceEvents, 'redo', key);
+      const step = (change, symbol) => `<button type="button" data-action="resource-step" data-value="${key}:${change}" aria-label="${change < 0 ? 'Diminuir' : 'Aumentar'} ${label} em ${Math.abs(change)}" title="${change > 0 ? '+' : ''}${change}">${icon(symbol)}</button>`;
+      return `<div class="resource ${key}${key === 'hp' && max && current / max <= .25 ? ' resource-critical' : ''}"><div class="resource-heading"><strong>${icon(glyph)}${label}${key === 'hp' && max && current / max <= .25 ? '<small>Crítico</small>' : ''}</strong><span class="resource-history">
+        <button type="button" data-action="resource-undo" data-value="${key}" title="Desfazer ajuste" aria-label="Desfazer ajuste de ${label}" ${canUndo ? '' : 'disabled'}>${icon('undo')}</button>
+        <button type="button" data-action="resource-redo" data-value="${key}" title="Refazer ajuste" aria-label="Refazer ajuste de ${label}" ${canRedo ? '' : 'disabled'}>${icon('redo')}</button>
+      </span></div><div class="resource-bar"><div class="resource-fill" style="width:${max ? 100 * current / max : 0}%"></div>${step(-5, 'chevrons-left')}${step(-1, 'chevron-left')}
+      <button type="button" class="resource-value" data-action="resource-edit" data-value="${key}" aria-label="Editar ${label}, ${current} de ${max}">${current}<span>/ ${max}</span></button>${step(1, 'chevron-right')}${step(5, 'chevrons-right')}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  function resourceChange(command, announce = false) {
+    const change = rules.applyResourceCommand(character, command, character.resourceEvents);
+    if (!change.event) return;
+    const id = makeId();
+    const session = state.liveSessions[character.id];
+    if (session) {
+      if (session.queue.length >= 100) throw new Error('Há 100 alterações aguardando a conexão com a mesa.');
+      session.queue.push({ id, command });
+      persistCloudQueue(session);
+      queueFlush(character.id, 350);
+    }
+    const event = { ...change.event, id: session ? `${session.id}:${id}` : id, at: new Date().toISOString(), actor: window.LimiarPlatform?.user?.name || state.profile || 'Jogador local' };
+    const focused = document.activeElement;
+    const details = { ...focused?.dataset };
+    mergeResourceSheet(character, change.sheet);
+    character.resourceEvents = [...character.resourceEvents, event].slice(-120);
+    refreshResources(change.event.scope === 'progression');
+    if (details.action?.startsWith('resource-') && details.value) {
+      const replacement = $$('button[data-action]', $('#resources-content')).find(({ dataset }) => dataset.action === details.action && dataset.value === details.value);
+      if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
+    }
+    if (announce) toast(eventLabel(event));
+    scheduleSave();
+  }
+
+  function cloudQueueKey(session) {
+    const owner = window.LimiarPlatform?.user?.id;
+    return owner && session.platform ? `limiar-cmd:${owner}:${session.platform}` : '';
+  }
+  function persistCloudQueue(session) {
+    const key = cloudQueueKey(session);
+    if (!key) return;
+    try {
+      if (session.queue.length) localStorage.setItem(key, JSON.stringify(session.queue));
+      else localStorage.removeItem(key);
+    } catch { /* O salvamento principal informa o estado dos dados locais. */ }
+  }
+
+  function refreshResources(alsoProgress) {
+    renderResources();
+    renderCombatAutomation();
+    if (tab === 'inventario' && $('#inventory-cards')) renderInventory();
+    if (['rituais', 'habilidades'].includes(tab)) renderPlay();
+    updateDefense();
+    if (alsoProgress) renderIdentity();
+    renderAttributes(); renderProgress(); renderSkills();
+    if ($('#resource-log-list', dialog)) renderResourceLog();
+  }
+
+  function eventLabel(event) {
+    const before = rules.resourceValues(event.before);
+    const after = rules.resourceValues(event.after);
+    const changes = [];
+    for (const [key, label] of Object.entries(abilities)) {
+      const old = event.before.attributes[key];
+      const next = event.after.attributes[key];
+      if (old !== next) changes.push(`${label} ${old}→${next}`);
+    }
+    if (event.before.progress.level !== event.after.progress.level) changes.push(`Nível ${event.before.progress.level}→${event.after.progress.level}`);
+    if (event.before.progress.nex !== event.after.progress.nex && event.after.progress.nex !== undefined) changes.push(`NEX ${event.after.progress.nex}%`);
+    if (event.before.identity.class !== event.after.identity.class) changes.push(`Classe ${event.after.identity.class || 'sem classe'}`);
+    if (event.before.progress.pd !== event.after.progress.pd && event.after.progress.pd !== undefined) changes.push(`Limite de PD ${event.after.progress.pd}`);
+    const operations = { 'next-turn': 'Início de turno', 'start-turn': 'Início de encontro', 'add-condition': 'Condição aplicada', 'remove-condition': 'Condição removida',
+      damage: 'Dano recebido', heal: 'Cura', spend: 'Gasto de pontos', recover: 'Recuperação', 'use-item': 'Consumo de item', 'initiative-bonus': 'Bônus de iniciativa', equip: 'Item equipado', unequip: 'Item retirado', 'ability-on': 'Habilidade ativada', 'ability-off': 'Habilidade desativada' };
+    if (event.operation) changes.unshift([operations[event.operation], event.label].filter(Boolean).join(' · '));
+    for (const [key, [label]] of Object.entries(resourceTypes)) {
+      if (before[key].max !== after[key].max) changes.push(`${label} máx. ${before[key].max}→${after[key].max}`);
+      if (before[key].current !== after[key].current) changes.push(`${label} atual ${before[key].current}→${after[key].current}`);
+    }
+    const lead = { undo: 'Desfeito · ', redo: 'Refeito · ' }[event.kind] || '';
+    return lead + (changes.join(' · ') || 'Configuração da ficha atualizada');
+  }
+
+  function renderResourceLog() {
+    const content = $('#resource-log-list', dialog);
+    const entries = [...character.resourceEvents].reverse();
+    const archive = [...(character.resourceArchive || [])].reverse();
+    content.innerHTML = `${resourceLogList(entries)}${archive.length ? `<details><summary>Alterações anteriores ao vínculo</summary>${resourceLogList(archive)}</details>` : ''}
+      <div class="form-actions">${rules.historyTarget(character.resourceEvents, 'undo') ? makeButton('Desfazer alteração', 'resource-undo', '', 'undo') : ''}${rules.historyTarget(character.resourceEvents, 'redo') ? makeButton('Refazer alteração', 'resource-redo', '', 'redo') : ''}</div>`;
+  }
+
+  function resourceLogList(entries) {
+    return entries.length ? `<ol class="history-list">${entries.slice(0, 30).map((entry) => {
+      const date = new Date(entry.at.endsWith('Z') ? entry.at : entry.at.replace(' ', 'T') + 'Z');
+      const actor = entry.actor?.startsWith('encounter:') ? 'Controle do encontro' : entry.actor === window.LimiarPlatform?.user?.id ? window.LimiarPlatform?.user?.name : entry.actor;
+      return `<li><div><strong>${escapeHtml(eventLabel(entry))}</strong><small>${escapeHtml(date.toLocaleString('pt-BR'))}${actor ? ` · ${escapeHtml(actor)}` : ''}</small></div></li>`;
+    }).join('')}</ol>` : '<p>Nenhuma alteração registrada.</p>';
+  }
+
+  function reverseResource(kind, key) {
+    const target = rules.historyTarget(character.resourceEvents, kind, key);
+    if (target?.actor?.startsWith('encounter:')) throw new Error('Este ajuste foi registrado pelo mestre no encontro.');
+    if (target) resourceChange({ kind, key, targetId: target.id });
+  }
+
+  function renderProgress() {
+    const { level, pd, m, q } = character.progress;
+    const movement = Math.max(0, motor.calculate(m, motor.activeEffects(character), 'movement').total);
+    const summary = { Nível: level, NEX: `${rules.effectiveNex(character)}%`, [`${character.pointsLabel || 'PD'} / Turno`]: pd, Deslocamento: `${movement} m / ${Math.max(0, Math.round(q + (movement - m) / 1.5))} q` };
+    $('#progress-content').innerHTML = Object.entries(summary).map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
+    const benefits = character.progress.benefits || [];
+    if (benefits.length) $('#progress-content').insertAdjacentHTML('beforeend', `<div class="wide"><dt>Benefícios</dt><dd>${benefits.map(escapeHtml).join(' · ')}</dd></div>`);
+  }
+
+  function renderDefense() {
+    const { defense, dodge, block } = rules.defenseFor(character);
+    $('#defense-content').innerHTML = `<dl class="defense-summary">
+      <div><dt>Defesa</dt><dd id="defense-value">${icon('shield')}<span>${defense}</span></dd></div>
+      <div><dt>Bloqueio</dt><dd id="block-value">${block}</dd></div>
+      <div><dt>Esquiva</dt><dd id="dodge-value">${dodge}</dd></div>
+    </dl><div class="defense-inputs"><label>Equip. <input type="number" min="-99" max="99" data-defense="equipment" value="${character.defense.equipment}"></label><label>Outros <input type="number" min="-99" max="99" data-defense="others" value="${character.defense.others}"></label></div>`;
+    $('#free-fields').innerHTML = Object.entries(freeFields).map(([key, label]) => `<label><span class="field-label">${label}</span><input type="text" maxlength="4000" data-free="${key}" placeholder="${label}" value="${escapeHtml(character.text[key])}"></label>`).join('');
+  }
+
+  function updateDefense() {
+    const { defense, dodge, block } = rules.defenseFor(character);
+    $('#defense-value span').textContent = defense;
+    $('#block-value').textContent = block;
+    $('#dodge-value').textContent = dodge;
+  }
+
+  function skillLocked(skill) { return skill.marks.includes('*') && character.skills[skill.key].training === 0; }
+
+  function renderSkills() {
+    $('#skill-filter').setAttribute('aria-pressed', showTrainedOnly);
+    const name = $('#sheet-skill-search').value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+    const attr = $('#sheet-skill-attr').value;
+    const rank = $('#sheet-skill-rank').value;
+    const visible = skills.filter((skill) => (!showTrainedOnly || character.skills[skill.key].training > 0) &&
+      (!showFavoriteSkills || character.skillFavorites?.includes(skill.key)) && (!attr || skill.attr === attr) && (!rank || String(mechanics.trainingRank(character.skills[skill.key].training)[0]) === rank) && skill.name.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').includes(name));
+    if ($('#sheet-skill-order').value === 'rank') visible.sort((a, b) => character.skills[b.key].training - character.skills[a.key].training || a.name.localeCompare(b.name, 'pt-BR'));
+    $('#skill-rows').innerHTML = visible.map((skill) => {
+      const { key, name, attr, marks } = skill;
+      const { training, others } = character.skills[key];
+      const locked = skillLocked(skill);
+      const rollTitle = locked ? `${name} requer treino` : `Rolar ${name}`;
+      const calculation = motor.skill(character, key);
+      const bonus = calculation.total;
+      const [grade, visual] = motor.modifierGrade(bonus);
+      const [rankValue, label] = mechanics.trainingRank(training);
+      const sources = character.skills[key].sources?.join(' · ') || 'Sem origem registrada';
+      return `<tr data-rank="${rankValue}" data-skill-row="${key}">
+        <td class="roll-cell"><button class="roll-button" data-action="roll-skill" data-value="${key}" aria-label="${rollTitle}" title="${rollTitle}"${locked ? ' disabled' : ''}>${icon(locked ? 'lock' : 'die')}</button></td>
+        <td title="${escapeHtml(`${name} · ${sources}`)}">${name}<span class="skill-mark">${marks}</span><button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><small class="skill-grade" data-grade>${label}</small></td><td>${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
+        <td><input class="skill-number" type="number" min="0" max="99" list="skill-training-options" title="${escapeHtml(sources)}" aria-label="Treino de ${name}" data-skill="${key}" data-part="training" value="${training}"></td>
+        <td><input class="skill-number" type="number" min="-99" max="99" aria-label="Outros bônus de ${name}" data-skill="${key}" data-part="others" value="${others}"></td></tr>`;
+    }).join('');
+  }
+
+  function updateSkill(input) {
+    const { skill: key, part } = input.dataset;
+    const skill = skills.find((item) => item.key === key);
+    let current = character.skills[key];
+    current[part] = int(input.value, current[part], part === 'training' ? 0 : -99, 99);
+    if (part === 'training' && character.trainingPlan) {
+      current.manualTraining = current.training;
+      character.skills = mechanics.skillTraining(character.skills, character.identity.class, character.attributes.INT, character.trainingPlan);
+      current = character.skills[key];
+    }
+    input.value = current[part];
+    const row = input.closest('tr');
+    const lock = skillLocked(skill);
+    const roll = $('.roll-button', row);
+    const calculation = motor.skill(character, key);
+    const bonus = calculation.total;
+    const [rank, grade] = mechanics.trainingRank(current.training);
+    row.dataset.rank = rank;
+    $('[data-grade]', row).textContent = grade;
+    $('[data-bonus]', row).dataset.modifier = motor.modifierGrade(bonus)[0];
+    const inspect = $('.skill-inspect', row);
+    inspect.textContent = `${bonus > 0 ? '+' : ''}${bonus}`;
+    inspect.title = calculation.lines.map(({ label, value }) => `${label}: ${value}`).join(' · ');
+    roll.disabled = lock;
+    roll.title = lock ? `${skill.name} requer treino` : `Rolar ${skill.name}`;
+    roll.setAttribute('aria-label', roll.title);
+    roll.innerHTML = icon(lock ? 'lock' : 'die');
+    if ((showTrainedOnly && !current.training) || $('#sheet-skill-rank').value || $('#sheet-skill-order').value === 'rank') renderSkills();
+    updateDefense();
+    if (key === 'iniciativa') resourceChange({ kind: 'combat', op: 'initiative-bonus', amount: rules.skillBonus(current) });
+    scheduleSave();
+  }
+
+  function makeButton(label, action, value = '', glyph = '', type = '') {
+    return `<button type="button" class="button ${type}" data-action="${action}" data-value="${escapeHtml(value)}">${glyph ? icon(glyph) : ''}${escapeHtml(label)}</button>`;
+  }
+
+  function smallButton(label, action, value, glyph) {
+    return `<button type="button" class="small-icon" data-action="${action}" data-value="${escapeHtml(value)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${icon(glyph)}</button>`;
+  }
+
+  function emptyState(title, caption = '', glyph = 'die') {
+    return `<div class="empty-state"><div class="empty-emblem">${icon(glyph)}<i></i><i></i></div><strong>${title}</strong>${caption ? `<p>${caption}</p>` : ''}</div>`;
+  }
+
+  function itemStock(item) {
+    return mechanics.itemStock(character, item);
+  }
+
+  function records(type) { return type === 'threats' ? state[type] : character[type]; }
+
+  function renderEntries(type, emptyLabel, items) {
+    const list = items || records(type);
+    if (!list.length) return emptyState(emptyLabel, type === 'attacks' ? 'Adicione um ataque para rolar o teste e o dano.' : '', entries[type].icon === 'swords' ? 'die' : entries[type].icon);
+    return `<div class="entry-list">${list.map((item) => {
+      const tag = `${type}:${item.id}`;
+      const meta = {
+        attacks: [mechanics.roman[mechanics.category(item.category)] || item.category, mechanics.weaponTypes[item.weaponType]?.[0] || item.weaponType, skills.find(({ key }) => key === item.check)?.name, item.attribute, item.damage && `Dano ${item.damage}`, `Crítico ${item.criticalAt}/x${item.multiplier}`, rituals.ranges[item.range] || item.range, item.ammo != null && `Munição: ${item.ammo}`, item.spaces > 0 && `${item.spaces} de carga`].filter(Boolean).join(' · '),
+        rituals: [item.circle && `Círculo ${item.circle}`, item.element, `${item.pdCost || 0} PD`].filter(Boolean).join(' · '),
+        inventory: [mechanics.roman[item.category], `${itemStock(item)} × ${item.weight || 0} de carga`, Object.hasOwn(character.combat.equipment, item.id) ? 'Equipado' : ''].filter(Boolean).join(' · '), threats: item.danger,
+      }[type];
+      const check = skills.find(({ key }) => key === item.check);
+      const validAttack = type === 'attacks' && (check || item.attribute);
+      return `<article class="entry-card"><div class="section-row"><div class="weapon-title">${type === 'attacks' && item.photo ? `<img src="${escapeHtml(item.photo)}" width="42" height="42" alt="" loading="lazy">` : type === 'attacks' ? icon(mechanics.weaponTypes[item.weaponType]?.[1] || 'swords') : ''}<h3>${escapeHtml(item.name)}</h3></div><div class="entry-actions">
+        ${validAttack ? makeButton('Teste', 'attack-test', tag, 'die') : ''}${type === 'attacks' && (item.damage || item.components?.length) ? makeButton('Dano', 'attack-damage', tag, 'bolt') : ''}
+        ${validAttack ? makeButton('Resolver ataque', 'resolve-action', tag, 'swords', 'outline-accent') : ''}
+        ${type === 'rituals' ? makeButton('Conjurar', 'resolve-action', tag, 'eye', 'outline-accent') : ''}
+        ${type === 'inventory' && item.consumable === 'sim' && itemStock(item) ? makeButton('Usar', 'use-item', item.id, 'heart') : ''}
+        ${type === 'inventory' && item.consumable !== 'sim' && itemStock(item) ? makeButton(Object.hasOwn(character.combat.equipment, item.id) ? 'Desequipar' : 'Equipar', 'item-equip', item.id, 'shield') : ''}
+        ${['inventory', 'attacks'].includes(type) ? makeButton(item.favorite ? '★' : '☆', type === 'inventory' ? 'item-favorite' : 'catalog-favorite', type === 'inventory' ? item.id : tag) : ''}
+        ${smallButton('Editar ' + item.name, 'entry', tag, 'pencil')}${smallButton('Excluir ' + item.name, 'entry-delete', tag, 'trash')}</div></div>
+        ${meta ? `<div class="entry-meta">${escapeHtml(meta)}</div>` : ''}${type === 'attacks' && item.components?.length ? `<div class="weapon-tags">${item.components.map((part) => `<span>${window.LimiarArmas.badge(part.type, escapeHtml)}<small>${escapeHtml(part.formula)}</small></span>`).join('')}</div>` : ''}${item.description ? `<p>${escapeHtml(item.description)}</p>` : ''}${item.notes ? `<p>${escapeHtml(item.notes)}</p>` : ''}</article>`;
+    }).join('')}</div>`;
+  }
+
+  function renderTabs() {
+    $('#play-tabs').innerHTML = Object.entries(tabs).map(([key, [label, glyph]]) => `<button type="button" id="tab-${key}" role="tab" aria-selected="${key === tab}" aria-controls="play-content" tabindex="${key === tab ? 0 : -1}" data-action="tab" data-value="${key}">${icon(glyph)}${label}</button>`).join('');
+  }
+
+  function renderPlay() {
+    const panel = $('#play-content');
+    panel.setAttribute('aria-labelledby', `tab-${tab}`);
+    if (tab === 'combate') {
+      panel.innerHTML = `<div class="play-body"><h3 class="play-section-title">${icon('die')}<label for="dice-expression">Rolador de dados</label></h3>
+        <form class="dice-form" id="dice-form"><input type="text" id="dice-expression" name="expression" value="${escapeHtml(diceInput)}" placeholder="Ex.: 2d20+5" maxlength="100" required autocomplete="off" spellcheck="false" aria-describedby="dice-error" aria-keyshortcuts="Alt+D"><button type="submit" class="button primary">${icon('die')}Rolar</button></form>
+        <p id="dice-error" class="dice-error" role="alert" hidden></p><div class="action-row dice-favorites">${makeButton('Favoritar fórmula', 'dice-favorite', '', 'spark')}${state.diceFavorites.map((formula) => makeButton(formula, 'dice-repeat', formula)).join('')}</div>
+        <section class="combat-automation" id="combat-automation" aria-label="Automação de combate"></section></div>`;
+      renderCombatAutomation();
+      return;
+    }
+    if (tab === 'habilidades') { panel.innerHTML = catalog.renderAbilities(editorHost, character); return; }
+    if (tab === 'rituais') { panel.innerHTML = catalog.renderRituals(editorHost, character); return; }
+    if (tab === 'descricao') {
+      panel.innerHTML = `<div class="play-body"><h3 class="play-section-title">${icon('document')}Descrição do agente</h3><div class="entry-list">
+        ${[['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="4000">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
+      return;
+    }
+    panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div id="inventory-cards"></div></div>`;
+    renderInventory();
+  }
+
+  function loadFor() { return motor.load(character); }
+
+  function renderInventory() {
+    const matches = (item) => (!inventoryFilter.category || String(item.category) === inventoryFilter.category) && (!inventoryFilter.favorite || item.favorite) && item.name.toLowerCase().includes(inventoryFilter.search.toLowerCase());
+    const items = character.inventory.filter(matches);
+    const weapons = character.attacks.filter(matches);
+    const load = loadFor();
+    const status = { normal: 'Normal', medium: 'Moderada', high: 'Elevada', over: 'Sobrecarregado' }[load.status];
+    const meter = load.percent === null ? 100 : Math.min(100, load.percent);
+    const percentage = load.percent === null ? 'capacidade zero' : `${load.percent}%`;
+    $('#inventory-cards').innerHTML = `<section class="load-panel" data-load="${load.status}" aria-label="Capacidade de inventário"><div class="section-row"><div><strong>Carga do inventário</strong><span class="load-amount">Carga ${load.used} / ${load.capacity} · ${percentage}</span></div><div class="action-row">${smallButton('Detalhar capacidade', 'load-inspect', '', 'info')}${makeButton('Ajustar carga', 'load')}</div></div><progress max="100" value="${meter}" aria-label="Ocupação do inventário" aria-valuetext="${percentage}"></progress><div class="section-row"><small>FOR final × 5 = ${load.base}${load.capacityBonus ? ` · Ajustes ${load.capacityBonus > 0 ? '+' : ''}${load.capacityBonus}` : ''}</small><b class="load-state">${status}</b></div>${load.overloaded ? `<p class="load-warning" role="status">Excede o limite em ${load.excess} ${load.excess === 1 ? 'espaço' : 'espaços'}. Penalidade de carga −${character.loadPenalty} nas perícias aplicáveis.</p>` : ''}</section><h4 class="inventory-heading">Equipamentos</h4>${renderEntries('inventory', 'Nenhum item encontrado', items)}<h4 class="inventory-heading">Armas</h4>${renderEntries('attacks', 'Nenhuma arma encontrada', weapons)}`;
+  }
+
+  function renderCombatAutomation() {
+    const region = $('#combat-automation');
+    if (!region) return;
+    const session = state.liveSessions[character.id];
+    const encounter = session?.encounter?.state;
+    const coordinated = encounter?.status === 'active' && encounter.participants.some(({ id }) => id === session.id);
+    const active = coordinated && encounter.participants.find(({ id }) => id === encounter.activeId);
+    const conditions = character.combat.conditions.map(({ id, name, turns, unit, source, description, modifier, defense, icon: symbol }) => `<span class="condition-tag" title="${escapeHtml([source, description, modifier ? `Testes ${modifier}` : '', defense ? `Defesa ${defense}` : ''].filter(Boolean).join(' · '))}">${icon({ alert: 'triangle', focus: 'eye' }[symbol] || 'spark')}${escapeHtml(name)}${turns !== null ? ` · ${turns} ${unit === 'round' ? (turns === 1 ? 'rodada' : 'rodadas') : (turns === 1 ? 'turno' : 'turnos')}` : ''}${smallButton('Remover ' + name, 'condition-remove', id, 'close')}</span>`).join('');
+    region.innerHTML = `<div class="section-row"><h3 class="play-section-title">${icon('activity')}Turno ${character.combat.turn}</h3><span class="combat-budget" title="PD disponíveis considerando o limite do turno e a Determinação atual">${rules.combatBudget(character)} / ${character.progress.pd} PD</span></div>
+      ${coordinated ? `<p class="combat-turn-note">Rodada ${encounter.round} · ${active?.id === session.id ? 'Seu turno' : escapeHtml(active?.name || 'Aguardando próximo turno')}</p>` : ''}
+      <div class="combat-actions">${makeButton('Iniciativa', 'roll-initiative', '', 'die')}${!coordinated ? makeButton('Novo turno', 'new-turn', '', 'history', 'outline-accent') : ''}${makeButton('Gastar PD', 'combat-adjust', 'spend', 'bolt')}${makeButton('Receber dano', 'combat-adjust', 'damage', 'swords')}${makeButton('Recuperar', 'combat-adjust', 'recover', 'heart')}</div>
+      <div class="combat-conditions">${conditions}${makeButton('Condição', 'condition-add', '', 'plus')}</div>`;
+  }
+
+  function campaignRolls() {
+    const key = character.campaignId || character.id;
+    return state.history.filter((roll) => roll.context === key);
+  }
+
+  function rollList(rolls, repeat = false) {
+    return `<ol class="history-list">${rolls.map((roll) => {
+      const { label, formula, detail, total, at, expression, natural, training } = roll;
+      const rank = Number.isInteger(training) ? mechanics.trainingRank(training) : null;
+      const modifier = Number.isFinite(roll.modifier) ? motor.modifierGrade(roll.modifier) : null;
+      return `<li${rank ? ` data-rank="${rank[0]}"` : ''}${modifier ? ` data-modifier="${modifier[0]}"` : ''}><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(formula)} · ${escapeHtml(detail)}${Number.isInteger(roll.dt) ? ` · DT ${roll.dt}` : ''}${typeof at === 'number' ? ` · ${new Date(at).toLocaleTimeString('pt-BR')}` : ''}</small>${rank ? `<span class="skill-grade">${rank[1]}</span>` : ''}${modifier ? `<small class="modifier-caption">Modificador ${roll.modifier >= 0 ? '+' : ''}${roll.modifier} · ${modifier[1]}</small>` : ''}${repeat && expression ? makeButton('Repetir', 'dice-repeat', expression) : ''}${roll.components ? window.LimiarArmas.summary(roll, escapeHtml) : ''}</div><output class="roll-result${natural === 20 ? ' natural-high' : ''}" aria-label="Resultado">${escapeHtml(total)}</output></li>`;
+    }).join('')}</ol>`;
+  }
+
+  function renderHistory() {
+    const rolls = campaignRolls();
+    $('#history-content').innerHTML = rolls.length ? rollList(rolls.slice(0, 3), true) : '<p class="history-empty">Nenhuma rolagem nesta campanha ainda.</p>';
+  }
+
+  function recordRoll(label, roll, agent = character) {
+    state.history.unshift({ ...roll, label, context: agent.campaignId || agent.id, at: Date.now() });
+    state.history.length = Math.min(state.history.length, 120);
+    renderHistory();
+    scheduleSave();
+    toast(`${label} · ${roll.total}`);
+    applyRollFeedback();
+  }
+
+  function applyRollFeedback() {
+    if (state.preferences.animations && !matchMedia('(prefers-reduced-motion: reduce)').matches) $('#history-content .roll-result')?.classList.add('roll-reveal');
+    if (state.preferences.sound && window.AudioContext) {
+      try {
+        const audio = new AudioContext(); const tone = audio.createOscillator(); const volume = audio.createGain();
+        tone.frequency.value = 240; volume.gain.value = .045;
+        tone.connect(volume).connect(audio.destination);
+        volume.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .11);
+        tone.start(); tone.stop(audio.currentTime + .12); tone.onended = () => audio.close();
+        setTimeout(() => { if (audio.state !== 'closed') audio.close(); }, 500);
+      } catch { /* O feedback visual continua disponível. */ }
+    }
+  }
+
+  function rollSkill(key, label) {
+    const skill = skills.find((item) => item.key === key);
+    if (!skill) return;
+    if (skillLocked(skill)) return toast(`${skill.name} requer treino.`, true);
+    const calculation = motor.skill(character, key);
+    rollInTable(label || skill.name, { attribute: skill.attr, bonus: calculation.total, finalBonus: true, training: calculation.training });
+  }
+
+  async function rollInTable(label, payload) {
+    const agent = character;
+    const session = state.liveSessions[agent.id];
+    try {
+      let roll;
+      if (live.available && session) {
+        await ensureSynced(agent.id, session);
+        roll = await live.api(live.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { ...payload, label } });
+      } else {
+        roll = payload.attribute ? rules.rollSheetCheck(agent, payload.attribute, payload.bonus || 0, payload.penalty || 0, Math.random, payload.finalBonus) : payload.components ? rules.rollWeaponDamage(payload.components, Math.random, 1, '', { sheet: agent, weapon: true }) : rules.rollFormula(payload.expression);
+      }
+      recordRoll(label, { ...roll, expression: payload.expression, training: payload.training, ...(payload.finalBonus ? { modifier: payload.bonus } : {}) }, agent);
+    } catch (error) { toast(error.message, true); }
+  }
+
+  function editCombat(op) {
+    if (op === 'recover') {
+      openForm('Recuperar recursos', field('hp', 'Vida a recuperar', 0, 'number', { max: 999999, required: true }) + field('determination', 'Determinação a recuperar', 0, 'number', { max: 999999, required: true }), (values) => {
+        resourceChange({ kind: 'combat', op, hp: Number(values.hp), determination: Number(values.determination) }, true);
+      }, 'Recuperar');
+      return;
+    }
+    const damage = op === 'damage';
+    const title = damage ? 'Receber dano' : 'Gastar PD';
+    const extra = damage ? field('reduction', 'Redução de dano', 0, 'number', { max: 999999, required: true }) : `<p class="wide">${rules.combatBudget(character)} PD disponíveis neste turno.</p>`;
+    openForm(title, field('amount', damage ? 'Dano recebido' : 'PD a gastar', 1, 'number', { min: 1, max: damage ? 999999 : 999, required: true }) + extra, (values) => {
+      resourceChange({ kind: 'combat', op, amount: Number(values.amount), reduction: Number(values.reduction || 0) }, true);
+    }, 'Aplicar');
+  }
+
+  function editCondition() {
+    openForm('Aplicar condição', conditionFields(), (values) => {
+      resourceChange({ kind: 'combat', op: 'add-condition', ...conditionEffect(values) }, true);
+    }, 'Aplicar');
+  }
+
+  function conditionFields() {
+    return field('name', 'Nome da condição', '', 'text', { required: true }) + field('turns', 'Duração', '', 'number', { min: 1, placeholder: 'Indefinida' }) +
+      selectField('unit', 'Contagem', [['turn', 'Turnos'], ['round', 'Rodadas']], 'turn') + field('source', 'Origem do efeito', '') +
+      selectField('icon', 'Ícone', [['effect', 'Efeito'], ['alert', 'Alerta'], ['focus', 'Foco']], 'effect') + field('description', 'Descrição do efeito', '', 'textarea') +
+      field('modifier', 'Modificador de testes', 0, 'number', { min: -30, max: 30 }) + field('defense', 'Modificador de Defesa', 0, 'number', { min: -30, max: 30 }) +
+      selectField('attribute', 'Atributo vinculado à condição', [['', 'Todos os testes / sem valor de atributo'], ...Object.entries(abilities)], '') + field('attributeDelta', 'Ajuste no valor do atributo vinculado', 0, 'number', { min: -99, max: 99 }) +
+      selectField('skillKey', 'Perícia afetada', [['', 'Nenhuma'], ...skills.map(({ key, name }) => [key, name])], '') + field('skillDelta', 'Ajuste de perícia', 0, 'number', { min: -99, max: 99 }) + field('dtDelta', 'Ajuste de DT', 0, 'number', { min: -99, max: 99 });
+  }
+
+  function conditionEffect(values) { return { ...values, id: makeId(), turns: values.turns ? Number(values.turns) : null, ...Object.fromEntries(['modifier', 'defense', 'attributeDelta', 'skillDelta', 'dtDelta'].map((key) => [key, Number(values[key] || 0)])) }; }
+
+  async function ensureSynced(agentId, session) {
+    if (!session.queue.length) return;
+    queueFlush(agentId, 0);
+    const start = Date.now();
+    while (session.queue.length && Date.now() - start < 3500) await new Promise((resolve) => setTimeout(resolve, 80));
+    if (session.queue.length) throw new Error('Aguarde a sincronização da ficha para executar a ação na mesa.');
+  }
+
+  function showActionResult(result) {
+    const test = result.test;
+    const lines = [];
+    if (test) {
+      const situation = result.difficulty === null ? 'Teste de ataque' : result.hit ? 'Acerto' : 'Erro';
+      lines.push({ ...test, label: `${situation}${result.difficulty !== null ? ` · CD ${result.difficulty}` : ''}${result.critical ? ' · Crítico' : ''}` });
+    }
+    if (result.damage) lines.push({ ...result.damage, label: test || result.damage.components ? 'Dano' : 'Efeito' });
+    else if (result.ritual) lines.push({ label: 'Conjuração', total: 0, formula: 'Sem dados', detail: `DT ${result.dt}`, dt: result.dt });
+    for (const line of lines) recordRoll(`${result.label} · ${line.label}`, line);
+    openDialog(result.label, `${result.ritual ? `<p>DT do ritual <strong>${result.dt}</strong></p>` : ''}${lines.length ? rollList(lines) : ''}<p>${result.cost ? `${result.cost} ${character.pointsLabel || 'PD'} gastos neste turno.` : 'Ação executada sem gasto de pontos.'}</p><div class="form-actions">${makeButton('Concluir', 'close-dialog', '', 'check-circle', 'primary')}</div>`);
+  }
+
+  function castEntry(value) {
+    const [id, version] = value.split(':');
+    const agent = character;
+    const ritual = agent.rituals.find((item) => item.id === id);
+    if (!ritual) return;
+    const session = state.liveSessions[agent.id];
+    const send = session && liveSubmission(live.sheetPath(session, 'actions'), session.ownerToken);
+    catalog.castPreview(editorHost, agent, ritual, version, (confirmed) => {
+      const spell = rituals.cast(agent, ritual, version, rules, confirmed);
+      if (!session || !live.available) {
+        const outcome = rules.resolveAction(agent, spell);
+        if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label });
+        showActionResult(outcome);
+        return;
+      }
+      submitLive(async () => {
+        await ensureSynced(agent.id, session);
+        if (session.platform) {
+          await window.LimiarPlatform.saveAgent(agent, { required: true });
+          return send({ ritualId: id, version, confirmed });
+        }
+        return send(spell);
+      }, (result, stillOpen) => {
+        updatePlayer(agent.id, result);
+        if (stillOpen && character === agent) showActionResult(result.outcome);
+      });
+    });
+  }
+
+  function resolveEntry(tag) {
+    const [type, id] = tag.split(':');
+    if (type === 'rituals') { castEntry(`${id}:normal`); return; }
+    const item = records(type).find((entry) => entry.id === id);
+    if (!item) return;
+    const attack = type === 'attacks';
+    const skill = attack && skills.find(({ key }) => key === item.check);
+    if (attack && ((!skill && !item.attribute) || skill && skillLocked(skill))) throw new Error('Selecione uma perícia disponível ou um atributo para este ataque.');
+    const agent = character;
+    const session = state.liveSessions[agent.id];
+    const send = session && liveSubmission(live.sheetPath(session, 'actions'), session.ownerToken);
+    const extra = field('difficulty', 'Classe de dificuldade (CD)', '', 'number', { max: 999, placeholder: 'Opcional', wide: true }) + (item.components?.some((part) => part.condition === 'manual') ? '<label class="checkline"><input type="checkbox" name="conditional">A condição para o dano adicional foi atendida</label>' : '');
+    openDialog(`Ataque · ${item.name}`, `<form><p>Custo de ${item.pdCost} PD. Disponíveis neste turno: ${rules.combatBudget(agent)}.</p>${extra}<p class="form-error dice-error" role="alert"></p><div class="form-actions"><button class="button primary" type="submit">Resolver</button></div></form>`, ({ difficulty, conditional }) => {
+      const includeConditional = conditional === 'on';
+      const command = rules.weaponAction(agent, item, difficulty === '' ? null : Number(difficulty), includeConditional);
+      if (!live.available || !session) {
+        const result = rules.resolveAction(agent, command);
+        if (result.cost) resourceChange({ kind: 'combat', op: 'spend', amount: result.cost, name: result.label });
+        showActionResult(result);
+        return;
+      }
+      submitLive(async () => {
+        await ensureSynced(agent.id, session);
+        if (attack && session.platform) {
+          await window.LimiarPlatform.saveAgent(agent, { required: true });
+          return send({ weaponId: item.id, difficulty: command.difficulty, includeConditional });
+        }
+        return send(command);
+      }, (result, stillOpen) => {
+        updatePlayer(agent.id, result);
+        if (stillOpen && character === agent) showActionResult(result.outcome);
+      });
+    });
+  }
+
+  function useInventoryItem(id) {
+    const item = character.inventory.find((entry) => entry.id === id && entry.consumable === 'sim');
+    if (!item || !itemStock(item)) return;
+    confirmAction(`Usar ${item.name}`, `Consumir uma unidade. Recupera até ${item.restoreHp} de Vida e ${item.restorePd} de Determinação.`, () => {
+      resourceChange({ kind: 'combat', op: 'use-item', id, name: item.name, stock: item.quantity, hp: item.restoreHp, determination: item.restorePd }, true);
+    });
+  }
+
+  function openDialog(title, content, onSubmit) {
+    if (!dialog.open) dialogReturnFocus = document.activeElement;
+    dialog.innerHTML = `<div class="dialog-header"><h2 id="dialog-title">${escapeHtml(title)}</h2>${smallButton('Fechar', 'close-dialog', '', 'close')}</div><div class="dialog-body">${content}</div>`;
+    if (!dialog.open) dialog.showModal();
+    const form = $('form', dialog);
+    if (form && onSubmit) form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      try { onSubmit(Object.fromEntries(new FormData(form))); }
+      catch (error) { $('.form-error', dialog).textContent = error.message; }
+    });
+    ($('[autofocus]', dialog) || $('input, select, textarea', dialog) || $('.dialog-header button', dialog)).focus();
+  }
+
+  function field(key, label, value, kind = 'text', options = {}) {
+    const safe = escapeHtml(value);
+    const { min, max, step, placeholder, required, wide } = options;
+    const attributes = `${required ? ' required' : ''}${placeholder ? ` placeholder="${escapeHtml(placeholder)}"` : ''}`;
+    const input = kind === 'textarea' ? `<textarea class="text-input" name="${key}" maxlength="4000"${attributes}>${safe}</textarea>` :
+      `<input class="text-input" type="${kind}" name="${key}" value="${safe}"${attributes}${kind === 'number' ? ` min="${min ?? 0}" max="${max ?? 999}" step="${step ?? 1}"` : ' maxlength="120"'}>`;
+    return `<label class="field${wide || kind === 'textarea' ? ' wide' : ''}"><span>${escapeHtml(label)}</span>${input}</label>`;
+  }
+
+  function selectField(key, label, choices, selected) {
+    return `<label class="field wide"><span>${escapeHtml(label)}</span><select class="text-input" name="${key}">${choices.map(([value, name]) => `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label>`;
+  }
+
+  function openForm(title, fields, onSave, label = 'Salvar') {
+    openDialog(title, `<form><div class="form-grid">${fields}</div><p class="form-error dice-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button type="submit" class="button primary">${label}</button></div></form>`, (values) => {
+      if (onSave(values) === false) return;
+      dialog.close();
+      scheduleSave();
+    });
+  }
+
+  const fieldsFrom = (data, keys, type = 'text', options = {}) => keys.map(([key, label]) => field(key, label, data[key], type, options)).join('');
+
+  function refreshCatalogEffects() {
+    const agent = character;
+    const session = state.liveSessions[agent.id];
+    const before = rules.resourceValues(agent);
+    const core = rules.normalizeResourceSheet(agent);
+    const after = rules.resourceValues(core);
+    for (const key of Object.keys(before)) core.resources[key].current = rules.reconcileResource(before[key], after[key].max).current;
+    if (session && !session.platform && JSON.stringify(core.effectSources) !== JSON.stringify(agent.effectSources)) {
+      if (session.queue.length >= 100) throw new Error('Aguarde a sincronização antes de alterar os efeitos da ficha.');
+      session.queue.push({ id: makeId(), command: { kind: 'progression', patch: { catalogEffects: core.effectSources } } });
+      queueFlush(agent.id, 350);
+    }
+    mergeResourceSheet(agent, core);
+    refreshResources(false);
+    scheduleSave();
+  }
+
+  function editCatalog(tag) {
+    const [type, id, category] = tag.split(':');
+    const list = records(type);
+    const old = list.find((item) => item.id === id);
+    if (!old && list.length >= 200) throw new Error('O limite de 200 registros foi atingido.');
+    const save = (value) => {
+      if (!value.name) throw new Error('Informe um nome.');
+      if (old) list[list.indexOf(old)] = value; else list.push(value);
+      catalog.detailsOpen.set(`${type}:${value.id}`, true);
+      if (type === 'abilities') refreshCatalogEffects(); else { renderPlay(); scheduleSave(); }
+    };
+    if (type === 'abilities') catalog.editAbility(editorHost, old, category, save);
+    else if (type === 'rituals') catalog.editRitual(editorHost, old, save);
+  }
+
+  function editWeapon(id) {
+    const list = character.attacks;
+    const old = list.find((item) => item.id === id);
+    if (!old && list.length >= 200) throw new Error('O limite de 200 armas foi atingido.');
+    window.LimiarArmas.open(old, { ...editorHost, attributeValue: (key) => motor.attribute(character, key).total }, (data) => {
+      if (old) list[list.indexOf(old)] = data;
+      else list.push(data);
+      renderPlay(); scheduleSave();
+    });
+  }
+
+  function editEntry(tag) {
+    const [type, id] = tag.split(':');
+    if (type === 'attacks') { editWeapon(id); return; }
+    if (type === 'abilities' || type === 'rituals') { editCatalog(tag); return; }
+    const config = entries[type];
+    const list = records(type);
+    const item = list.find((entry) => entry.id === id) || {};
+    const fields = config.fields.map(([key, label, kind, hint]) => {
+      if (kind === 'skill') return selectField(key, label, [['', 'Sem perícia'], ...skills.map((skill) => [skill.key, skill.name])], item[key] || '');
+      if (kind === 'weight') return field(key, label, item[key] ?? 0, 'number', { max: 99999, step: 1, required: true });
+      if (kind === 'roman') return selectField(key, label, [['0', 'Sem categoria'], ...[1, 2, 3, 4].map((value) => [String(value), mechanics.roman[value]])], String(item.category || 0));
+      if (kind === 'quantity') return field(key, label, item[key] ?? 1, 'number', { min: 1 });
+      if (kind === 'number') return field(key, label, item[key] ?? 0, 'number');
+      if (kind === 'signed') return field(key, label, item[key] ?? 0, 'number', { min: -30, max: 30 });
+      if (kind === 'carry') return field(key, label, item[key] ?? 0, 'number', { min: -99, max: 999 });
+      if (kind === 'attribute') return selectField(key, label, [['', 'Todos'], ...Object.entries(abilities)], item[key] || '');
+      if (kind === 'threshold') return field(key, label, item[key] ?? 20, 'number', { min: 2, max: 20 });
+      if (kind === 'consumable') return selectField(key, label, [['', 'Equipamento'], ['sim', 'Consumível']], item[key] || '');
+      return field(key, label, item[key], kind, { placeholder: hint });
+    }).join('');
+    if (type === 'inventory') {
+      const general = `<div class="form-grid">${field('name', 'Nome', item.name, 'text', { wide: true, required: true })}${item.schema === 1 ? '<p class="wide">Este item tem carga legada fracionária. Para atualizar, informe uma carga inteira.</p>' : ''}${fields}</div>`;
+      const detail = catalog.tabFields([['item', 'Equipamento', general], ['bonus', 'Bônus de atributos', catalog.effectEditor(editorHost, item.effects, true)] ]);
+      openDialog(id ? 'Editar equipamento' : 'Adicionar item', `<form class="catalog-form">${detail}<p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button class="button primary" type="submit">Salvar</button></div></form>`, (values) => {
+        const form = dialog.querySelector('form');
+        const numbers = ['weight', 'quantity', 'category', 'carryBonus', 'modifier', 'defense', 'restoreHp', 'restorePd'];
+        const updated = motor.inventoryItem({ ...item, ...values, ...Object.fromEntries(numbers.map((key) => [key, Number(values[key])])), id: id || makeId(), effects: catalog.readEffects(form, true) });
+        if (!updated.name) throw new Error('Informe o nome do item.');
+        if (id) list[list.indexOf(item)] = updated; else list.push(updated);
+        if (id && Object.hasOwn(character.combat.equipment, id)) resourceChange(updated.consumable === 'sim' ? { kind: 'combat', op: 'unequip', id, name: updated.name } : { ...updated, kind: 'combat', op: 'equip' });
+        refreshCatalogEffects(); dialog.close();
+      });
+      const form = dialog.querySelector('form');
+      form.querySelector('[data-effects-editor]')._initialEffects = item.effects;
+      form.elements.weight.addEventListener('input', () => { const input = form.elements.weight; input.setCustomValidity(input.validity.stepMismatch ? 'A carga por unidade deve ser um número inteiro.' : ''); });
+      catalog.wireTabs(form); catalog.wireEffects(form, editorHost);
+      return;
+    }
+    openForm(`${id ? 'Editar' : 'Adicionar'} ${config.one}`, field('name', 'Nome', item.name, 'text', { wide: true, required: true }) + fields, (values) => {
+      if (!values.name.trim()) throw new Error('Digite um nome.');
+      if (!id && list.length >= 200) throw new Error('Esta lista atingiu o limite de 200 registros.');
+      const [normalized] = normalizeEntries([{ ...item, ...values, name: values.name.trim(), id: id || makeId() }], type);
+      if (type === 'inventory' && id && Object.hasOwn(character.combat.equipment, id)) {
+        resourceChange(normalized.consumable === 'sim' ? { kind: 'combat', op: 'unequip', id, name: normalized.name } : { kind: 'combat', op: 'equip', ...normalized });
+      }
+      if (id) list[list.indexOf(item)] = normalized;
+      else list.push(normalized);
+      if (page === 'sheet') renderPlay();
+      else renderModule();
+    });
+  }
+
+  function confirmAction(title, message, action) {
+    openForm(title, `<p class="wide">${escapeHtml(message)}</p>`, action, 'Confirmar');
+  }
+
+  function editCampaign(id) {
+    const existing = state.campaigns.find((item) => item.id === id);
+    const campaign = existing || { name: '', notes: '' };
+    openForm(existing ? 'Editar campanha' : 'Nova campanha', field('name', 'Nome', campaign.name, 'text', { wide: true, required: true }) + field('notes', 'Anotações', campaign.notes, 'textarea'), (values) => {
+      if (!values.name.trim()) throw new Error('Digite o nome da campanha.');
+      if (existing) Object.assign(existing, values, { name: values.name.trim() });
+      else state.campaigns.push({ ...values, name: values.name.trim(), id: makeId() });
+      renderModule();
+      renderIdentity();
+    });
+  }
+
+  function renderModule() {
+    const area = $('#module');
+    if (window.LimiarPlatform?.render(area, page)) return;
+    const title = { agentes: 'Agentes', campanhas: 'Campanhas', ameacas: 'Ameaças', perfil: 'Perfil' }[page];
+    let body = '';
+    let action = '';
+    if (page === 'agentes') {
+      action = makeButton('Novo agente', 'agent-new', '', 'plus', 'primary');
+      body = `<div class="entry-list">${state.characters.map((agent) => `<button type="button" class="entry-card agent-card" data-action="agent" data-value="${escapeHtml(agent.id)}"><img src="${imageSource(agent.identity.avatar)}" alt=""><span><strong>${escapeHtml(agent.identity.name)}</strong><small class="entry-meta" style="display:block">${escapeHtml(agent.identity.class || 'Sem classe')} · Nível ${agent.progress.level}</small></span><span class="open-sheet">${icon('chevron-right')}</span></button>`).join('')}</div>`;
+    } else if (page === 'campanhas') {
+      action = makeButton('Nova campanha', 'campaign-edit', '', 'plus', 'primary');
+      body = `<div class="campaign-grid">${state.campaigns.map((campaign) => {
+        const linked = character.campaignId === campaign.id;
+        const count = state.characters.filter((entry) => entry.campaignId === campaign.id).length;
+        return `<article class="campaign-card panel"><div class="campaign-art"></div><div class="campaign-card-body"><h2>${escapeHtml(campaign.name)}</h2><p>${count} ${count === 1 ? 'agente' : 'agentes'} · Campanha local</p><div class="action-row">${makeButton('Acessar', 'local-campaign', campaign.id, 'map', 'primary')}${makeButton(linked ? 'Desvincular agente' : 'Vincular agente', 'campaign-link', campaign.id)}${smallButton('Editar campanha', 'campaign-edit', campaign.id, 'pencil')}</div></div></article>`;
+      }).join('') || emptyState('Nenhuma campanha cadastrada', '', 'map')}</div>`;
+    } else if (page === 'perfil') {
+      action = makeButton('Editar perfil local', 'local-profile', '', 'pencil', 'primary');
+      body = `<article class="panel entry-card"><h3>${escapeHtml(state.profile)}</h3><p>Preferências deste navegador</p>${makeButton('Baixar backup local', 'local-backup')}</article>`;
+    } else {
+      action = makeButton('Nova ameaça', 'entry', 'threats:', 'plus', 'primary');
+      body = renderEntries('threats', 'Nenhuma ameaça cadastrada');
+    }
+    area.innerHTML = `<div class="breadcrumb"><button type="button" class="plain-button" data-action="page" data-value="sheet">${icon('chevron-left')} Voltar à ficha</button></div><div class="section-row module-heading"><h1>${title}</h1>${action}</div>${body}`;
+  }
+
+  function renderAll() {
+    renderIdentity(); renderAttributes(); renderResources(); renderProgress(); renderDefense(); renderSkills(); renderTabs(); renderPlay(); renderHistory(); syncZoom(); syncAccent();
+  }
+
+  function openPage(next) {
+    closeWizard?.(); closeWizard = null;
+    page = next;
+    $('#sheet').hidden = page !== 'sheet';
+    $('#module').hidden = page === 'sheet';
+    $$('.nav-item').forEach((button) => {
+      const active = button.dataset.value === (page === 'sheet' ? 'agentes' : page);
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    if (page === 'sheet') renderAll();
+    else renderModule();
+    window.scrollTo(0, 0);
+  }
+
+  function openAgent(id) {
+    const selected = state.characters.find((agent) => agent.id === id);
+    if (!selected) return;
+    character = selected;
+    state.active = selected.id;
+    if (location.hash.startsWith('#ficha=')) history.replaceState(null, '', location.href.split('#')[0]);
+    tab = 'combate';
+    diceInput = '';
+    setColumn('character');
+    openPage('sheet');
+    connectPlayer();
+    scheduleSave();
+    if (location.hash.startsWith('#convite=')) readTableLink();
+  }
+
+  function newAgent(onExit) {
+    page = 'criacao';
+    $('#sheet').hidden = true;
+    const root = $('#module');
+    root.hidden = false;
+    closeWizard?.();
+    closeWizard = window.LimiarCriacao.open(root, { esc: escapeHtml, icon, fields: field, skills, toast, draftOwner: window.LimiarPlatform?.user?.id, player: () => window.LimiarPlatform?.user?.name || state.profile, exit: () => typeof onExit === 'function' ? onExit() : openPage('agentes') }, async (values) => {
+      const fresh = initialAgent();
+      fresh.id = makeId();
+      fresh.identity = { name: values.name.trim(), player: values.player.trim(), age: values.age, origin: values.origin, class: values.className, avatar: values.avatar };
+      fresh.attributes = values.attributes;
+      fresh.trainingPlan = mechanics.validateTrainingPlan({ selected: values.trained, origin: values.originSkills }, values.className, values.attributes.INT);
+      fresh.skills = Object.fromEntries(skills.map(({ key }) => [key, { training: 0, manualTraining: 0, others: 0 }]));
+      fresh.progress = { level: 1, m: 9, q: 6 };
+      for (const key of ['appearance', 'personality', 'description', 'notes']) fresh[key] = values[key];
+      if (values.chosenAbility) fresh.abilities = [motor.ability({ id: makeId(), ...values.chosenAbility }, rituals.rich, rituals.fromPlain)];
+      delete fresh.resources;
+      delete fresh.combat;
+      mergeResourceSheet(fresh, rules.normalizeResourceSheet(fresh));
+      fresh.text.proficiencies = '';
+      fresh.campaignId = '';
+      if (window.LimiarPlatform?.user) await window.LimiarPlatform.createAgent(fresh);
+      else { state.characters.push(fresh); openAgent(fresh.id); }
+    });
+  }
+
+  function snapshot(forLink = false) {
+    const data = structuredClone(character);
+    delete data.resourceEvents;
+    delete data.resourceArchive;
+    if (forLink && data.identity.avatar.length > 5000) data.identity.avatar = '';
+    return { version: 1, character: data, campaign: campaignFor() || null };
+  }
+
+  function importAgent(data) {
+    if (!data?.character?.identity || !asText(data.character.identity.name)) throw new Error('O arquivo não contém uma ficha do Limiar.');
+    const agent = normalizeAgent(data.character);
+    agent.id = makeId();
+    if (data.campaign && asText(data.campaign.name)) {
+      let campaign = state.campaigns.find((item) => item.name === data.campaign.name);
+      if (!campaign) {
+        campaign = { id: makeId(), name: asText(data.campaign.name, 120), notes: asText(data.campaign.notes) };
+        state.campaigns.push(campaign);
+      }
+      agent.campaignId = campaign.id;
+    } else agent.campaignId = '';
+    state.characters.push(agent);
+    openAgent(agent.id);
+  }
+
+  function readSharedLink() {
+    if (location.hash.startsWith('#ficha=') && location.hash.length < 100000) {
+      try {
+        const text = new TextDecoder().decode(Uint8Array.from(atob(location.hash.slice(7)), (letter) => letter.charCodeAt(0)));
+        const data = JSON.parse(text);
+        importAgent(data);
+        history.replaceState(null, '', location.href.split('#')[0]);
+        toast('Ficha compartilhada adicionada aos agentes.');
+      } catch { toast('O link da ficha é inválido.', true); }
+    }
+  }
+
+  function refreshPlayer(agentId) {
+    const session = state.liveSessions[agentId];
+    if (!session) return;
+    const request = session.platform ? live.api(`platform/characters/${session.platform}/connection`).then(({ connection }) => connection) : live.api(`sheets/${session.id}`, { token: session.ownerToken });
+    return request.then((result) => {
+      if (result && state.liveSessions[agentId] === session) updatePlayer(agentId, result);
+      else if (result === null && session.platform) disconnectCampaignSheet(agentId, session);
+    }).catch(() => {});
+  }
+
+  function disconnectCampaignSheet(agentId, session) {
+    if (state.liveSessions[agentId] !== session) return;
+    const agent = state.characters.find((item) => item.id === agentId);
+    const pending = session.queue.length;
+    session.queue.length = 0;
+    persistCloudQueue(session);
+    delete state.liveSessions[agentId];
+    if (agent && session.base?.sheet) mergeResourceSheet(agent, session.base.sheet);
+    window.LimiarPlatform?.bindingClosed(agentId);
+    if (character === agent) { stopPlayerSocket?.(); refreshResources(true); }
+    if (pending) toast('As alterações pendentes da mesa foram canceladas após a desvinculação.', true);
+  }
+
+  function updatePlayer(agentId, result) {
+    const session = state.liveSessions[agentId];
+    const agent = state.characters.find(({ id }) => id === agentId);
+    if (!session || !agent || !result.sheet || result.version < session.base.version) return;
+    session.base = { version: result.version, sheet: result.sheet, events: result.events || [] };
+    let { sheet, events } = session.base;
+    for (const item of session.queue) {
+      const id = `${session.id}:${item.id}`;
+      if (events.some((event) => event.id === id)) continue;
+      try {
+        const change = rules.applyResourceCommand(sheet, item.command, events);
+        sheet = change.sheet;
+        if (change.event) events = [...events, { ...change.event, id, at: new Date().toISOString() }];
+      } catch { /* Enviar a operação preserva a resposta de validação do servidor. */ }
+    }
+    mergeResourceSheet(agent, sheet);
+    agent.resourceEvents = events.slice(-120);
+    if (agent === character && page === 'sheet') refreshResources(true);
+    scheduleSave();
+  }
+
+  function queueFlush(agentId, delay) {
+    if (!live.available) return;
+    if (!syncing.has(agentId)) syncing.set(agentId, { busy: false });
+    const job = syncing.get(agentId);
+    if (job.busy) return;
+    clearTimeout(job.timer);
+    job.timer = setTimeout(() => flushPlayer(agentId, job), delay);
+  }
+
+  async function flushPlayer(agentId, job) {
+    const session = state.liveSessions[agentId];
+    if (!session || job.busy || !session.queue.length) return;
+    job.busy = true;
+    let delay = 0;
+    try {
+      let conflicts = 0;
+      while (session.queue.length && state.liveSessions[agentId] === session) {
+        const item = session.queue[0];
+        item.version ??= session.base.version;
+        try {
+          const result = await live.update(session, item);
+          session.queue.shift();
+          updatePlayer(agentId, result);
+        } catch (error) {
+          if (error.data?.code === 'STALE_VERSION') {
+            updatePlayer(agentId, error.data);
+            item.version = session.base.version;
+            if (++conflicts < 4) continue;
+          } else if ([400, 409, 422].includes(error.status)) {
+            session.queue.shift();
+            updatePlayer(agentId, session.base);
+            toast(error.message, true);
+            continue;
+          }
+          delay = [401, 403, 404].includes(error.status) ? -1 : 3000;
+          if (delay < 0) toast(error.message, true);
+          break;
+        }
+      }
+    } finally {
+      job.busy = false;
+      persistCloudQueue(session);
+      if (session.queue.length && delay >= 0) queueFlush(agentId, delay);
+      else if (!session.queue.length) refreshPlayer(agentId);
+      scheduleSave();
+    }
+  }
+
+  function connectPlayer() {
+    stopPlayerSocket?.();
+    const agentId = character.id;
+    const session = state.liveSessions[agentId];
+    if (!live.available || !session) return;
+    if (session.platform) {
+      stopPlayerSocket = platformEvents(session.tableId, (detail) => { if (detail?.revoked) disconnectCampaignSheet(agentId, session); else { refreshPlayer(agentId); refreshEncounter(agentId); } });
+      refreshPlayer(agentId); refreshEncounter(agentId);
+      if (session.queue.length) queueFlush(agentId, 0);
+      return;
+    }
+    stopPlayerSocket = live.subscribe({ tableId: session.tableId, sheetId: session.id, token: session.ownerToken }, (event) => {
+      if (event.type === 'ready' || (event.type === 'sheet.updated' && event.version > session.base.version)) refreshPlayer(agentId);
+      if (event.type === 'ready' || event.type === 'encounter.updated') refreshEncounter(agentId);
+      if (event.type === 'ready' && session.queue.length) queueFlush(agentId, 0);
+    });
+    refreshPlayer(agentId);
+    refreshEncounter(agentId);
+    if (session.queue.length) queueFlush(agentId, 0);
+  }
+
+  async function refreshEncounter(agentId) {
+    const session = state.liveSessions[agentId];
+    if (!session) return;
+    try {
+      const encounter = session.platform ? (await live.api(`platform/campaigns/${session.tableId}/mesa`)).encounter : await live.api(`tables/${session.tableId}/encounter?sheetId=${session.id}`, { token: session.ownerToken });
+      if (state.liveSessions[agentId] !== session || encounter.version < (session.encounter?.version ?? -1)) return;
+      session.encounter = encounter;
+      if (character.id === agentId) renderCombatAutomation();
+    } catch { /* O estado será atualizado quando o WebSocket reconectar. */ }
+  }
+
+  function attachPlayer(agent, result) {
+    if (!state.characters.includes(agent)) return;
+    state.liveSessions[agent.id] = {
+      id: result.id, tableId: result.tableId, tableName: result.tableName, ownerToken: result.ownerToken,
+      masterToken: result.masterToken, inviteToken: result.inviteToken, queue: [],
+      base: { version: result.version, sheet: result.sheet, events: result.events },
+    };
+    if (agent.resourceEvents.length) agent.resourceArchive = [...(agent.resourceArchive || []), ...agent.resourceEvents].slice(-120);
+    updatePlayer(agent.id, result);
+    if (agent === character) connectPlayer();
+    saveNow();
+  }
+
+  function liveSubmission(path, token) {
+    let payload;
+    let key;
+    return (data) => {
+      const next = JSON.stringify(data);
+      if (payload !== next) { payload = next; key = makeId(); }
+      return live.api(path, { token, method: 'POST', key, data });
+    };
+  }
+
+  function manageTable() {
+    const session = state.liveSessions[character.id];
+    if (session?.platform) { window.LimiarPlatform.openCampaign(session.tableId, 'mesa'); return; }
+    if (session && live.available) {
+      const base = location.href.split('#')[0];
+      const masterUrl = `${base}#mesa=${session.tableId}.${session.masterToken}`;
+      const inviteUrl = `${base}#convite=${session.tableId}.${session.inviteToken}`;
+      const controlUrl = `${base}#controle=${session.tableId}.${session.controlToken}`;
+      const controlLink = session.controlToken ? `<label class="field"><span>Link de controle do encontro</span><input class="text-input" readonly value="${escapeHtml(controlUrl)}" data-select-link></label>` : '';
+      const controlButton = session.controlToken ? `<a class="button primary" href="${escapeHtml(controlUrl)}" target="_blank" rel="noopener noreferrer">Abrir controle de encontro</a>` : makeButton('Ativar controle do encontro', 'create-control', '', 'swords', 'primary');
+      const links = session.masterToken ? `<label class="field"><span>Link do mestre · acesso de leitura</span><input class="text-input" readonly value="${escapeHtml(masterUrl)}" data-select-link></label><label class="field"><span>Convite de jogador</span><input class="text-input" readonly value="${escapeHtml(inviteUrl)}" data-select-link></label>${controlLink}<div class="form-actions"><a class="button" href="${escapeHtml(masterUrl)}" target="_blank" rel="noopener noreferrer">Abrir painel do mestre</a>${controlButton}</div>` : '';
+      openDialog(session.tableName || 'Mesa ao vivo', `<p>${session.queue.length ? `${session.queue.length} alterações aguardando sincronização.` : 'Vida, Determinação e os dados usados nas fórmulas estão vinculados a esta mesa.'}</p>${links}`);
+      return;
+    }
+    if (!live.available) {
+      openDialog('Mesa ao vivo', '<p>Para compartilhar as barras em tempo real, inicie o servidor com <code>npm start</code> e abra a versão servida do site.</p><a class="button primary" href="http://127.0.0.1:4173/">Abrir versão do servidor</a>');
+      return;
+    }
+    const name = campaignFor()?.name || '';
+    const agent = character;
+    const create = liveSubmission('tables');
+    openDialog('Criar mesa ao vivo', `<p>O link do mestre dá acesso de leitura às fichas vinculadas. O convite permite que cada jogador vincule e edite a própria ficha.</p><form>${field('name', 'Nome da mesa', name, 'text', { required: true })}<p class="form-error dice-error" role="alert"></p><div class="form-actions"><button class="button primary" type="submit">Criar mesa</button></div></form>`, (values) => submitLive(() => create({ name: values.name, sheet: rules.normalizeResourceSheet(agent) }), (result, stillOpen) => {
+      attachPlayer(agent, result);
+      if (agent === character && stillOpen) manageTable();
+    }));
+  }
+
+  async function submitLive(send, success) {
+    const submit = $('button[type="submit"]', dialog);
+    const errorField = $('.form-error', dialog);
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try { const result = await send(); success(result, dialog.open && submit.isConnected); }
+    catch (error) { if (errorField?.isConnected) errorField.textContent = error.message; else toast(error.message, true); }
+    finally { submit.disabled = false; }
+  }
+
+  async function createControl() {
+    const session = state.liveSessions[character.id];
+    const button = $('[data-action="create-control"]', dialog);
+    if (!session || !button || button.disabled) return;
+    button.disabled = true;
+    session.controlRequest ??= makeId();
+    try {
+      const result = await live.api(`tables/${session.tableId}/control`, { token: session.ownerToken, method: 'POST', data: {}, key: session.controlRequest });
+      session.controlToken = result.controlToken;
+      delete session.controlRequest;
+      saveNow();
+      if (button.isConnected && dialog.open) manageTable();
+    } catch (error) { toast(error.message, true); }
+    finally { button.disabled = false; }
+  }
+
+  function encounterPanel(view, rows) {
+    const encounter = view.data?.encounter;
+    if (!encounter) return '';
+    const { state: combatState, events } = encounter;
+    const { status, round, activeId, participants } = combatState;
+    const manage = view.data.canManageEncounter;
+    const modeLabel = { setup: 'Preparação', active: `Rodada ${round}`, finished: `Encerrado · rodada ${round}` }[status];
+    const actions = manage ? {
+      setup: makeButton('Adicionar NPC', 'encounter-form', 'npc', 'plus') + (participants.length ? makeButton('Rolar iniciativas', 'encounter-command', 'roll', 'die') + makeButton('Iniciar encontro', 'encounter-command', 'start', 'swords', 'primary') : ''),
+      active: makeButton('Próximo turno', 'encounter-command', 'advance', 'arrow-up-right', 'primary') + makeButton('Turno anterior', 'encounter-command', 'previous', 'undo') + makeButton('Encerrar encontro', 'encounter-command', 'finish'),
+      finished: makeButton('Novo encontro', 'encounter-command', 'reset', 'plus', 'primary'),
+    }[status] : status === 'active' && view.data.canAdvance ? makeButton('Próximo turno', 'encounter-command', 'advance', 'arrow-up-right', 'primary') : '';
+    const roster = participants.map((entry) => {
+      const agent = rows.find(({ id }) => id === entry.id)?.sheet;
+      const hp = agent ? rules.resourceValues(agent).hp : entry.hp;
+      const isActive = activeId === entry.id;
+      const title = agent?.identity.name || entry.name;
+      const detail = `<small>${entry.model ? `Ameaça · VD ${entry.model.vd}` : entry.kind === 'npc' ? 'NPC' : 'Agente'}${hp ? ` · Vida ${hp.current}/${hp.max}` : ''}</small>`;
+      const controls = !manage ? '' : status === 'setup' ? smallButton(`Iniciativa de ${title}`, 'encounter-form', `initiative:${entry.id}`, 'pencil') + smallButton(`Remover ${title}`, 'encounter-command', `remove:${entry.id}`, 'close') :
+        status === 'active' ? (entry.model ? '' : smallButton(`Dano em ${title}`, 'encounter-form', `damage:${entry.id}`, 'swords') + smallButton(`Cura em ${title}`, 'encounter-form', `heal:${entry.id}`, 'heart')) + (entry.model || entry.kind === 'agent' ? smallButton(`Condição em ${title}`, 'encounter-form', `condition-add:${entry.id}`, 'spark') : '') : '';
+      const modelControls = manage && view.platform && entry.model ? makeButton('Ficha da criatura', 'encounter-creature', entry.id, 'eye', 'outline-accent') : '';
+      return `<li class="${isActive ? 'active-turn' : ''}"><span class="initiative-score" aria-label="Iniciativa">${entry.initiative ?? '—'}</span><div><strong>${escapeHtml(title)}</strong>${detail}</div>${isActive ? '<span class="active-turn-label">Em turno</span>' : ''}<div class="entry-actions">${modelControls}${controls}</div></li>`;
+    }).join('');
+    return `<section class="encounter-board"><div class="section-row"><h3 class="play-section-title">${icon('swords')}Encontro</h3><span class="combat-budget">${modeLabel}</span></div>
+      ${roster ? `<ol class="encounter-roster">${roster}</ol>` : '<p class="play-note">Nenhum participante no encontro.</p>'}<div class="combat-actions">${actions}</div>
+      ${events.length ? `<details class="encounter-log"><summary>Registro do encontro</summary><ol>${events.map((event) => `<li>${escapeHtml(event.message)}</li>`).join('')}</ol></details>` : ''}</section>`;
+  }
+
+  function applyEncounterResponse(view, encounter) {
+    if (view.data && encounter.version >= view.data.encounter.version) view.data.encounter = encounter;
+    if (masterView === view) renderMasterView();
+  }
+
+  function sendEncounter(view, command, key) {
+    return live.api(view.platform ? `platform/campaigns/${view.tableId}/mesa` : `tables/${view.tableId}/encounter`, { method: 'PATCH', token: view.token, key,
+      data: { expectedVersion: view.data.encounter.version, command } });
+  }
+
+  async function encounterCommand(value) {
+    const [op, id] = value.split(':');
+    const view = masterView;
+    if ((!view?.data?.canManageEncounter && !(op === 'advance' && view?.data?.canAdvance)) || view.busy) return;
+    view.busy = true;
+    try { applyEncounterResponse(view, await sendEncounter(view, { op, id }, makeId())); }
+    catch (error) {
+      if (error.data?.encounter) applyEncounterResponse(view, error.data.encounter);
+      toast(error.message, true);
+    } finally { view.busy = false; }
+  }
+
+  function editEncounter(value) {
+    const [kind, id] = value.split(':');
+    const view = masterView;
+    if (!view?.data?.canManageEncounter) return;
+    const selected = view.data.encounter.state.participants.find((entry) => entry.id === id);
+    const rolled = kind === 'roll-damage' && view.data.rolls.find((entry) => String(entry.id) === id && entry.category === 'damage');
+    if (kind !== 'npc' && !selected && !rolled) return;
+    const names = { npc: 'Adicionar NPC', initiative: 'Ajustar iniciativa', damage: 'Aplicar dano', heal: 'Aplicar cura', 'condition-add': 'Aplicar condição', 'roll-damage': `Aplicar dano rolado · ${rolled?.total ?? 0}` };
+    const targets = view.data.encounter.state.participants.map((entry) => [entry.id, entry.name]);
+    const fields = kind === 'condition-add' ? conditionFields() : rolled ? selectField('id', 'Alvo', targets, targets[0]?.[0]) + field('reduction', 'Redução', 0, 'number', { max: 999999, required: true }) :
+      kind === 'npc' ? field('name', 'Nome do NPC', '', 'text', { required: true, wide: true }) +
+      field('hp', 'Vida máxima', 10, 'number', { min: 1, max: 999999, required: true }) + field('agility', 'Agilidade', 1, 'number', { max: 20, required: true }) + field('bonus', 'Bônus de iniciativa', 0, 'number', { min: -198, max: 198, required: true }) + `<details class="wide"><summary>Proteções por tipo de dano</summary>${damageProfileFields({})}</details>` :
+      kind === 'initiative' ? field('value', 'Iniciativa', selected.initiative ?? 0, 'number', { min: -200, required: true, wide: true }) :
+        field('amount', kind === 'damage' ? 'Dano' : 'Cura', 1, 'number', { min: 1, max: 999999, required: true }) + (kind === 'damage' ? field('reduction', 'Redução', 0, 'number', { max: 999999, required: true }) : '');
+    let last;
+    let requestKey;
+    openDialog(selected ? `${names[kind]} · ${selected.name}` : names[kind], `<form><div class="form-grid">${fields}</div><p class="form-error dice-error" role="alert"></p><div class="form-actions">${makeButton('Voltar à mesa', 'master-back')}<button class="button primary" type="submit">Aplicar</button></div></form>`, (input) => {
+      const command = { op: kind === 'npc' ? 'add-npc' : kind, id };
+      if (kind === 'condition-add') command.effect = conditionEffect(input);
+      else {
+        if (rolled) command.rollId = rolled.id;
+        for (const [key, item] of Object.entries(input)) if (!key.includes('-')) command[key] = ['name', 'id'].includes(key) ? item : Number(item);
+        if (kind === 'npc') command.damageProfile = readDamageProfile(input);
+      }
+      const fingerprint = JSON.stringify([view.data.encounter.version, command]);
+      if (last !== fingerprint) { requestKey = makeId(); last = fingerprint; }
+      submitLive(async () => {
+        try { return await sendEncounter(view, command, requestKey); }
+        catch (error) { if (error.data?.encounter) applyEncounterResponse(view, error.data.encounter); throw error; }
+      }, (result, stillOpen) => {
+        applyEncounterResponse(view, result);
+        if (stillOpen) showMaster({ token: view.token, tableId: view.tableId, platform: view.platform });
+      });
+    });
+  }
+
+  function renderMasterView() {
+    const body = $('#master-content', dialog);
+    if (!body || !masterView) return;
+    const rows = masterView.data?.sheets || [];
+    const enc = masterView.data?.encounter?.state;
+    const rolls = masterView.data?.rolls || [];
+    const lastDamage = rolls.find((roll) => roll.category === 'damage' && roll.total > 0);
+    const applyRoll = lastDamage && enc?.status === 'active' && masterView.data.canManageEncounter ?
+      `<div class="combat-actions">${makeButton(`Aplicar dano rolado (${lastDamage.total})`, 'encounter-form', `roll-damage:${lastDamage.id}`, 'swords', 'outline-accent')}</div>` : '';
+    const rollHistory = rolls.length ? `${applyRoll}<details class="encounter-log"><summary>Rolagens da mesa</summary>${rollList(rolls.slice(0, 12).map((roll) => ({ ...roll, label: `${roll.agent} · ${roll.label}` })))}</details>` : '';
+    body.innerHTML = `<p>${escapeHtml(masterView.error || [masterView.data?.tableName, masterView.connected ? 'Conectado ao vivo' : 'Conectando'].filter(Boolean).join(' · '))}</p>
+      ${encounterPanel(masterView, rows)}
+      <div class="entry-list">${rows.map(({ id, sheet, version }) => {
+        const values = rules.resourceValues(sheet);
+        const add = masterView.data.canManageEncounter && enc?.status === 'setup' && !enc.participants.some((entry) => entry.id === id);
+        return `<article class="entry-card"><div class="section-row"><h3>${escapeHtml(sheet.identity.name)}</h3><div class="entry-actions">${add ? makeButton('Adicionar ao encontro', 'encounter-command', `add-agent:${id}`, 'plus') : ''}${!masterView.platform ? smallButton('Ver histórico de ' + sheet.identity.name, 'master-history', id, 'history') : ''}</div></div><div class="entry-meta">${escapeHtml(sheet.identity.class || 'Sem classe')} · Nível ${sheet.progress.level} · v${version}</div><p>Vida ${values.hp.current}/${values.hp.max} · Determinação ${values.determination.current}/${values.determination.max}</p></article>`;
+      }).join('')}</div>${rollHistory}${masterView.roll ? `<p class="play-note">${escapeHtml(masterView.roll)}</p>` : ''}`;
+  }
+
+  function showMaster(credentials) {
+    stopMasterSocket?.();
+    const view = { ...credentials, connected: false };
+    masterView = view;
+    openDialog('Painel do mestre', '<div id="master-content" aria-live="polite"><p>Conectando à mesa…</p></div>');
+    const refresh = async () => {
+      try {
+        const next = await live.api(view.platform ? `platform/campaigns/${view.tableId}/mesa` : `tables/${view.tableId}`, { token: view.token });
+        if (view.data?.encounter.version > next.encounter.version) next.encounter = view.data.encounter;
+        const prior = new Map((view.data?.sheets || []).map((item) => [item.id, item]));
+        next.sheets = next.sheets.map((item) => prior.get(item.id)?.version > item.version ? prior.get(item.id) : item);
+        view.data = next;
+        view.error = '';
+      }
+      catch (error) {
+        if (view.platform && [401, 403, 404].includes(error.status)) { view.data = undefined; view.roll = undefined; stopMasterSocket?.(); }
+        view.error = error.message;
+      }
+      if (masterView === view) renderMasterView();
+    };
+    refresh();
+    if (view.platform) {
+      view.connected = true;
+      stopMasterSocket = platformEvents(view.tableId, (detail) => {
+        if (detail?.revoked) { view.data = undefined; view.roll = undefined; if (masterView === view) { dialog.close(); dialog.replaceChildren(); masterView = undefined; } stopMasterSocket?.(); return; }
+        refresh();
+      });
+      return;
+    }
+    stopMasterSocket = live.subscribe(credentials, (event) => {
+      if (['ready', 'sheet.updated', 'encounter.updated', 'roll.created'].includes(event.type)) refresh();
+      if (event.type === 'roll.created') { view.roll = `${event.agent} · ${event.label || event.roll.formula} = ${event.roll.total}`; renderMasterView(); }
+    }, (connected) => { view.connected = connected; renderMasterView(); });
+  }
+
+  function platformEvents(id, callback) {
+    const handle = (event) => { if (!event.detail?.campaignId || event.detail.campaignId === id) callback(event.detail); };
+    window.addEventListener('limiar-live', handle);
+    return () => window.removeEventListener('limiar-live', handle);
+  }
+
+  function readTableLink() {
+    if (!live.available) return;
+    const link = location.hash.match(/^#(mesa|controle|convite)=([\da-f-]{36})\.([\w-]{43})$/);
+    if (!link) return;
+    const [, role, tableId, token] = link;
+    if (role !== 'convite') { showMaster({ tableId, token }); return; }
+    if (state.liveSessions[character.id]) { toast('A ficha atual já está vinculada a uma mesa. Selecione outro agente para aceitar o convite.', true); return; }
+    const agent = character;
+    const join = liveSubmission(`tables/${tableId}/sheets`, token);
+    openDialog('Convite de jogador', `<form><p>Vincular ${escapeHtml(agent.identity.name)} à mesa e compartilhar seus recursos com o mestre?</p><p class="form-error dice-error" role="alert"></p><div class="form-actions"><button class="button primary" type="submit">Vincular ficha</button></div></form>`, () => submitLive(
+      () => join({ sheet: rules.normalizeResourceSheet(agent) }),
+      (result, stillOpen) => { attachPlayer(agent, result); if (location.hash === link[0]) history.replaceState(null, '', location.href.split('#')[0]); if (agent === character && stillOpen) manageTable(); },
+    ));
+  }
+
+  function exportAgent() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${character.identity.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-').toLowerCase() || 'agente'}.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function shareAgent() {
+    const bytes = new TextEncoder().encode(JSON.stringify(snapshot(true)));
+    const encoded = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+    const link = `${location.href.split('#')[0]}#ficha=${encoded}`;
+    let notes = 'O link abre uma cópia da ficha no navegador de quem receber.';
+    if (location.protocol === 'file:') notes = 'O link funciona em uma versão hospedada do site. Para compartilhar esta ficha local, exporte o arquivo JSON.';
+    if (character.identity.avatar.length > 5000) notes += ' O retrato personalizado está incluído no JSON.';
+    const tooLarge = link.length >= 100000;
+    if (tooLarge) notes = 'A ficha é grande demais para um link. Exporte o arquivo JSON para compartilhar.';
+    openDialog('Compartilhar ficha', `<p>${notes}</p>${tooLarge ? '' : `<label class="field"><span>Link da ficha</span><input id="share-link" class="text-input" readonly value="${escapeHtml(link)}"></label>`}<div class="form-actions">${makeButton('Exportar JSON', 'export')}${tooLarge ? '' : makeButton('Copiar link', 'copy', '', 'share', 'primary')}</div>`);
+  }
+
+  async function copyLink() {
+    const input = $('#share-link');
+    try { await navigator.clipboard.writeText(input.value); }
+    catch {
+      input.select();
+      if (!document.execCommand('copy')) return toast('Link selecionado. Pressione Ctrl+C para copiar.', true);
+    }
+    toast('Link copiado.');
+  }
+
+  async function updateAvatar(file) {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 6 * 1024 * 1024) {
+      return toast('Escolha uma imagem JPG, PNG ou WebP de até 6 MB.', true);
+    }
+    let image;
+    try {
+      image = await createImageBitmap(file);
+      const ratio = Math.min(1, 480 / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * ratio));
+      canvas.height = Math.max(1, Math.round(image.height * ratio));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      character.identity.avatar = canvas.toDataURL('image/webp', .85);
+      renderIdentity();
+      scheduleSave();
+      if ($('#avatar-file', dialog)) showGallery();
+    } catch { toast('Não foi possível abrir essa imagem.', true); }
+    finally { image?.close(); }
+  }
+
+  function showGallery() {
+    openDialog('Retrato do agente', `<img class="gallery-image" src="${imageSource(character.identity.avatar)}" alt="Retrato de ${escapeHtml(character.identity.name)}"><label class="field"><span>Enviar imagem JPG, PNG ou WebP</span><input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp"></label>${character.identity.avatar ? `<div class="form-actions">${makeButton('Restaurar retrato', 'avatar-reset')}</div>` : ''}`);
+  }
+
+  function editIdentity() {
+    const identity = character.identity;
+    openForm('Editar identidade', field('name', 'Personagem', identity.name, 'text', { required: true }) + fieldsFrom(identity, [['player', 'Jogador'], ['origin', 'Origem'], ['class', 'Classe']]), (values) => {
+      if (!values.name.trim()) throw new Error('Digite o nome do personagem.');
+      return applyTrainingProgress({ name: values.name, className: values.class }, () => {
+        Object.assign(identity, { player: values.player, origin: values.origin }); renderIdentity(); scheduleSave();
+      });
+    });
+  }
+
+  function editAttributes() {
+    const fields = Object.entries(abilities).map(([key, label]) => {
+      const value = motor.attribute(character, key);
+      return `<fieldset class="attribute-edit wide"><legend>${label} · final ${value.total}</legend><div class="form-grid">${field(key, label, value.base, 'number', { max: 99, required: true })}${field(`${key}-manual`, `Ajuste manual de ${key}`, value.manual, 'number', { min: -999, max: 999 })}${field(`${key}-penalty`, `Penalidade de ${key}`, value.penalty, 'number')}</div>${value.lines.map(({ group, value }) => `<small>${escapeHtml(group)} ${value > 0 ? '+' : ''}${value}</small>`).join('')}</fieldset>`;
+    }).join('') + selectField('graphScale', 'Escala do gráfico', [['0', 'Dinâmica'], ['5', 'Fixa · 5'], ['20', 'Fixa · 20'], ['50', 'Fixa · 50'], ['99', 'Fixa · 99']], String(character.graphScale || 0));
+    openForm('Editar atributos', fields, (values) => {
+      const attributes = Object.fromEntries(Object.keys(abilities).filter((key) => Number(values[key]) !== character.attributes[key]).map((key) => [key, Number(values[key])]));
+      const attributeAdjustments = Object.fromEntries(Object.keys(abilities).map((key) => [key, { manual: Number(values[`${key}-manual`]), penalty: Number(values[`${key}-penalty`]) }]));
+      return applyTrainingProgress({ attributes, attributeAdjustments, graphScale: Number(values.graphScale) });
+    });
+  }
+
+  function applyTrainingProgress(patch, complete) {
+    const intellect = rules.trainingIntellect({ ...character, attributes: { ...character.attributes, ...patch.attributes }, attributeAdjustments: patch.attributeAdjustments || character.attributeAdjustments });
+    const className = patch.className ?? character.identity.class;
+    const plan = character.trainingPlan && mechanics.skillAllowance(className, intellect, character.trainingPlan);
+    if (!plan || plan.remaining >= 0) { resourceChange({ kind: 'progression', patch }, true); complete?.(); return true; }
+    openDialog('Revisar perícias de livre escolha', `<form><p>O novo limite permite ${plan.selectable} escolhas. Desmarque ${-plan.remaining} perícia(s). Os treinos automáticos e adicionais serão preservados.</p><div class="wizard-skills">${plan.chosen.map((key) => `<label class="wizard-skill"><input name="keep" type="checkbox" value="${key}" checked>${escapeHtml(mechanics.skillIndex.get(key).name)}</label>`).join('')}</div><p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button type="submit" class="button primary">Aplicar distribuição</button></div></form>`, () => {
+      const kept = new FormData($('form', dialog)).getAll('keep');
+      const trainingPlan = { selected: [...plan.selected.filter((key) => !plan.chosen.includes(key)), ...kept], origin: plan.origin };
+      resourceChange({ kind: 'progression', patch: { ...patch, trainingPlan } }, true);
+      complete?.(); dialog.close();
+    });
+    return false;
+  }
+
+  function damageProfileFields(existing) {
+    return `<div class="wide protections-grid">${Object.keys(mechanics.damageTypes).map((key) => `<fieldset><legend>${window.LimiarArmas.badge(key, escapeHtml)}</legend>${field(`${key}-resistance`, 'Resistência fixa', existing[key]?.resistance ?? 0, 'number', { max: 999 })}<label class="checkline"><input type="checkbox" name="${key}-vulnerable" ${existing[key]?.vulnerable ? 'checked' : ''}>Vulnerável</label><label class="checkline"><input type="checkbox" name="${key}-immune" ${existing[key]?.immune ? 'checked' : ''}>Imune</label></fieldset>`).join('')}</div>`;
+  }
+
+  function readDamageProfile(values) {
+    return Object.fromEntries(Object.keys(mechanics.damageTypes).map((key) => [key, { resistance: Number(values[`${key}-resistance`]), vulnerable: values[`${key}-vulnerable`] === 'on', immune: values[`${key}-immune`] === 'on' }]));
+  }
+
+  function editDamageProfile() {
+    openForm('Proteções por tipo de dano', damageProfileFields(character.damageProfile || {}), (values) => {
+      resourceChange({ kind: 'progression', patch: { damageProfile: readDamageProfile(values) } }, true);
+    });
+  }
+
+  function editProgress() {
+    const { progress } = character;
+    const tracking = character.progression || rules.progression.normalize(null, progress.level, progress);
+    const names = [['level', 'Nível', progress.level, 1, tracking.rules?.at(-1)?.level || Math.max(20, progress.level)], ['nexBonus', 'Ajuste manual de NEX (%)', tracking.nexBonus, -100, 100], ['pdBonus', 'Ajuste manual de PD', tracking.pdBonus, -999, 999], ['m', 'Deslocamento (m)', progress.m, 0, 999], ['q', 'Deslocamento (quadrados)', progress.q, 0, 999]];
+    openForm('Editar progressão', names.map(([key, name, value, min, max]) => field(key, name, value, 'number', { min, max, required: true })).join('') + '<p class="wide">O NEX e o limite de PD seguem a tabela da ficha ou da campanha.</p>', (values) => {
+      resourceChange({ kind: 'progression', patch: { level: Number(values.level), nexBonus: Number(values.nexBonus), pdBonus: Number(values.pdBonus) } }, true);
+      character.progress.m = Number(values.m); character.progress.q = Number(values.q); renderProgress();
+    });
+  }
+
+  function editResource(key) {
+    const resource = rules.resourceValues(character)[key];
+    openForm(`Editar ${resourceTypes[key][0]}`, field('current', 'Valor atual', resource.current, 'number', { max: resource.max, required: true, wide: true }), (values) => {
+      resourceChange({ kind: 'resource', key, mode: 'set', value: Number(values.current) });
+    });
+  }
+
+  function editResourceMax() {
+    const formula = rules.classRule(character);
+    const cls = character.identity.class;
+    const sample = formula && !Object.hasOwn(character.resourceRules, cls.toLocaleLowerCase('pt-BR')) && cls.toLocaleLowerCase('pt-BR') === 'ocultista';
+    const note = sample ? 'Os valores 4 e 7 de Determinação para Ocultista são provisórios.' : 'O Vigor entra no cálculo da Vida. A Presença entra no cálculo da Determinação.';
+    const sections = Object.entries(resourceTypes).map(([key, [label]]) => `<h3 class="wide">${label}</h3>${cls ? field(`${key}_base`, 'Base no nível 1', formula?.[key].base, 'number', { max: 999 }) + field(`${key}_perLevel`, 'Por nível adicional', formula?.[key].perLevel, 'number', { max: 999 }) : ''}${field(key, `Bônus de ${label}`, character.bonuses[key], 'number', { min: -rules.BONUS_LIMIT, max: rules.BONUS_LIMIT, required: true, wide: true })}`).join('');
+    const heading = cls ? `Recursos · ${cls}` : 'Recursos';
+    openForm(heading, field('hpMax', 'Vida máxima personalizada', character.hpMax ?? '', 'number', { min: 1, max: 999, placeholder: 'Automática', wide: true }) + `<p class="wide">${escapeHtml(note)} Um valor manual de Vida permanece fixo ao mudar o nível.</p>${sections}`, (values) => {
+      const bonuses = Object.fromEntries(Object.keys(resourceTypes).map((key) => [key, Number(values[key])]));
+      const patch = { bonuses, hpMax: values.hpMax === '' ? null : Number(values.hpMax) };
+      const pairs = Object.keys(resourceTypes).map((key) => [key, { base: values[`${key}_base`], perLevel: values[`${key}_perLevel`] }]);
+      const inputs = pairs.flatMap(([, value]) => Object.values(value));
+      if (cls && inputs.some((value) => value !== '')) {
+        if (inputs.some((value) => value === '')) throw new Error('Preencha base e ganho por nível dos dois recursos.');
+        const next = Object.fromEntries(pairs.map(([key, value]) => [key, { base: Number(value.base), perLevel: Number(value.perLevel) }]));
+        if (JSON.stringify(next) !== JSON.stringify(formula)) patch.formula = next;
+      } else if (formula) throw new Error('Preencha base e ganho por nível dos dois recursos.');
+      resourceChange({ kind: 'progression', patch }, true);
+    });
+  }
+
+  function setColumn(column) {
+    mobileColumn = column;
+    $('#sheet-grid').dataset.column = column;
+    $$('.mobile-tabs [role="tab"]').forEach((button) => {
+      const selected = button.dataset.value === column;
+      button.setAttribute('aria-selected', selected);
+      button.tabIndex = selected ? 0 : -1;
+    });
+  }
+
+  function renderPrint() {
+    const groups = ['attacks', 'abilities', 'rituals', 'inventory'].map((type) => {
+      if (!character[type].length) return '';
+      return `<section class="panel play-body"><h2>${entries[type].many}</h2>${renderEntries(type, '')}</section>`;
+    });
+    const description = [['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => {
+      if (!character[key]) return '';
+      return `<h3>${label}</h3><p>${escapeHtml(character[key])}</p>`;
+    }).join('');
+    $('#print-content').innerHTML = groups.join('') + (description ? `<section class="panel play-body print-description">${description}</section>` : '');
+  }
+
+  function selectTab(next, focus = false) {
+    if (next !== tab) tabScroll.set(`${character.id}:${tab}`, window.scrollY);
+    tab = next;
+    renderTabs(); renderPlay();
+    if (focus) $(`#tab-${tab}`).focus({ preventScroll: true });
+    const savedY = tabScroll.get(`${character.id}:${tab}`);
+    if (savedY !== undefined) window.scrollTo({ top: savedY, behavior: 'instant' });
+  }
+
+  const handlers = {
+    page: (next) => next === 'campanhas' && window.LimiarPlatform?.user ? window.LimiarPlatform.openCampaigns() : openPage(next),
+    agent: openAgent,
+    'agent-new': newAgent,
+    'live-table': manageTable,
+    'create-control': createControl,
+    'encounter-command': encounterCommand,
+    'encounter-form': editEncounter,
+    'master-history': async (id) => {
+      const view = masterView;
+      if (!view) return;
+      try {
+        const result = await live.api(`sheets/${id}`, { token: view.token });
+        if (masterView !== view || !dialog.open) return;
+        openDialog(`Histórico · ${result.sheet.identity.name}`, `${resourceLogList(result.events.reverse())}<div class="form-actions">${makeButton('Voltar à mesa', 'master-back')}</div>`);
+      } catch (error) { toast(error.message, true); }
+    },
+    'master-back': () => { if (masterView) showMaster({ token: masterView.token, tableId: masterView.tableId, platform: masterView.platform }); },
+    'encounter-creature': (id) => {
+      if (masterView?.platform && masterView.data?.canManageEncounter) window.LimiarBestiario.openInstance(masterView.tableId, id).catch((error) => toast(error.message, true));
+    },
+    zoom: (delta) => { state.zoom = int(state.zoom + Number(delta), 80, 60, 120); syncZoom(); scheduleSave(); },
+    'zoom-reset': () => { state.zoom = 100; syncZoom(); scheduleSave(); },
+    account: () => openPage('perfil'),
+    'local-profile': () => openForm('Perfil local', field('name', 'Nome de exibição', state.profile, 'text', { required: true, wide: true }), ({ name }) => {
+      state.profile = name.trim() || state.profile; renderIdentity();
+    }),
+    theme: () => window.LimiarPersonalizacao.open(),
+    share: shareAgent,
+    copy: copyLink,
+    export: exportAgent,
+    print: () => { dialog.close(); window.print(); },
+    settings: () => openDialog('Configurações da ficha', `<div class="action-list">${makeButton('Exportar JSON', 'export')}${makeButton('Importar JSON', 'show-import')}${makeButton('Imprimir / PDF', 'print')}${makeButton('Duplicar ficha', 'duplicate')}${makeButton('Excluir ficha', 'delete-agent', '', 'trash', 'danger')}</div>`),
+    'show-import': () => openDialog('Importar ficha', '<label class="field"><span>Arquivo JSON exportado pelo Limiar</span><input type="file" id="json-import" accept=".json,application/json"></label>'),
+    duplicate: () => {
+      const copy = structuredClone(character); copy.id = makeId(); copy.resourceEvents = []; copy.resourceArchive = []; copy.identity.name = `${copy.identity.name.slice(0, 111)} (cópia)`;
+      state.characters.push(copy); dialog.close(); openAgent(copy.id);
+    },
+    'delete-agent': () => confirmAction('Excluir ficha', `Excluir ${character.identity.name} deste dispositivo?`, () => {
+      state.characters = state.characters.filter(({ id }) => id !== character.id);
+      delete state.liveSessions[character.id];
+      if (!state.characters.length) state.characters.push(initialAgent());
+      openAgent(state.characters[0].id); openPage('agentes');
+    }),
+    identity: editIdentity,
+    attributes: editAttributes,
+    progress: editProgress,
+    gallery: showGallery,
+    'avatar-reset': () => { character.identity.avatar = ''; renderIdentity(); scheduleSave(); showGallery(); },
+    'roll-attribute': (key) => rollInTable(abilities[key], { attribute: key }),
+    'roll-skill': rollSkill,
+    'skill-filter': () => { showTrainedOnly = !showTrainedOnly; renderSkills(); },
+    'skill-favorites': () => { showFavoriteSkills = !showFavoriteSkills; $('[data-action="skill-favorites"]').setAttribute('aria-pressed', showFavoriteSkills); renderSkills(); },
+    'skill-star': (key) => {
+      const list = character.skillFavorites ||= [];
+      character.skillFavorites = list.includes(key) ? list.filter((item) => item !== key) : [...list, key];
+      renderSkills(); scheduleSave();
+    },
+    'dice-favorite': () => {
+      const formula = rules.parseDice($('#dice-expression')?.value || diceInput).text;
+      if (state.diceFavorites.includes(formula)) { state.diceFavorites = state.diceFavorites.filter((item) => item !== formula); toast('Fórmula removida dos favoritos.'); }
+      else { state.diceFavorites = [...state.diceFavorites, formula].slice(-12); toast('Fórmula salva.'); }
+      renderPlay(); scheduleSave();
+    },
+    'dice-repeat': (formula) => rollInTable('Rolagem livre', { expression: formula }),
+    'resource-settings': editResourceMax,
+    'damage-profile': editDamageProfile,
+    'catalog-edit': editCatalog,
+    'catalog-category': (category) => { catalog.filters.abilities.category = category; renderPlay(); },
+    'ritual-filter-favorite': () => { catalog.filters.rituals.favorite = !catalog.filters.rituals.favorite; renderPlay(); },
+    'catalog-expand': (value) => { $$('#play-content [data-catalog-details]').forEach((entry) => { entry.open = value === 'true'; catalog.detailsOpen.set(entry.dataset.catalogDetails, entry.open); }); },
+    'catalog-favorite': (value) => {
+      const [type, id] = value.split(':');
+      const item = records(type).find((entry) => entry.id === id);
+      if (item) { item.favorite = !item.favorite; renderPlay(); scheduleSave(); }
+    },
+    'ritual-cast': castEntry,
+    'dt-inspect': () => openDialog('Cálculo da DT de rituais', catalog.resultFormula(editorHost, 'DT final', motor.difficulty(character))),
+    'load-inspect': () => {
+      const load = loadFor();
+      openDialog('Cálculo da capacidade', catalog.resultFormula(editorHost, 'Capacidade final', { total: load.capacity, lines: [{ label: 'FOR final × 5', value: load.base }, { label: 'Ajuste manual, equipamentos e bônus legados', value: load.capacityBonus }] }) + `<p>${load.used} espaços ocupados${load.overloaded ? ` · ${load.excess} excedentes` : ''}.</p>`);
+    },
+    'dt-edit': () => openForm('Ajustar DT dos rituais', field('bonus', 'Ajuste manual da DT', character.dtBonus || 0, 'number', { min: -999, max: 999, wide: true }), (values) => resourceChange({ kind: 'progression', patch: { dtBonus: Number(values.bonus) } }, true)),
+    'attributes-inspect': () => openDialog('Cálculo dos atributos', Object.keys(abilities).map((key) => {
+      const result = motor.attribute(character, key);
+      return `<details class="config-details"><summary>${abilities[key]} · ${result.total}</summary>${catalog.resultFormula(editorHost, 'Valor final', { total: result.total, lines: [{ label: 'Valor base', value: result.base }, { label: 'Bônus manual', value: result.manual }, { label: 'Penalidade', value: -result.penalty }, ...result.lines] })}</details>`;
+    }).join('')),
+    'skill-inspect': (key) => {
+      const name = mechanics.skillIndex.get(key)?.name;
+      const calc = motor.skill(character, key);
+      if (name) openDialog(name, `<p>Grau ${mechanics.trainingRank(calc.training)[1]} · Modificador ${motor.modifierGrade(calc.total)[1]}</p>${catalog.resultFormula(editorHost, 'Modificador final', calc)}`);
+    },
+    'ability-activate': (id) => {
+      const authority = character;
+      const item = authority.abilities.find((entry) => entry.id === id);
+      if (!item) return;
+      openDialog(`Ativar ${item.name}`, `<form><p>Custo de ${item.cost} ${authority.pointsLabel || 'PD'}. ${rules.combatBudget(authority)} disponíveis.</p>${item.requirements.notes ? `<label class="checkline"><input type="checkbox" name="confirmed" required>${escapeHtml(item.requirements.notes)}</label>` : ''}<p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button type="submit" class="button primary">Ativar</button></div></form>`, (input) => {
+        const command = { kind: 'combat', op: 'ability-on', id, confirmed: input.confirmed === 'on' };
+        const session = state.liveSessions[authority.id];
+        if (!session?.platform) { resourceChange(command, true); dialog.close(); return; }
+        submitLive(async () => { await ensureSynced(authority.id, session); await window.LimiarPlatform.saveAgent(authority, { required: true }); resourceChange(command, true); await ensureSynced(authority.id, session); }, (_, stillOpen) => { if (stillOpen) dialog.close(); });
+      });
+    },
+    'ability-deactivate': (id) => resourceChange({ kind: 'combat', op: 'ability-off', id }, true),
+    'full-recovery': () => confirmAction('Recuperar Vida totalmente', 'Preencher a barra até o máximo configurado?', () => {
+      resourceChange({ kind: 'resource', key: 'hp', mode: 'set', value: rules.resourceValues(character).hp.max }, true);
+    }),
+    'resource-log': () => { openDialog('Histórico de Vida e Determinação', '<div id="resource-log-list"></div>'); renderResourceLog(); },
+    'resource-edit': editResource,
+    'resource-step': (value) => { const [key, delta] = value.split(':'); resourceChange({ kind: 'resource', key, mode: 'delta', value: Number(delta) }); },
+    'resource-undo': (key) => reverseResource('undo', key),
+    'resource-redo': (key) => reverseResource('redo', key),
+    'combat-adjust': editCombat,
+    'condition-add': editCondition,
+    'condition-remove': (id) => resourceChange({ kind: 'combat', op: 'remove-condition', id, name: character.combat.conditions.find((entry) => entry.id === id)?.name }, true),
+    'new-turn': () => resourceChange({ kind: 'combat', op: 'next-turn' }, true),
+    'roll-initiative': () => rollSkill('iniciativa', 'Iniciativa'),
+    tab: (next) => selectTab(next, true),
+    column: setColumn,
+    entry: editEntry,
+    'resolve-action': resolveEntry,
+    'use-item': useInventoryItem,
+    'inventory-favorites': () => { inventoryFilter.favorite = !inventoryFilter.favorite; renderPlay(); },
+    'item-favorite': (id) => { const item = character.inventory.find((value) => value.id === id); if (item) { item.favorite = !item.favorite; renderInventory(); scheduleSave(); } },
+    'item-equip': (id) => {
+      const item = character.inventory.find((value) => value.id === id);
+      if (item) resourceChange({ kind: 'combat', op: Object.hasOwn(character.combat.equipment, id) ? 'unequip' : 'equip', ...item }, true);
+    },
+    'entry-delete': (tag) => {
+      const [type, id] = tag.split(':'); const list = records(type); const index = list.findIndex((item) => item.id === id);
+      if (index < 0) return;
+      confirmAction('Excluir registro', `Excluir ${list[index].name}?`, () => {
+        if (type === 'inventory' && Object.hasOwn(character.combat.equipment, id)) resourceChange({ kind: 'combat', op: 'unequip', id, name: list[index].name });
+        if (type === 'abilities' && character.combat.activations?.[id]?.length) resourceChange({ kind: 'combat', op: 'ability-off', id });
+        list.splice(index, 1); if (['abilities', 'inventory'].includes(type)) refreshCatalogEffects(); else if (page === 'sheet') renderPlay(); else renderModule();
+      });
+    },
+    'attack-test': (tag) => {
+      const item = character.attacks.find(({ id }) => id === tag.split(':')[1]);
+      if (!item) return;
+      const { attribute, bonus, training, finalBonus } = rules.weaponAction(character, item, null);
+      rollInTable(`${item.name} · teste`, { attribute, bonus, training, finalBonus });
+    },
+    'attack-damage': (tag) => {
+      const item = character.attacks.find(({ id }) => id === tag.split(':')[1]);
+      if (item) {
+        const normal = item.components?.filter((part) => part.condition === 'always');
+        if (item.components && !normal.length) throw new Error('Resolva o ataque para aplicar seus componentes condicionais.');
+        rollInTable(`${item.name} · dano`, normal ? { components: normal } : { expression: item.damage });
+      }
+    },
+    load: () => openForm('Ajustar carga', `<p class="wide">FOR final fornece ${loadFor().base} espaços. Equipamentos e benefícios legados podem acrescentar ajustes.</p>` + field('adjustment', 'Ajuste manual de capacidade', character.loadAdjustment, 'number', { min: -999, max: 99999, step: .01 }) + field('penalty', 'Penalidade de carga', character.loadPenalty, 'number', { max: 99 }), ({ adjustment, penalty }) => {
+      character.loadAdjustment = Number(adjustment); character.loadPenalty = int(penalty, character.loadPenalty, 0, 99); renderPlay();
+    }),
+    'campaign-edit': editCampaign,
+    'local-campaign': (id) => {
+      const selected = state.campaigns.find((item) => item.id === id);
+      if (selected) openDialog(selected.name, `<p>${escapeHtml(selected.notes || 'Campanha salva neste navegador.')}</p><div class="action-list">${state.characters.filter((item) => item.campaignId === id).map((item) => makeButton(item.identity.name, 'agent', item.id, 'contact')).join('')}</div>`);
+    },
+    'local-backup': () => {
+      const blob = new Blob([localStorage.getItem(storageKey) || '{}'], { type: 'application/json' });
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = 'limiar-backup-local.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    },
+    'campaign-link': (id) => { character.campaignId = character.campaignId === id ? '' : id; renderIdentity(); renderHistory(); renderModule(); scheduleSave(); },
+    history: () => openDialog('Histórico da campanha', campaignRolls().length ? rollList(campaignRolls(), true) : '<p>Nenhuma rolagem registrada.</p>'),
+    rules: () => openDialog('Sobrevivendo ao Horror', '<p>Um teste usa um d20 por ponto de atributo. Use o maior resultado e some o treino e os outros bônus. Com atributo zero, role 2d20 e use o menor resultado.</p><p>Perícias com * exigem treino. Perícias com + sofrem a penalidade quando o limite de carga é ultrapassado.</p><p>Defesa é 10 + AGI + equipamento + outros. Bloqueio usa o bônus de Fortitude. Esquiva soma Defesa e o bônus de Reflexos.</p>'),
+    'close-dialog': () => dialog.close(),
+  };
+
+  document.addEventListener('click', (event) => {
+    if (event.target.matches('[data-select-link]')) event.target.select();
+    const button = event.target.closest('[data-action]');
+    if (!button || button.disabled) return;
+    const handler = handlers[button.dataset.action];
+    if (handler) {
+      event.preventDefault();
+      try { handler(button.dataset.value ?? ''); } catch (error) { toast(error.message, true); }
+    }
+  });
+
+  document.addEventListener('submit', async (event) => {
+    if (event.target.id !== 'dice-form') return;
+    event.preventDefault();
+    const error = $('#dice-error');
+    const input = $('#dice-expression');
+    const session = state.liveSessions[character.id];
+    try {
+      const expression = input.value;
+      rules.parseDice(expression);
+      const result = live.available && session ? await live.api(live.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { expression } }) : rules.rollFormula(expression);
+      if (input.isConnected) { recordRoll('Rolagem livre', { ...result, expression }); error.hidden = true; }
+    }
+    catch (problem) { error.textContent = problem.message; error.hidden = false; }
+  });
+
+  document.addEventListener('input', (event) => {
+    if (event.target.id === 'sheet-skill-search') renderSkills();
+    if (event.target.id === 'inventory-search') { inventoryFilter.search = event.target.value; renderInventory(); }
+    const { target } = event;
+    if (target.dataset.catalogFilter === 'search') {
+      const list = target.dataset.list;
+      const position = target.selectionStart;
+      catalog.filters[list].search = target.value;
+      renderPlay();
+      const replacement = $(`[data-catalog-filter="search"][data-list="${list}"]`);
+      replacement?.focus({ preventScroll: true }); replacement?.setSelectionRange(position, position);
+    }
+    if (target.id === 'dice-expression') diceInput = target.value;
+    if (target.dataset.free) { character.text[target.dataset.free] = target.value; scheduleSave(); }
+    if (target.dataset.description) { character[target.dataset.description] = target.value; scheduleSave(); }
+  });
+
+  document.addEventListener('change', async (event) => {
+    if (['sheet-skill-attr', 'sheet-skill-rank', 'sheet-skill-order'].includes(event.target.id)) renderSkills();
+    if (event.target.id === 'inventory-category') { inventoryFilter.category = event.target.value; renderInventory(); }
+    const { target } = event;
+    if (target.dataset.catalogFilter && target.dataset.catalogFilter !== 'search') { catalog.filters[target.dataset.list][target.dataset.catalogFilter] = target.value; renderPlay(); }
+    if (target.dataset.skill) updateSkill(target);
+    if (target.dataset.defense) {
+      const key = target.dataset.defense;
+      character.defense[key] = int(target.value, character.defense[key], -99, 99);
+      target.value = character.defense[key]; updateDefense(); scheduleSave();
+    }
+    if (target.id === 'avatar-file') await updateAvatar(target.files[0]);
+    if (target.id === 'json-import' && target.files[0]) {
+      try {
+        if (target.files[0].size > 6000000) throw new Error('O arquivo JSON precisa ter até 6 MB.');
+        importAgent(JSON.parse(await target.files[0].text())); dialog.close(); toast('Ficha importada.');
+      } catch (error) { toast(error instanceof SyntaxError ? 'O arquivo não contém JSON válido.' : error.message, true); }
+    }
+  });
+
+  $('#play-content').addEventListener('toggle', ({ target }) => { if (target.dataset.catalogDetails) catalog.detailsOpen.set(target.dataset.catalogDetails, target.open); }, true);
+
+  document.addEventListener('keydown', (event) => {
+    const currentTab = event.target.closest('[role="tab"]');
+    if (currentTab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const buttons = $$('[role="tab"]', currentTab.closest('[role="tablist"]'));
+      let index = buttons.indexOf(currentTab);
+      index = { ArrowRight: (index + 1) % buttons.length, ArrowLeft: (index - 1 + buttons.length) % buttons.length, Home: 0, End: buttons.length - 1 }[event.key];
+      buttons[index].click();
+      if (buttons[index].isConnected) buttons[index].focus();
+    }
+    if (event.altKey && event.key.toLowerCase() === 'd' && !dialog.open && page === 'sheet') {
+      event.preventDefault(); setColumn('play'); selectTab('combate'); $('#dice-expression').focus();
+    }
+    if (event.altKey && ['h', 'r', 'i'].includes(event.key.toLowerCase()) && !document.querySelector('dialog[open]') && page === 'sheet') {
+      event.preventDefault(); setColumn('play'); selectTab({ h: 'habilidades', r: 'rituais', i: 'inventario' }[event.key.toLowerCase()], true);
+    }
+  });
+
+  dialog.addEventListener('close', () => {
+    stopMasterSocket?.(); masterView = null;
+    if (dialogReturnFocus?.isConnected) dialogReturnFocus.focus({ preventScroll: true });
+  });
+  const phone = matchMedia('(max-width: 900px)');
+  function updateMobile() {
+    const availableWidth = $('#principal').clientWidth / (state.zoom / 100);
+    const stacked = phone.matches || availableWidth < 840;
+    $('.mobile-tabs').hidden = !stacked;
+    $('#sheet-grid').dataset.stacked = stacked;
+    for (const column of ['character', 'skills', 'play']) {
+      const panel = $(`#${column}-column`);
+      if (stacked) { panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `mobile-${column}`); }
+      else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
+    }
+    setColumn(mobileColumn);
+    requestAnimationFrame(drawGraph);
+  }
+  phone.addEventListener('change', updateMobile);
+  window.addEventListener('resize', updateMobile);
+  window.addEventListener('beforeprint', renderPrint);
+  window.addEventListener('hashchange', readSharedLink);
+  window.addEventListener('hashchange', readTableLink);
+  window.addEventListener('pagehide', () => { if (saveTimer !== undefined) saveNow(); });
+  window.LimiarHost = {
+    esc: escapeHtml, icon, field, selectField, button: makeButton, toast, newAgent, openPage, showMaster,
+    damageProfileFields, readDamageProfile,
+    localThreats: () => state.threats,
+    saveLocalThreats: (items) => { state.threats = items; saveNow(); },
+    radarPoints: chartPoints,
+    forgetCloud(id) {
+      const session = state.liveSessions[id];
+      if (session?.platform) { session.queue.length = 0; persistCloudQueue(session); delete state.liveSessions[id]; }
+      state.characters = state.characters.filter((agent) => agent.id !== id || !agent.cloud);
+      if (!state.characters.length) state.characters = [normalizeAgent(initialAgent())];
+      if (character.id === id) { stopPlayerSocket?.(); character = state.characters[0]; state.active = character.id; }
+      scheduleSave();
+    },
+    appearanceContext: () => ({ id: character.id, name: character.identity.name, accent: accents[character.accent][1] }),
+    redrawAppearance: drawGraph,
+    campaigns: () => state.campaigns, localAgents: () => state.characters.filter((item) => !item.cloud),
+    localProfile: () => handlers['local-profile'](), backup: () => handlers['local-backup'](), openLocal: openAgent, rerender: () => page === 'sheet' ? renderIdentity() : renderModule(),
+    preferences: () => openForm('Preferências deste navegador', selectField('columns', 'Largura dos painéis no desktop', [['balanced', 'Equilibrada'], ['skills', 'Mais espaço para perícias'], ['play', 'Mais espaço para ações']], state.preferences.columns) + selectField('compact', 'Densidade da ficha', [['false', 'Confortável'], ['true', 'Compacta']], String(state.preferences.compact)) +
+      selectField('animations', 'Animações de rolagem', [['true', 'Ativas'], ['false', 'Desativadas']], String(state.preferences.animations)) +
+      selectField('sound', 'Som de rolagem', [['false', 'Desativado'], ['true', 'Ativo']], String(state.preferences.sound)), (values) => {
+      state.preferences = { columns: values.columns, compact: values.compact === 'true', animations: values.animations === 'true', sound: values.sound === 'true' }; applyPreferences();
+    }),
+    openCloud(entry, connection) {
+      const agent = normalizeAgent({ ...entry.data, id: entry.id });
+      agent.cloud = true;
+      agent.cloudVersion = entry.version;
+      state.characters = [...state.characters.filter((item) => item.id !== agent.id), agent];
+      if (connection) {
+        const session = { ...connection, queue: [], base: { version: connection.version, sheet: connection.sheet, events: connection.events } };
+        try {
+          const key = cloudQueueKey(session);
+          const saved = key && JSON.parse(localStorage.getItem(key));
+          if (Array.isArray(saved)) session.queue = saved.filter((entry) => entry?.command && typeof entry.id === 'string').slice(0, 100);
+        } catch { /* Os dados do servidor continuam disponíveis. */ }
+        state.liveSessions[agent.id] = session;
+      } else if (state.liveSessions[agent.id]?.platform) delete state.liveSessions[agent.id];
+      if (dialog.open) dialog.close();
+      openAgent(agent.id);
+      return agent;
+    },
+    logout() {
+      stopPlayerSocket?.();
+      state.characters = state.characters.filter((agent) => !agent.cloud);
+      if (!state.characters.length) state.characters.push(initialAgent());
+      for (const [id, session] of Object.entries(state.liveSessions)) if (session.platform) delete state.liveSessions[id];
+      if (character.cloud) character = state.characters[0];
+      scheduleSave();
+    },
+    pending: (id) => state.liveSessions[id]?.queue.length || 0,
+  };
+  function applyPreferences() {
+    document.documentElement.dataset.compact = state.preferences.compact;
+    document.documentElement.dataset.effects = state.preferences.animations;
+    $('#sheet-grid').dataset.layout = state.preferences.columns;
+  }
+  applyPreferences();
+  for (const title of $$('.character-column .panel-title')) {
+    const id = $('h2', title)?.id;
+    if (!id) continue;
+    const panel = title.closest('.panel');
+    const toggle = document.createElement('button');
+    toggle.type = 'button'; toggle.className = 'small-icon panel-toggle';
+    toggle.title = 'Recolher ou expandir';
+    toggle.setAttribute('aria-label', `Recolher ou expandir ${$('h2', title).textContent}`);
+    const sync = () => { toggle.setAttribute('aria-expanded', !state.layout[id]); panel.classList.toggle('panel-collapsed', Boolean(state.layout[id])); toggle.innerHTML = icon(state.layout[id] ? 'plus' : 'minus'); };
+    toggle.addEventListener('click', () => { state.layout[id] = !state.layout[id]; sync(); scheduleSave(); });
+    sync(); title.append(toggle);
+  }
+  $$('[data-icon]').forEach((node) => { node.innerHTML = icon(node.dataset.icon); });
+  renderAll();
+  updateMobile();
+  $('#sheet').removeAttribute('data-loading');
+  readSharedLink();
+  connectPlayer();
+  readTableLink();
+})();

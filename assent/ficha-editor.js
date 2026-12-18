@@ -1,0 +1,245 @@
+(() => {
+  'use strict';
+  const rules = window.LimiarRules;
+  const { motor, rituals, mechanics } = rules;
+  const names = Object.entries;
+  const glyphs = { attribute: 'activity', skill: 'target', hp: 'heart', determination: 'bolt', defense: 'shield', nex: 'eye', dt: 'spark', damage: 'swords', movement: 'trend' };
+  const options = (list) => Object.entries(list);
+  const sign = (value) => `${value > 0 ? '+' : ''}${value}`;
+  const detailsOpen = new Map();
+  const filters = { abilities: { search: '', category: '', order: 'name' }, rituals: { search: '', element: '', circle: '', favorite: false, order: 'name' } };
+  const fold = (value) => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+  const labels = { class: 'Habilidades de classe', origin: 'Habilidades de origem', path: 'Habilidades de trilha', paranormal: 'Poderes paranormais' };
+
+  function richField(key, label, value, esc) {
+    return `<section class="rich-field wide" data-rich="${key}"><b id="rich-${key}">${esc(label)}</b><div class="rich-toolbar" role="toolbar" aria-label="Formatação de ${esc(label)}">${[['bold', 'Negrito', 'B'], ['italic', 'Itálico', 'I'], ['underline', 'Sublinhado', 'U'], ['strikeThrough', 'Tachado', 'S̶'], ['insertUnorderedList', 'Lista', '•'], ['insertOrderedList', 'Lista numerada', '1.'], ['formatBlock:blockquote', 'Citação', '❞'], ['removeFormat', 'Limpar formatação', 'Limpar']].map(([cmd, title, icon]) => `<button class="button" type="button" data-rich-command="${cmd}" title="${title}" aria-label="${title}">${icon}</button>`).join('')}<select data-rich-block aria-label="Estilo do parágrafo"><option value="p">Parágrafo</option><option value="h2">Título</option><option value="h3">Subtítulo</option></select><label title="Cor do texto"><span class="sr-only">Cor do texto</span><input type="color" data-rich-color="foreColor" value="#a78bfa"></label><label title="Marca-texto"><span class="sr-only">Marca-texto</span><input type="color" data-rich-color="hiliteColor" value="#72542b"></label></div><div class="rich-input" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="rich-${key}" spellcheck="true">${rituals.rich(value)}</div></section>`;
+  }
+
+  function wireRich(form) {
+    for (const container of form.querySelectorAll('[data-rich]')) {
+      const editor = container.querySelector('.rich-input');
+      let selection;
+      const saveSelection = () => {
+        const current = getSelection();
+        if (current.rangeCount && editor.contains(current.anchorNode)) selection = current.getRangeAt(0).cloneRange();
+      };
+      const format = (command, value = null) => {
+        editor.focus();
+        if (selection && editor.contains(selection.commonAncestorContainer)) { getSelection().removeAllRanges(); getSelection().addRange(selection); }
+        document.execCommand('styleWithCSS', false, true);
+        document.execCommand(command, false, value);
+        saveSelection();
+      };
+      for (const event of ['pointerup', 'keyup', 'blur', 'input']) editor.addEventListener(event, saveSelection);
+      editor.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'x') { event.preventDefault(); format('strikeThrough'); }
+      });
+      editor.addEventListener('paste', (event) => { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain').slice(0, 18000)); });
+      editor.addEventListener('drop', (event) => event.preventDefault());
+      container.querySelector('.rich-toolbar').addEventListener('pointerdown', saveSelection);
+      container.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-rich-command]');
+        if (item) { const [command, value] = item.dataset.richCommand.split(':'); format(command, value); }
+      });
+      container.addEventListener('change', ({ target }) => {
+        if (target.dataset.richColor) format(target.dataset.richColor, target.value);
+        if (target.hasAttribute('data-rich-block')) format('formatBlock', target.value);
+      });
+    }
+  }
+  const richValues = (form) => Object.fromEntries(Array.from(form.querySelectorAll('[data-rich]'), (node) => [node.dataset.rich, rituals.rich(node.querySelector('.rich-input').innerHTML)]));
+
+  function requirementFields(host, prefix, req = {}) {
+    const { field, select } = host;
+    return `<details class="wide config-details"><summary>Requisitos</summary><div class="form-grid">${field(`${prefix}level`, 'Nível mínimo', req.level || '', 'number')}${field(`${prefix}nex`, 'NEX mínimo (%)', req.nex || '', 'number', { max: 100 })}${select(`${prefix}attribute`, 'Atributo exigido', [['', 'Nenhum'], ...options(mechanics.attributes)], req.attribute || '')}${field(`${prefix}value`, 'Valor mínimo do atributo', req.value || '', 'number', { max: 99 })}${field(`${prefix}notes`, 'Requisitos narrativos', req.notes, 'textarea')}</div></details>`;
+  }
+  function readRequirements(input, prefix) {
+    return motor.requirements({ level: Number(input[`${prefix}level`]), nex: Number(input[`${prefix}nex`]), attribute: input[`${prefix}attribute`], value: Number(input[`${prefix}value`]), notes: input[`${prefix}notes`] });
+  }
+
+  function effectRow(host, effect = {}, equipment = false) {
+    const { field, select, esc, makeId } = host;
+    const type = equipment ? 'attribute' : effect.target || 'attribute';
+    const target = `<label class="field"><span>Alvo do efeito</span><select name="effect-key">${[['', 'Escolha'], ...options(mechanics.attributes)].map(([id, label]) => `<option value="${id}" ${id === effect.key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>`;
+    return `<fieldset class="effect-row" data-effect-id="${effect.id || makeId()}"><legend>${equipment ? 'Bônus de atributo' : 'Efeito'}</legend><div class="form-grid">${!equipment ? select('effect-target', 'Tipo de efeito', options(motor.targets), type) : ''}${target}${!equipment ? select('effect-op', 'Operação', options(motor.operations), effect.op || 'add') : ''}${field('effect-value', equipment ? 'Bônus por aplicação' : 'Valor da modificação', effect.value ?? 1, 'number', { min: -999, max: 999, required: true })}${field('effect-limit', 'Limite de aplicações', effect.limit ?? 1, 'number', { min: 1 })}${equipment ? field('effect-ceiling', 'Limite do bônus (0 = sem limite)', effect.ceiling ?? 0, 'number') : field('effect-duration', 'Duração em turnos (0 = contínua)', effect.duration ?? 0, 'number')}${select('effect-condition', 'Condição de ativação', [['always', 'Sempre'], ['wounded', 'Quando ferido'], ...(equipment ? [] : [['equipped', 'Se a origem também estiver equipada']])], effect.condition || 'always')}<label class="checkline"><input type="checkbox" name="effect-stack" ${effect.stack ? 'checked' : ''}>Permitir acúmulo</label>${equipment ? `<label class="checkline"><input type="checkbox" name="effect-equipped" ${effect.equipped !== false ? 'checked' : ''}>Exigir que o item esteja equipado</label>` : `<label class="checkline"><input type="checkbox" name="effect-manual" ${effect.manual ? 'checked' : ''}>Ativação manual</label>`}</div><button type="button" class="button" data-effect-remove>Remover efeito</button></fieldset>`;
+  }
+
+  function effectEditor(host, collection, equipment = false) {
+    return `<section class="wide" data-effects-editor="${equipment ? 'inventory' : 'ability'}"><div data-effect-rows>${(collection || []).map((item) => effectRow(host, item, equipment)).join('')}</div><button type="button" class="button outline-accent" data-effect-add>+ Adicionar efeito</button></section>`;
+  }
+
+  function wireEffects(form, host) {
+    for (const editor of form.querySelectorAll('[data-effects-editor]')) {
+      const equipment = editor.dataset.effectsEditor === 'inventory';
+      function sync(row, value) {
+        const type = row.querySelector('[name="effect-target"]')?.value || 'attribute';
+        const select = row.querySelector('[name="effect-key"]');
+        select.hidden = !['attribute', 'skill'].includes(type);
+        select.parentElement.hidden = select.hidden;
+        const values = type === 'skill' ? mechanics.skills.map(({ key, name }) => [key, name]) : options(mechanics.attributes);
+        select.replaceChildren(...[['', 'Escolha'], ...values].map(([id, label]) => new Option(label, id)));
+        select.value = value || '';
+      }
+      const rows = editor.querySelector('[data-effect-rows]');
+      const stored = editor._initialEffects || [];
+      for (const row of rows.children) sync(row, stored.find(({ id }) => id === row.dataset.effectId)?.key || row.querySelector('[name="effect-key"]').value);
+      editor.addEventListener('change', ({ target }) => { if (target.name === 'effect-target') sync(target.closest('.effect-row')); });
+      editor.addEventListener('click', (event) => {
+        if (event.target.closest('[data-effect-remove]')) event.target.closest('.effect-row').remove();
+        if (event.target.closest('[data-effect-add]') && rows.children.length < 16) { rows.insertAdjacentHTML('beforeend', effectRow(host, {}, equipment)); sync(rows.lastElementChild); rows.lastElementChild.querySelector('select').focus(); }
+      });
+    }
+  }
+
+  function readEffects(form, equipment = false) {
+    return motor.effects(Array.from(form.querySelectorAll('.effect-row'), (node) => {
+      const get = (key) => node.querySelector(`[name="effect-${key}"]`);
+      return { id: node.dataset.effectId, target: get('target')?.value || 'attribute', key: get('key').value, op: get('op')?.value || 'add',
+        value: Number(get('value').value), limit: Number(get('limit').value), duration: Number(get('duration')?.value || 0), ceiling: Number(get('ceiling')?.value || 0), condition: get('condition').value,
+        stack: get('stack').checked, equipped: get('equipped')?.checked ?? false, manual: get('manual')?.checked ?? false };
+    }));
+  }
+
+  function tabFields(sections) {
+    return `<div class="editor-section-tabs" role="group" aria-label="Seções do editor">${sections.map(([key, title], index) => `<button class="button${index ? '' : ' primary'}" type="button" data-editor-tab="${key}" aria-pressed="${!index}">${title}</button>`).join('')}</div>${sections.map(([key, title, content], index) => `<section data-editor-section="${key}" ${index ? 'hidden' : ''} aria-label="${title}">${content}</section>`).join('')}`;
+  }
+  function wireTabs(form) {
+    form.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-editor-tab]');
+      if (!button) return;
+      for (const control of form.querySelectorAll('[data-editor-tab]')) { control.classList.toggle('primary', control === button); control.setAttribute('aria-pressed', String(control === button)); }
+      for (const section of form.querySelectorAll('[data-editor-section]')) section.hidden = section.dataset.editorSection !== button.dataset.editorTab;
+    });
+    form.addEventListener('invalid', (event) => {
+      const section = event.target.closest('[data-editor-section]');
+      if (section?.hidden) form.querySelector(`[data-editor-tab="${section.dataset.editorSection}"]`)?.click();
+    }, true);
+  }
+  const formShell = (host, content) => `<form class="catalog-form">${content}<p class="form-error" role="alert"></p><div class="form-actions">${host.button('Cancelar', 'close-dialog')}<button type="submit" class="button primary">Salvar</button></div></form>`;
+
+  function editAbility(host, item, category, save) {
+    const { field, select, esc, openDialog, dialog, makeId } = host;
+    const old = item || {};
+    const main = `<div class="form-grid">${field('name', 'Nome da habilidade', old.name, 'text', { required: true, wide: true })}${select('category', 'Categoria', options(motor.abilityTypes), old.category || category || 'other')}${select('mode', 'Utilização', [['passive', 'Passiva'], ['active', 'Ativa']], old.mode || 'passive')}${field('cost', 'Custo em PD', old.cost ?? 0, 'number')}${field('execution', 'Execução', old.execution)}${field('duration', 'Duração', old.duration)}${requirementFields(host, 'req_', old.requirements)}${richField('description', 'Descrição', old.description, esc)}${richField('notes', 'Observações', old.notes, esc)}</div>`;
+    openDialog(item ? 'Editar habilidade' : 'Nova habilidade', formShell(host, tabFields([['main', 'Habilidade', main], ['effects', 'Efeitos na ficha', effectEditor(host, old.effects)]])), (values) => {
+      const form = dialog.querySelector('form');
+      save(motor.ability({ ...old, ...values, ...richValues(form), id: old.id || makeId(), cost: Number(values.cost), requirements: readRequirements(values, 'req_'), effects: readEffects(form) }, rituals.rich, rituals.fromPlain));
+      dialog.close();
+    });
+    const form = dialog.querySelector('form');
+    form.querySelector('[data-effects-editor]')._initialEffects = old.effects;
+    wireTabs(form); wireRich(form); wireEffects(form, host);
+  }
+
+  function editRitual(host, item, save) {
+    const { field, select, esc, openDialog, dialog, makeId } = host;
+    const old = item || {};
+    let photo = old.photo || '';
+    const main = `<div class="form-grid">${field('name', 'Nome do ritual', old.name, 'text', { required: true, wide: true })}${select('element', 'Elemento', options(rituals.elements), old.element || 'varia')}${field('variable', 'Natureza variável do elemento', old.variable)}<label class="field"><span>Primeira cor do gradiente</span><input type="color" name="colorA" value="${old.colorA || '#A855F7'}"></label><label class="field"><span>Segunda cor do gradiente</span><input type="color" name="colorB" value="${old.colorB || '#38BDF8'}"></label>${select('circle', 'Círculo', [1, 2, 3, 4].map((value) => [String(value), `${value}º Círculo`]), String(old.circle || 1))}${select('execution', 'Forma de execução', options(rituals.executions), old.execution || 'padrao')}${select('range', 'Alcance', options(rituals.ranges), old.range || 'pessoal')}${field('symbol', 'Símbolo personalizado', old.symbol)}<label class="field wide"><span>Imagem do ritual</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><output data-ritual-photo>${photo ? 'Imagem configurada' : ''}</output></label>${field('area', 'Área', old.area, 'textarea')}${field('target', 'Alvo', old.target, 'textarea')}${field('duration', 'Duração', old.duration, 'textarea')}${field('resistance', 'Resistência', old.resistance, 'textarea')}${richField('description', 'Descrição geral', old.description, esc)}${richField('effectText', 'Efeito', old.effectText, esc)}${richField('notes', 'Observações', old.notes, esc)}</div>`;
+    const variants = names(rituals.versions).map(([key, label]) => {
+      const prefix = `v_${key}_`;
+      const row = old.versions?.[key] || {};
+      return [key, label, `<div class="form-grid">${key !== 'normal' ? `<label class="checkline wide"><input type="checkbox" name="${prefix}enabled" ${old.versions?.[key] ? 'checked' : ''}>Disponibilizar versão ${label}</label>` : ''}${field(`${prefix}formula`, 'Dados de dano', row.formula, 'text', { placeholder: '2d6' })}${field(`${prefix}extra`, 'Dados adicionais', row.extra, 'text', { placeholder: '1d4' })}${field(`${prefix}modifier`, 'Modificador fixo', row.modifier ?? 0, 'number', { min: -9999, max: 9999 })}${field(`${prefix}cost`, 'Custo em PD', row.cost ?? 0, 'number')}${select(`${prefix}type`, 'Tipo de dano', [['generic', 'Sem tipo'], ...names(mechanics.damageTypes).map(([id, item]) => [id, item[0]])], row.type || 'generic')}${select(`${prefix}range`, 'Alteração de alcance', [['', 'Usar alcance geral'], ...options(rituals.ranges)], row.range || '')}${field(`${prefix}duration`, 'Alteração de duração', row.duration, 'textarea')}${field(`${prefix}area`, 'Alteração de área', row.area, 'textarea')}${field(`${prefix}resistance`, 'Alteração de resistência', row.resistance, 'textarea')}${richField(`${prefix}description`, 'Descrição da versão', row.description, esc)}${requirementFields(host, `${prefix}req_`, row.requirements)}<output class="dice-preview wide" aria-live="polite" data-dice-preview="${key}"></output></div>`];
+    });
+    openDialog(item ? 'Editar ritual' : 'Novo ritual', formShell(host, tabFields([['main', 'Ritual', main], ...variants])), (values) => {
+      const form = dialog.querySelector('form');
+      if (form.dataset.imagePending) throw new Error('Aguarde o processamento da imagem.');
+      const rich = richValues(form);
+      const versions = Object.fromEntries(Object.keys(rituals.versions).filter((key) => key === 'normal' || values[`v_${key}_enabled`]).map((key) => {
+        const prefix = `v_${key}_`;
+        const data = Object.fromEntries(['formula', 'extra', 'type', 'range', 'duration', 'area', 'resistance'].map((field) => [field, values[prefix + field]]));
+        return [key, { ...data, cost: Number(values[prefix + 'cost']), modifier: Number(values[prefix + 'modifier']), description: rich[prefix + 'description'], requirements: readRequirements(values, `${prefix}req_`) }];
+      }));
+      save(rituals.normalize({ ...old, ...values, ...rich, id: old.id || makeId(), circle: Number(values.circle), photo, versions }, rules.parseDice));
+      dialog.close();
+    });
+    const form = dialog.querySelector('form');
+    wireTabs(form); wireRich(form);
+    form.querySelector('[name="photo"]').addEventListener('change', async ({ target }) => {
+      if (!target.files[0]) return;
+      form.dataset.imagePending = 'true';
+      const output = form.querySelector('[data-ritual-photo]');
+      try { photo = await window.LimiarCriacao.cutImage(await window.LimiarCriacao.loadImage(target.files[0]), {}, 430); output.textContent = 'Imagem preparada'; }
+      catch (error) { output.textContent = error.message; }
+      finally { delete form.dataset.imagePending; }
+    });
+    function preview() {
+      const values = new FormData(form);
+      for (const node of form.querySelectorAll('[data-dice-preview]')) {
+        const prefix = `v_${node.dataset.dicePreview}_`;
+        const formula = rituals.combinedDice(values.get(prefix + 'formula')?.trim(), values.get(prefix + 'extra')?.trim(), Number(values.get(prefix + 'modifier')));
+        try { const stats = rituals.diceStats(formula, rules.parseDice); node.textContent = stats ? statText(stats) : ''; }
+        catch { node.textContent = 'Confira a expressão dos dados.'; }
+      }
+    }
+    form.addEventListener('input', preview); preview();
+  }
+
+  const statText = ({ min, max, mean, variance }) => `Mínimo ${min} · Média ${mean.toLocaleString('pt-BR')} · Máximo ${max} · Variância ${variance.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}`;
+
+  function resultFormula(host, title, calculation) {
+    const { esc } = host;
+    return `<dl class="calculation-lines">${calculation.lines.map((item) => `<div><dt>${esc(item.label)}${item.group ? `<small>${esc(item.group)}${item.temporary ? ' · Temporário' : ''}</small>` : ''}</dt><dd data-negative="${item.value < 0}">${sign(item.value)}</dd></div>`).join('')}<div class="total"><dt>${esc(title)}</dt><dd>${sign(calculation.total)}</dd></div></dl>`;
+  }
+
+  function effectsSummary(host, item) {
+    const { icon, esc } = host;
+    return `<div class="effect-badges">${[...new Set(item.effects.map(({ target }) => target))].map((type) => `<span title="${motor.targets[type]}">${icon(glyphs[type] || 'spark')}${motor.targets[type]}</span>`).join('')}</div>`;
+  }
+
+  function renderAbilities(host, sheet) {
+    const { esc, icon, button } = host;
+    const filter = filters.abilities;
+    const list = sheet.abilities.filter((item) => (!filter.search || fold(`${item.name} ${item.description}`).includes(fold(filter.search))) && (!filter.category || (filter.category === 'favorite' ? item.favorite : item.category === filter.category)));
+    if (filter.order === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const category = Object.hasOwn(labels, filter.category) ? filter.category : '';
+    const add = category === 'path' ? '+ Habilidade de trilha' : category === 'paranormal' ? '+ Poder paranormal' : '+ Nova habilidade';
+    const tabs = [['', 'Todas'], ...options(labels), ['favorite', 'Favoritos']];
+    return `<div class="play-body catalog"><div class="section-row"><h3 class="play-section-title">${icon('spark')}Habilidades</h3>${button(add, 'catalog-edit', `abilities:new:${category}`, '', 'outline-accent')}</div><div class="catalog-tabs" role="group" aria-label="Categorias de habilidades">${tabs.map(([key, label]) => `<button class="button${filter.category === key ? ' primary' : ''}" type="button" aria-pressed="${filter.category === key}" data-action="catalog-category" data-value="${key}">${label}</button>`).join('')}</div>${toolbar(host, 'abilities')}<div class="catalog-items">${list.map((item) => {
+      const id = `abilities:${item.id}`;
+      const active = (sheet.combat.activations?.[item.id] || []).length;
+      const manual = item.mode === 'active' || item.effects.some((effect) => effect.manual || effect.duration);
+      const requirements = [item.requirements.level && `Nível ${item.requirements.level}`, item.requirements.nex && `NEX ${item.requirements.nex}%`, item.requirements.attribute && `${item.requirements.attribute} ${item.requirements.value}`, item.requirements.notes].filter(Boolean);
+      return `<details class="catalog-card" data-catalog-details="${esc(id)}"${detailsOpen.get(id) ? ' open' : ''}><summary><span class="catalog-glyph">${icon(item.category === 'paranormal' ? 'eye' : 'spark')}</span><span class="catalog-title"><b>${esc(item.name)}</b><small>${motor.abilityTypes[item.category]} · ${item.cost} PD · ${item.mode === 'active' ? 'Ativa' : 'Passiva'}${item.effects.length ? ' · Efeitos na ficha' : ''}${active ? ` · Ativa ×${active}` : ''}${item.favorite ? ' · ★' : ''}</small></span>${icon('chevron-right', 'catalog-arrow')}</summary><div class="catalog-card-body">${effectsSummary(host, item)}${item.description ? `<div class="catalog-rich">${rituals.rich(item.description)}</div>` : ''}<dl class="catalog-facts">${[['Requisitos', requirements.join(' · ')], ['Execução', item.execution], ['Duração', item.duration]].filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${item.effects.length ? `<ul class="effect-list">${item.effects.map((effect) => `<li>${icon(glyphs[effect.target] || 'spark')} ${motor.targets[effect.target]} ${esc(mechanics.skillIndex.get(effect.key)?.name || effect.key)} · ${motor.operations[effect.op]} ${esc(effect.value)}${effect.duration ? ` · ${effect.duration} turnos` : ''}${effect.manual ? ' · Manual' : ''}</li>`).join('')}</ul>` : ''}${item.notes ? `<div class="catalog-rich"><b>Observações</b>${rituals.rich(item.notes)}</div>` : ''}<div class="action-row">${manual ? button('Ativar habilidade', 'ability-activate', item.id, 'bolt', 'outline-accent') : ''}${active ? button('Desativar', 'ability-deactivate', item.id) : ''}${button(item.favorite ? 'Remover favorito' : 'Favoritar', 'catalog-favorite', id)}${button('Editar', 'catalog-edit', id, 'pencil')}${button('Excluir', 'entry-delete', id, 'trash')}</div></div></details>`;
+    }).join('') || '<p class="play-note">Nenhuma habilidade nesta seleção.</p>'}</div></div>`;
+  }
+
+  function toolbar(host, group) {
+    const { esc, button } = host;
+    const filter = filters[group];
+    const ritual = group === 'rituals';
+    return `<div class="filter-bar catalog-filters"><input type="search" class="text-input" data-catalog-filter="search" data-list="${group}" aria-label="Pesquisar ${ritual ? 'rituais' : 'habilidades'}" placeholder="Pesquisar ${ritual ? 'rituais' : 'habilidades'}" value="${esc(filter.search)}">${ritual ? `<select class="text-input" data-catalog-filter="element" data-list="${group}" aria-label="Filtrar elemento"><option value="">Todos os elementos</option>${names(rituals.elements).map(([key, label]) => `<option value="${key}"${filter.element === key ? ' selected' : ''}>${label}</option>`).join('')}</select><select class="text-input" data-catalog-filter="circle" data-list="${group}" aria-label="Filtrar círculo"><option value="">Todos os círculos</option>${[1, 2, 3, 4].map((circle) => `<option value="${circle}"${filter.circle === String(circle) ? ' selected' : ''}>${circle}º Círculo</option>`).join('')}</select>${button(filter.favorite ? '★ Favoritos' : '☆ Favoritos', 'ritual-filter-favorite')}` : ''}<select class="text-input" data-catalog-filter="order" data-list="${group}" aria-label="Ordenar lista"><option value="name">De A a Z</option><option value="record"${filter.order === 'record' ? ' selected' : ''}>Ordem de cadastro</option></select></div><div class="catalog-expand action-row">${button('Expandir todas', 'catalog-expand', 'true')}${button('Recolher todas', 'catalog-expand', 'false')}</div>`;
+  }
+
+  function ritualBadge(host, ritual) {
+    const { esc } = host;
+    if (ritual.element !== 'varia') return window.LimiarArmas.badge(ritual.element, esc);
+    return `<span class="ritual-variable" style="--a:${ritual.colorA};--b:${ritual.colorB}" title="${esc(ritual.variable || 'Elemento variável')}"><i aria-hidden="true"></i>Varia</span>`;
+  }
+
+  function renderRituals(host, sheet) {
+    const { esc, icon, button } = host;
+    const filter = filters.rituals;
+    const list = sheet.rituals.filter((item) => (!filter.search || fold(`${item.name} ${item.description}`).includes(fold(filter.search))) && (!filter.element || item.element === filter.element) && (!filter.circle || String(item.circle) === filter.circle) && (!filter.favorite || item.favorite));
+    if (filter.order === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    const dt = motor.difficulty(sheet);
+    return `<div class="play-body catalog"><div class="section-row"><h3 class="play-section-title">${icon('eye')}Rituais</h3>${button('+ Novo ritual', 'catalog-edit', 'rituals:new', '', 'outline-accent')}</div><div class="ritual-dt"><div><span>Dificuldade de teste</span><strong>DT ${dt.total}</strong></div><small>10 + limite por turno + PRE</small>${button('Detalhar cálculo', 'dt-inspect', '', 'info')}${button('Ajustar DT', 'dt-edit', '', 'pencil')}</div>${toolbar(host, 'rituals')}<div class="catalog-items">${list.map((item) => {
+      const id = `rituals:${item.id}`;
+      const facts = [['Execução', rituals.executions[item.execution]], ['Alcance', rituals.ranges[item.range]], ['Área', item.area], ['Alvo', item.target], ['Duração', item.duration], ['Resistência', item.resistance], ['Natureza', item.variable]];
+      return `<article class="ritual-card"><details class="catalog-card" data-catalog-details="${esc(id)}"${detailsOpen.get(id) ? ' open' : ''}><summary>${item.photo ? `<img class="ritual-icon" src="${esc(item.photo)}" alt="">` : `<span class="catalog-glyph">${item.symbol ? esc(item.symbol) : icon('eye')}</span>`}<span class="catalog-title"><b>${esc(item.name)}</b><small>${item.circle}º Círculo · ${item.versions.normal.cost} PD${item.favorite ? ' · ★' : ''}</small></span>${ritualBadge(host, item)}${icon('chevron-right', 'catalog-arrow')}</summary><div class="catalog-card-body">${item.description ? `<div class="catalog-rich">${rituals.rich(item.description)}</div>` : ''}<dl class="catalog-facts">${facts.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${[['Efeito', item.effectText], ['Observações', item.notes]].filter(([, value]) => value).map(([label, value]) => `<div class="catalog-rich"><b>${label}</b>${rituals.rich(value)}</div>`).join('')}<div class="action-row">${button(item.favorite ? 'Remover favorito' : 'Favoritar', 'catalog-favorite', id)}${button('Editar', 'catalog-edit', id, 'pencil')}${button('Excluir', 'entry-delete', id, 'trash')}</div></div></details><div class="ritual-actions action-row">${names(rituals.versions).filter(([key]) => item.versions[key]).map(([key, label]) => button(key === 'normal' ? 'Conjurar' : label, 'ritual-cast', `${item.id}:${key}`, key === 'normal' ? 'spark' : '', key === 'normal' ? 'outline-accent' : '')).join('')}</div></article>`;
+    }).join('') || '<p class="play-note">Nenhum ritual nesta seleção.</p>'}</div></div>`;
+  }
+
+  function castPreview(host, sheet, ritual, version, submit) {
+    const { esc, openDialog, button } = host;
+    const data = rituals.cast(sheet, ritual, version, rules, true);
+    const { variant, failures, stats } = data;
+    const { current } = rules.resourceValues(sheet).determination;
+    const costLabel = host.pointsLabel?.() || 'PD';
+    const enough = data.cost <= rules.combatBudget(sheet);
+    const facts = [['DT atual', data.dt], ['Custo', `${data.cost} ${costLabel}`], ['Determinação disponível', current], ['Limite por turno', sheet.progress.pd], ['Disponível neste turno', rules.combatBudget(sheet)], ['Dados', data.effect || 'Sem rolagem'], ['Alcance', rituals.ranges[variant.range || ritual.range]], ['Área', variant.area || ritual.area], ['Duração', variant.duration || ritual.duration], ['Resistência', variant.resistance || ritual.resistance]];
+    openDialog(data.name, `<form><div class="cast-card"><dl class="catalog-facts">${facts.filter(([, value]) => value !== '' && value !== undefined).map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${window.LimiarArmas.badge(data.type, esc)}${stats ? `<p class="dice-preview">${statText(stats)}</p>` : ''}${ritual.effectText || variant.description ? `<div class="catalog-rich">${rituals.rich(ritual.effectText)}${rituals.rich(variant.description)}</div>` : ''}${variant.requirements.notes ? `<label class="checkline"><input type="checkbox" name="confirmed" required>Confirmo os requisitos narrativos: ${esc(variant.requirements.notes)}</label>` : ''}${failures.length || !enough ? `<p class="form-error">${esc([...failures, ...(!enough ? [`${costLabel} disponíveis insuficientes.`] : [])].join(' · '))}</p>` : ''}</div><p class="form-error" role="alert"></p><div class="form-actions">${button('Cancelar', 'close-dialog')}<button type="submit" class="button primary" ${failures.length || !enough ? 'disabled' : ''}>Confirmar conjuração</button></div></form>`, (values) => submit(values.confirmed === 'on'));
+  }
+
+  window.LimiarFichaEditor = { filters, detailsOpen, renderAbilities, renderRituals, editAbility, editRitual, castPreview, resultFormula, effectEditor, wireEffects, readEffects, tabFields, wireTabs, richField, wireRich };
+})();

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101014">
+  <title>Limiar — Ficha de agente</title>
+  <link rel="stylesheet" href="assent/style.css">
+  <link rel="stylesheet" href="assent/plataforma.css">
+  <link rel="stylesheet" href="assent/personalizacao.css">
+  <link rel="stylesheet" href="assent/ficha-editor.css">
+  <link rel="stylesheet" href="assent/bestiario.css">
+  <script src="assent/progressao.js" defer></script>
+  <script src="assent/mecanicas.js" defer></script>
+  <script src="assent/motor.js" defer></script>
+  <script src="assent/rituais.js" defer></script>
+  <script src="assent/regras.js" defer></script>
+  <script src="assent/ameacas.js" defer></script>
+  <script src="assent/mesa.js" defer></script>
+  <script src="assent/criacao.js" defer></script>
+  <script src="assent/armas.js" defer></script>
+  <script src="assent/ficha-editor.js" defer></script>
+  <script src="assent/function.js" defer></script>
+  <script src="assent/temas.js" defer></script>
+  <script src="assent/personalizacao.js" defer></script>
+  <script src="assent/bestiario.js" defer></script>
+  <script src="assent/plataforma.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#principal">Ir para o conteúdo</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#agentes" class="brand" aria-label="Limiar, agentes" data-action="page" data-value="agentes">
+        <span class="brand-mark" data-icon="sigil"></span><span>LIMIAR<small>RPG DE MESA</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Menu principal">
+        <button class="nav-item active" data-action="page" data-value="agentes" aria-current="page"><span data-icon="users"></span>Agentes</button>
+        <button class="nav-item" data-action="page" data-value="campanhas"><span data-icon="map"></span>Campanhas</button>
+        <button class="nav-item" data-action="page" data-value="ameacas"><span data-icon="triangle"></span>Ameaças</button>
+        <button class="nav-item" data-action="page" data-value="perfil"><span data-icon="contact"></span>Perfil</button>
+      </nav>
+      <div class="header-tools">
+        <button type="button" class="small-icon global-search-trigger" data-platform="global-search" title="Pesquisar no Limiar (Alt+K)" aria-label="Pesquisar no Limiar"><span data-icon="list"></span></button>
+        <div class="zoom-control" aria-label="Zoom da ficha">
+          <button type="button" title="Diminuir zoom" aria-label="Diminuir zoom" data-action="zoom" data-value="-10"><span data-icon="minus"></span></button>
+          <button type="button" id="zoom-label" title="Redefinir zoom para 100%" aria-label="Redefinir zoom para 100%" data-action="zoom-reset">100%</button>
+          <button type="button" title="Aumentar zoom" aria-label="Aumentar zoom" data-action="zoom" data-value="10"><span data-icon="plus"></span></button>
+        </div>
+        <button type="button" class="avatar-button" id="account-avatar" aria-label="Perfil local" data-action="account">M</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="principal" class="workspace" tabindex="-1">
+    <div class="sheet" id="sheet" data-loading="true">
+      <div class="breadcrumb"><button class="plain-button" data-action="page" data-value="agentes"><span data-icon="users"></span> Agentes</button><span data-icon="chevron-right"></span><span>Ficha de personagem</span></div>
+      <div class="sheet-heading">
+        <div>
+          <h1 id="character-title">NA</h1>
+          <button type="button" class="campaign-chip" id="campaign-chip" data-action="page" data-value="campanhas"><span data-icon="map"></span><span id="campaign-name"></span><span data-icon="arrow-up-right"></span></button>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" class="button" data-action="live-table"><span data-icon="users"></span>Mesa ao vivo</button>
+          <button type="button" class="button outline-accent" data-action="theme"><span data-icon="palette"></span>Personalização</button>
+          <button type="button" class="button" data-action="share"><span data-icon="share"></span>Compartilhar</button>
+          <button type="button" class="button icon-button" data-action="settings" title="Configurações da ficha" aria-label="Configurações da ficha"><span data-icon="settings"></span></button>
+        </div>
+      </div>
+
+      <div class="mobile-tabs" role="tablist" aria-label="Seções da ficha" hidden>
+        <button type="button" role="tab" aria-selected="true" aria-controls="character-column" id="mobile-character" data-action="column" data-value="character">Ficha</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="skills-column" id="mobile-skills" data-action="column" data-value="skills" tabindex="-1">Perícias</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="play-column" id="mobile-play" data-action="column" data-value="play" tabindex="-1">Ações</button>
+      </div>
+
+      <div class="sheet-grid" id="sheet-grid" data-column="character" data-stacked="false">
+        <div class="sheet-column character-column" id="character-column">
+          <section class="panel identity-panel" aria-labelledby="identity-heading">
+            <div class="panel-title"><h2 id="identity-heading"><span data-icon="contact"></span>Identidade</h2><button type="button" class="small-icon" data-action="identity" title="Editar identidade" aria-label="Editar identidade"><span data-icon="pencil"></span></button></div>
+            <div id="identity-content"></div>
+          </section>
+
+          <section class="panel attributes-panel" aria-labelledby="attributes-heading">
+            <div class="panel-title"><h2 id="attributes-heading"><span data-icon="pentagon"></span>Atributos</h2><button type="button" class="small-icon" data-action="attributes" title="Editar atributos" aria-label="Editar atributos"><span data-icon="pencil"></span></button></div>
+            <div id="attributes-content"></div>
+          </section>
+
+          <section class="panel resources-panel" aria-labelledby="resources-heading">
+            <div class="panel-title"><h2 id="resources-heading"><span data-icon="activity"></span>Recursos</h2><div class="resource-tools"><button type="button" class="small-icon" data-action="full-recovery" title="Recuperar toda a Vida" aria-label="Recuperar toda a Vida"><span data-icon="heart"></span></button><button type="button" class="small-icon" data-action="resource-log" title="Histórico de recursos" aria-label="Histórico de recursos"><span data-icon="history"></span></button><button type="button" class="small-icon" data-action="resource-settings" title="Configurar fórmulas e bônus" aria-label="Configurar fórmulas e bônus"><span data-icon="pencil"></span></button></div></div>
+            <div id="resources-content"></div>
+          </section>
+
+          <section class="panel" aria-labelledby="progress-heading">
+            <div class="panel-title"><h2 id="progress-heading"><span data-icon="trend"></span>Progressão</h2><button type="button" class="small-icon" data-action="progress" title="Editar progressão" aria-label="Editar progressão"><span data-icon="pencil"></span></button></div>
+            <dl class="progress-list" id="progress-content"></dl>
+          </section>
+
+          <section class="panel defense-panel" aria-labelledby="defense-heading">
+            <div class="panel-title"><h2 id="defense-heading"><span data-icon="shield"></span>Defesa</h2><button class="small-icon" type="button" data-action="damage-profile" aria-label="Configurar proteções por tipo de dano" title="Proteções por tipo de dano"><span data-icon="settings"></span></button></div>
+            <div id="defense-content"></div>
+            <div id="free-fields" class="free-fields"></div>
+          </section>
+        </div>
+
+        <div class="sheet-column skills-column" id="skills-column">
+          <section class="panel skills-panel" aria-labelledby="skills-heading">
+            <div class="panel-title skills-title"><h2 id="skills-heading"><span data-icon="list"></span>Perícias</h2><button type="button" class="small-icon" id="skill-filter" data-action="skill-filter" aria-pressed="false" title="Mostrar apenas perícias treinadas" aria-label="Mostrar apenas perícias treinadas"><span data-icon="filter"></span></button></div>
+            <div class="filter-bar sheet-skill-filters"><input class="text-input" id="sheet-skill-search" type="search" placeholder="Pesquisar perícias" aria-label="Pesquisar perícias"><select class="text-input" id="sheet-skill-attr" aria-label="Filtrar por atributo"><option value="">Atributos</option><option>AGI</option><option>FOR</option><option>INT</option><option>PRE</option><option>VIG</option></select><button class="button" type="button" data-action="skill-favorites" aria-pressed="false" title="Mostrar favoritas">★</button><select class="text-input" id="sheet-skill-rank" aria-label="Filtrar por graduação"><option value="">Graduações</option><option value="0">Destreinado</option><option value="5">Treinado</option><option value="10">Veterano</option><option value="15">Expert</option></select><select class="text-input" id="sheet-skill-order" aria-label="Ordenar perícias"><option value="name">Por nome</option><option value="rank">Mais treinadas</option></select></div>
+            <datalist id="skill-training-options"><option value="0" label="Destreinado"><option value="5" label="Treinado"><option value="10" label="Veterano"><option value="15" label="Expert"></datalist>
+            <table class="skills-table">
+              <thead><tr><th scope="col" class="roll-cell"><span class="sr-only">Rolar</span></th><th scope="col">Perícia</th><th scope="col">Dados</th><th scope="col">Bônus</th><th scope="col">Treino</th><th scope="col">Outros</th></tr></thead>
+              <tbody id="skill-rows"></tbody>
+            </table>
+            <p class="skill-legend"><span><b>+</b> Penalidade de carga</span><span><b>*</b> Somente treinada</span></p>
+            <div class="rank-legend" aria-label="Legenda das graduações"><span class="skill-grade" data-rank="0">+0 Destreinado</span><span class="skill-grade" data-rank="5">+5 Treinado</span><span class="skill-grade" data-rank="10">+10 Veterano</span><span class="skill-grade" data-rank="15">+15 Expert</span></div>
+          </section>
+        </div>
+
+        <div class="sheet-column play-column" id="play-column">
+          <section class="panel play-panel" aria-label="Ações da ficha">
+            <div class="play-tabs" role="tablist" aria-label="Ações" id="play-tabs"></div>
+            <div id="play-content" role="tabpanel" tabindex="0" aria-labelledby="tab-combate"></div>
+          </section>
+
+          <button type="button" class="system-banner" data-action="rules">
+            <span class="banner-content"><span class="banner-kicker">SUPLEMENTO DE REGRAS</span><strong>Sobrevivendo<br>ao Horror</strong></span>
+            <span class="banner-arrow" data-icon="arrow-up-right"></span>
+          </button>
+
+          <section class="panel history-panel" id="history" aria-labelledby="history-heading">
+            <div class="panel-title"><h2 id="history-heading"><span data-icon="history"></span>Rolagens recentes</h2><button type="button" class="small-icon" data-action="history" title="Ver histórico de rolagens" aria-label="Ver histórico de rolagens"><span data-icon="arrow-up-right"></span></button></div>
+            <div id="history-content" aria-live="polite"></div>
+          </section>
+          <div id="save-status" class="save-status" role="status"><span data-icon="check-circle"></span>Salvo neste dispositivo</div>
+        </div>
+        <div id="print-content" class="print-content"></div>
+      </div>
+    </div>
+    <div id="module" class="module" hidden></div>
+  </main>
+  <noscript><p class="workspace">Ative o JavaScript para abrir a ficha do Limiar.</p></noscript>
+
+  <button type="button" class="gallery-button" data-action="gallery" title="Abrir galeria do agente" aria-label="Abrir galeria do agente"><span data-icon="image"></span></button>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

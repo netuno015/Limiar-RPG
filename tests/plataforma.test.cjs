@@ -1,0 +1,396 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { once } = require('node:events');
+const { rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { test } = require('node:test');
+const { createLimiarServer } = require('../server.cjs');
+const themes = require('../assent/temas.js');
+
+const password = 'senha de teste bastante longa';
+const sheet = { identity: { name: 'Agente de ensaio', class: 'Especialista', origin: 'Pesquisador' }, attributes: { AGI: 2, VIG: 2 }, progress: { level: 1 }, notes: 'Anotação particular' };
+
+async function setup(t, filename) {
+  const mail = [];
+  let now = Date.now();
+  const app = createLimiarServer({ filename, mailer: async (entry) => { mail.push(entry); }, now: () => now });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  t.after(() => app.close());
+  const origin = `http://127.0.0.1:${app.server.address().port}`;
+  const api = async (path, { method = 'GET', data, cookie, key } = {}) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (cookie) headers.Cookie = cookie;
+    if (key) headers['Idempotency-Key'] = key;
+    const response = await fetch(`${origin}/api/platform/${path}`, { method, body: data && JSON.stringify(data), headers });
+    return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  };
+  const register = (email, name = 'Jogador de teste') => api('auth/register', { method: 'POST', data: { email, name, password, confirm: password, accept: true } });
+  const login = (email, secret = password) => api('auth/login', { method: 'POST', data: { email, password: secret } });
+  const confirm = (token) => api('auth/confirm', { method: 'POST', data: { token, password, confirm: password } });
+  async function user(email, name) {
+    assert.equal((await register(email, name)).status, 202);
+    assert.equal((await confirm(mail.findLast((item) => item.to === email).token)).status, 200);
+    const credentials = await login(email);
+    assert.equal(credentials.status, 200);
+    const scoped = (path, opts = {}) => api(path, { ...opts, cookie: credentials.cookie });
+    return { ...credentials, id: credentials.body.user.id, call: scoped };
+  }
+  return { api, register, login, confirm, user, mail, origin, advance(ms) { now += ms; } };
+}
+
+test('valida cadastro, confirma por token único e invalida sessões na recuperação', async (t) => {
+  const env = await setup(t);
+  assert.equal((await env.register('sem-arroba')).status, 422);
+  assert.equal((await env.register('jogador@example.test')).status, 202);
+  const token = env.mail[0].token;
+  assert.equal((await env.login('jogador@example.test')).status, 401);
+  assert.equal((await env.confirm(token)).status, 200);
+  assert.equal((await env.confirm(token)).status, 422);
+  const login = await env.login('jogador@example.test');
+  assert.equal(login.status, 200);
+  await env.api('auth/forgot', { method: 'POST', data: { email: 'jogador@example.test' } });
+  const reset = env.mail.at(-1);
+  assert.equal(reset.purpose, 'reset');
+  const next = 'nova senha do jogador de teste';
+  assert.equal((await env.api('auth/reset', { method: 'POST', data: { token: reset.token, password: next, confirm: next } })).status, 200);
+  assert.equal((await env.api('auth/me', { cookie: login.cookie })).body.user, null);
+  assert.equal((await env.login('jogador@example.test', next)).status, 200);
+});
+
+test('autoriza campanhas, expiração e reutilização dos convites e preserva ficha privada', async (t) => {
+  const env = await setup(t);
+  const gm = await env.user('mestre@example.test', 'Mestre');
+  const player = await env.user('ana@example.test', 'Ana');
+  const other = await env.user('bob@example.test', 'Bob');
+  const created = await gm.call('campaigns', { method: 'POST', data: { name: 'Ecos da noite', capacity: 3 } });
+  const id = created.body.id;
+  const path = `campaigns/${id}`;
+  assert.equal(created.body.role, 'master');
+  assert.equal((await player.call(path)).status, 403);
+  const expiring = (await gm.call(`${path}/invites`, { method: 'POST', data: { hours: 1, uses: 1 } })).body;
+  env.advance(3600001);
+  assert.equal((await player.call(`invites/${expiring.token}`, { method: 'POST', data: {} })).status, 410);
+  const invite = (await gm.call(`${path}/invites`, { method: 'POST', data: { hours: 3, uses: 2 } })).body;
+  assert.deepEqual((await env.api(`invites/${invite.token}`)).body, { valid: true });
+  const qr = await gm.call(`${path}/qr`, { method: 'POST', data: { token: invite.token } });
+  assert.equal(qr.status, 200);
+  assert.match(qr.body.qr, /^data:image\/png;base64,/);
+  for (const item of [player, player, other]) assert.equal((await item.call(`invites/${invite.token}`, { method: 'POST', data: {} })).body.id, id);
+  const initial = (await player.call(path)).body;
+  assert.equal(initial.membersCount, 3);
+  assert.equal(initial.agents.length, 0);
+  assert.equal((await gm.call(`${path}/invites`)).body.items.find((item) => item.id === invite.id).uses, 2);
+  assert.equal((await gm.call(`${path}/agent-request`, { method: 'POST', data: { profileId: player.id } })).status, 200);
+  const notice = (await player.call('notifications')).body.items[0];
+  assert.equal(notice.kind, 'agent');
+  const agent = (await player.call('characters', { method: 'POST', data: { data: sheet, sourceId: 'local-123' } })).body;
+  const duplicate = (await player.call('characters', { method: 'POST', data: { data: sheet, sourceId: 'local-123' } })).body;
+  assert.equal(duplicate.id, agent.id);
+  assert.equal((await player.call(`${path}/link`, { method: 'POST', data: { characterId: agent.id, notification: notice.id } })).status, 200);
+  assert.equal((await gm.call(`${path}/agent/${agent.id}`)).body.data.notes, 'Anotação particular');
+  assert.equal((await other.call(`${path}/agent/${agent.id}`)).status, 404);
+  assert.equal((await other.call(`characters/${agent.id}`)).status, 404);
+  await gm.call(`${path}/notes`, { method: 'PATCH', data: { version: created.body.version, private: true, text: 'segredo da mesa' } });
+  assert.ok(!JSON.stringify((await other.call(path)).body).includes('segredo da mesa'));
+  assert.equal((await gm.call(path)).body.secretNotes, 'segredo da mesa');
+  assert.equal((await gm.call(`${path}/private-roll`, { method: 'POST', data: { expression: 'd20' }, key: 'private-test-123456789000' })).status, 201);
+  assert.equal((await gm.call(`${path}/mesa`)).body.rolls.length, 1);
+  assert.equal((await other.call(`${path}/mesa`)).body.rolls.length, 0);
+
+  const connection = (await player.call(`characters/${agent.id}/connection`)).body.connection;
+  assert.equal(connection.platform, agent.id);
+  const updated = await player.call(`characters/${agent.id}/combat`, { method: 'PATCH', key: 'life-max-manual-test', data: { expectedVersion: connection.version, command: { kind: 'progression', patch: { hpMax: 999 } } } });
+  assert.equal(updated.body.sheet.hpMax, 999);
+  const stale = await player.call(`characters/${agent.id}/combat`, { method: 'PATCH', key: 'life-max-conflict-test', data: { expectedVersion: connection.version, command: { kind: 'progression', patch: { hpMax: 998 } } } });
+  assert.equal(stale.status, 409);
+  assert.equal((await player.call(`characters/${agent.id}`)).body.data.hpMax, 999);
+  const bad = await player.call(`characters/${agent.id}/combat`, { method: 'PATCH', key: 'life-invalid-test', data: { expectedVersion: updated.body.version, command: { kind: 'progression', patch: { hpMax: 1000 } } } });
+  assert.equal(bad.status, 422);
+  assert.equal((await other.call(`${path}/agent/${agent.id}`, { method: 'DELETE', data: {} })).status, 404);
+  assert.equal((await player.call(`${path}/agent/${agent.id}`, { method: 'DELETE', data: {} })).status, 200);
+  assert.equal((await player.call(`characters/${agent.id}`)).body.data.hpMax, 999);
+});
+
+test('entrega eventos da campanha a membros conectados e permite reconectar', async (t) => {
+  const env = await setup(t);
+  const gm = await env.user('online-mestre@example.test', 'Mestre online');
+  const player = await env.user('online-jogador@example.test', 'Jogador online');
+  const { body } = await gm.call('campaigns', { method: 'POST', data: { name: 'Sincronia' } });
+  const { body: invite } = await gm.call(`campaigns/${body.id}/invites`, { method: 'POST', data: { hours: 1, uses: 1 } });
+  await player.call(`invites/${invite.token}`, { method: 'POST', data: {} });
+  const controller = new AbortController(); t.after(() => controller.abort());
+  const stream = await fetch(`${env.origin}/api/platform/events`, { headers: { Cookie: player.cookie }, signal: controller.signal });
+  const reader = stream.body.getReader();
+  assert.match(Buffer.from((await reader.read()).value).toString(), /event: ready/);
+  await gm.call(`campaigns/${body.id}/notice`, { method: 'POST', data: { message: 'Chegou o momento da sessão' } });
+  assert.match(Buffer.from((await reader.read()).value).toString(), /event: change/);
+  controller.abort();
+  assert.equal((await player.call('notifications')).body.items[0].message, 'Chegou o momento da sessão');
+});
+
+test('recupera os temas em outra sessão, preserva a privacidade e valida os dados', async (t) => {
+  const env = await setup(t);
+  const owner = await env.user('tema@example.test');
+  const other = await env.user('outro-tema@example.test');
+  const call = (data) => owner.call('appearance', { method: 'PUT', data });
+  const custom = themes.validate({ colors: { primary: 'hsl(270, 100%, 70%)' }, opacity: { card: 61 } });
+  const library = { default: custom, characters: { 'agente-1': 'noite' }, saved: [{ id: 'noite', name: 'Noite', theme: custom }] };
+  assert.equal((await env.api('appearance')).status, 401);
+  assert.equal((await owner.call('appearance')).body.version, 0);
+  const bad = { ...library, default: { ...custom, colors: { css: 'url(extra)' } } };
+  assert.equal((await call({ version: 0, library: bad })).status, 422);
+  const badImage = { ...library, default: { ...custom, wallpaper: { image: 'data:image/png;base64,AAAAAAAAAAAA' } } };
+  assert.equal((await call({ version: 0, library: badImage })).status, 422);
+  const stored = await call({ version: 0, library });
+  assert.equal(stored.status, 200);
+  assert.equal(stored.body.version, 1);
+  const second = await env.login('tema@example.test');
+  assert.deepEqual((await env.api('appearance', { cookie: second.cookie })).body.library, library);
+  assert.deepEqual((await other.call('appearance')).body.library, themes.empty());
+  const stale = await call({ version: 0, library: themes.empty() });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.current.version, 1);
+});
+
+test('persiste armas e proteções, valida cotas e aplica o dano registrado pelo servidor', async (t) => {
+  const env = await setup(t);
+  const gm = await env.user('dano@example.test');
+  const campaign = (await gm.call('campaigns', { method: 'POST', data: { name: 'Danos e proteções', settings: { damageRules: { multiplier: 2, order: 'vulnerability-first' } } } })).body;
+  const path = `campaigns/${campaign.id}`;
+  const agentData = { ...sheet, identity: { ...sheet.identity, class: 'Combatente' }, attributes: { FOR: 2, INT: 0, VIG: 2 }, trainingPlan: { selected: ['luta'], origin: [] }, loadAdjustment: 2,
+    attacks: [{ id: 'espada', name: 'Espada do ensaio', check: 'luta', components: [{ type: 'corte', formula: '7' }, { type: 'energia', formula: '4' }] }] };
+  const invalid = await gm.call('characters', { method: 'POST', data: { data: { ...agentData, trainingPlan: { selected: ['luta', 'reflexos'], origin: [] } } } });
+  assert.equal(invalid.status, 422);
+  const agent = (await gm.call('characters', { method: 'POST', data: { data: agentData } })).body;
+  assert.equal(agent.data.attacks[0].components.length, 2);
+  assert.equal(agent.data.skills.luta.training, 5);
+  assert.equal(agent.data.loadAdjustment, 2);
+  assert.equal((await gm.call(`${path}/link`, { method: 'POST', data: { characterId: agent.id } })).status, 200);
+  const action = await gm.call(`characters/${agent.id}/actions`, { method: 'POST', data: { weaponId: 'espada' }, key: 'ataque-tipado-123456789012' });
+  assert.equal(action.status, 200, JSON.stringify(action.body));
+  const mesa = (await gm.call(`${path}/mesa`)).body;
+  const damage = mesa.rolls.find((roll) => roll.category === 'damage');
+  assert.equal(damage.total, 11);
+  assert.deepEqual(damage.components.map((part) => part.type), ['corte', 'energia']);
+  const npc = await gm.call(`${path}/mesa`, { method: 'PATCH', key: 'novo-npc-tipado-123456789012', data: { expectedVersion: mesa.encounter.version, command: { op: 'add-npc', name: 'Sombra', hp: 40, agility: 1, bonus: 0, damageProfile: { corte: { resistance: 3, vulnerable: true }, energia: { immune: true } } } } });
+  assert.equal(npc.status, 200, JSON.stringify(npc.body));
+  const target = npc.body.state.participants.find((entry) => entry.name === 'Sombra');
+  const encounter = await gm.call(`${path}/mesa`, { method: 'PATCH', key: 'iniciar-npc-tipado-123456789012', data: { expectedVersion: npc.body.version, command: { op: 'start' } } });
+  assert.equal(encounter.status, 200, JSON.stringify(encounter.body));
+  const applied = await gm.call(`${path}/mesa`, { method: 'PATCH', key: 'aplicar-dano-tipado-123456789012', data: { expectedVersion: encounter.body.version, command: { op: 'roll-damage', id: target.id, rollId: damage.id } } });
+  assert.equal(applied.status, 200, JSON.stringify(applied.body));
+  assert.equal(applied.body.state.participants.find(({ id }) => id === target.id).hp.current, 29);
+  assert.match(JSON.stringify(applied.body.events), /Corte 7→11.*Energia 4→0/);
+});
+
+test('reconhece as versões salvas, valida carga e lança cada conjuração uma única vez na campanha', async (t) => {
+  const env = await setup(t);
+  const gm = await env.user('rituais@example.test');
+  const campaign = (await gm.call('campaigns', { method: 'POST', data: { name: 'Mesa de rituais', settings: { pointsLabel: 'PE' } } })).body;
+  const path = `campaigns/${campaign.id}`;
+  const data = { identity: { name: 'Agente ritualista', class: 'Ocultista' }, attributes: { PRE: 5 }, progress: { level: 10 },
+    rituals: [{ id: 'onda', name: 'Onda de energia', circle: 2, element: 'energia', versions: { normal: { formula: '2', cost: 1 }, discente: { formula: '4', extra: '2', modifier: 4, type: 'eletricidade', cost: 3 }, verdadeiro: { formula: '12', cost: 6, requirements: { level: 20 } } } }],
+    inventory: [{ id: 'kit', name: 'Kit', category: 4, weight: 2 }] };
+  const invalid = await gm.call('characters', { method: 'POST', data: { data: { ...data, inventory: [{ name: 'Inválido', weight: 1.5 }] } } });
+  assert.equal(invalid.status, 422);
+  const { body: actor } = await gm.call('characters', { method: 'POST', data: { data } });
+  assert.equal(actor.data.inventory[0].category, 4);
+  assert.equal(actor.data.rituals[0].versions.verdadeiro.formula, '12');
+  assert.equal((await gm.call(`${path}/link`, { method: 'POST', data: { characterId: actor.id } })).status, 200);
+  const target = `characters/${actor.id}`;
+  const original = (await gm.call(target)).body.data;
+  assert.equal(original.pointsLabel, 'PE');
+  const cast = (version, key) => gm.call(`${target}/actions`, { method: 'POST', key, data: { ritualId: 'onda', version, cost: 0, effect: '99' } });
+  const key = 'conjurar-discente-9876543210';
+  const first = await cast('discente', key);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.outcome.dt, 25);
+  assert.equal(first.body.outcome.cost, 3);
+  assert.equal(first.body.outcome.damage.total, 10);
+  assert.equal(first.body.sheet.resources.determination.current, original.resources.determination.current - 3);
+  assert.deepEqual((await cast('discente', key)).body.outcome, first.body.outcome);
+  assert.equal((await cast('verdadeiro', 'conjurar-verdadeiro-9876543210')).status, 422);
+  assert.equal((await gm.call(`${path}/mesa`)).body.rolls.filter((item) => item.category === 'damage').length, 1);
+  assert.equal((await gm.call(target)).body.data.combat.spent, 3);
+});
+
+test('mantém projeções privadas mesmo com configuração antiga, revoga vínculos e exige consentimento para editar', async (t) => {
+  const env = await setup(t);
+  const master = await env.user('acesso-mestre@example.test');
+  const owner = await env.user('acesso-dono@example.test');
+  const peer = await env.user('acesso-jogador@example.test');
+  const outsider = await env.user('acesso-externo@example.test');
+  const createCampaign = async (member, name, settings) => (await member.call('campaigns', { method: 'POST', data: { name, settings } })).body;
+  const c = await createCampaign(master, 'Campanha privada', { visibleSheets: true, playerTurns: true });
+  const another = await createCampaign(outsider, 'Outra campanha');
+  const path = `campaigns/${c.id}`;
+  const invite = (await master.call(`${path}/invites`, { method: 'POST', data: { hours: 1, uses: 2 } })).body;
+  for (const person of [owner, peer]) assert.equal((await person.call(`invites/${invite.token}`, { method: 'POST', data: {} })).status, 200);
+  const original = (await owner.call('characters', { method: 'POST', data: { data: { ...sheet, notes: 'TEXTO PRIVADO DA FICHA', rituals: [{ name: 'Ritual restrito' }] } } })).body;
+  const link = () => owner.call(`${path}/link`, { method: 'POST', data: { characterId: original.id } });
+  assert.equal((await link()).status, 200);
+  assert.equal((await link()).status, 409);
+  const agent = `${path}/agent/${original.id}`;
+  assert.equal((await owner.call(agent)).status, 200);
+  const vue = await master.call(agent);
+  assert.equal(vue.body.data.notes, 'TEXTO PRIVADO DA FICHA');
+  assert.equal(vue.body.canEdit, false);
+  assert.equal((await master.call(agent, { method: 'PATCH', data: { data: vue.body.data, version: vue.body.version } })).status, 404);
+  assert.equal((await peer.call(agent)).status, 404);
+  assert.equal((await peer.call(`characters/${original.id}`)).status, 404);
+  assert.equal((await outsider.call(`campaigns/${another.id}/agent/${original.id}`)).status, 404);
+  const p = (await peer.call(path)).body;
+  for (const key of ['origin', 'nex', 'level', 'resources', 'conditions', 'data', 'sourceId']) assert.equal(Object.hasOwn(p.agents[0], key), false, key);
+  assert.equal(p.agents[0].name, original.name);
+  assert.equal((await owner.call(`${path}/agent-permission/${original.id}`, { method: 'PATCH', data: { allow: true } })).status, 200);
+  const changed = await master.call(agent, { method: 'PATCH', data: { data: { ...vue.body.data, notes: 'ALTERAÇÃO AUTORIZADA' }, version: vue.body.version } });
+  assert.equal(changed.status, 200);
+  const publicLog = (await peer.call(path)).body.events;
+  assert.ok(!JSON.stringify(publicLog).includes('determination'));
+  assert.equal((await master.call(`characters/${original.id}`, { method: 'DELETE', data: { version: changed.body.version } })).status, 404);
+  assert.equal((await owner.call(agent, { method: 'DELETE', data: {} })).status, 200);
+  assert.equal((await master.call(agent)).status, 404);
+  assert.equal((await owner.call(`characters/${original.id}`)).body.data.notes, 'ALTERAÇÃO AUTORIZADA');
+  assert.equal((await link()).status, 200);
+  assert.equal((await master.call(agent)).body.canEdit, false);
+  assert.equal((await master.call(`${path}/member/${owner.id}`, { method: 'DELETE', data: {} })).status, 200);
+  assert.equal((await owner.call(path)).status, 403);
+  assert.equal((await owner.call(`characters/${original.id}/connection`)).body.connection, null);
+});
+
+test('migra ameaças antigas preservando identidade, proteções, vínculos e arquivo sem duplicar na próxima abertura', async () => {
+  const filename = join(tmpdir(), `limiar-migracao-${randomUUID()}.sqlite`);
+  const apps = [];
+  const context = { after(close) { apps.push(close); } };
+  try {
+    const old = await setup(context, filename);
+    const master = await old.user('migracao-mestre@example.test');
+    const { body: campaign } = await master.call('campaigns', { method: 'POST', data: { name: 'Campanha anterior', settings: { damageRules: { multiplier: 3 } } } });
+    const activeId = randomUUID();
+    const archivedId = randomUUID();
+    {
+      const db = new DatabaseSync(filename);
+      try {
+        const insert = db.prepare('INSERT INTO campaign_threats(id,campaign_id,name,notes,hp,agility,bonus,archived) VALUES(?,?,?,?,?,?,?,?)');
+        insert.run(activeId, campaign.id, 'Ameaça anterior', 'Nota antiga', 550, 7, 12, 0);
+        insert.run(archivedId, campaign.id, 'Ameaça arquivada', '', 20, 2, 0, 1);
+        db.prepare('INSERT INTO campaign_threat_protections VALUES(?,?)').run(activeId, JSON.stringify({ fogo: { immune: true }, energia: { resistance: 20, vulnerable: true } }));
+      } finally { db.close(); }
+    }
+    for (let restart = 0; restart < 2; restart++) {
+      const migrated = await setup(context, filename);
+      const { body: listing } = await migrated.api('threats', { cookie: master.cookie });
+      assert.deepEqual(listing.items.map(({ id }) => id), [activeId]);
+      const { body: entry } = await migrated.api(`threats/${activeId}`, { cookie: master.cookie });
+      assert.equal(entry.data.hp.max, 550);
+      assert.equal(entry.data.attrs.AGI.base, 7);
+      assert.equal(entry.data.skills.find(({ key }) => key === 'iniciativa').bonus, 12);
+      assert.equal(entry.data.notes, 'Nota antiga');
+      assert.equal(entry.data.protection.immunity[0].type, 'fogo');
+      assert.equal(entry.data.protection.resistance[0].value, 20);
+      assert.equal(entry.data.protection.vulnerability[0].multiplier, 3);
+      assert.deepEqual(entry.campaigns, [campaign.id]);
+    }
+    const db = new DatabaseSync(filename, { readOnly: true });
+    try {
+      assert.equal(db.prepare('SELECT archived FROM threat_models WHERE id=?').get(archivedId).archived, 1);
+      assert.equal(db.prepare('SELECT count(*) AS total FROM legacy_threat_imports').get().total, 2);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    } finally { db.close(); }
+  } finally {
+    await Promise.all(apps.map((close) => close()));
+    rmSync(filename, { force: true });
+  }
+});
+
+test('persiste um bestiário privado, isola três criaturas, revela somente campos escolhidos e resolve presença individual', async (t) => {
+  const env = await setup(t);
+  const master = await env.user('criatura-mestre@example.test');
+  const immune = await env.user('criatura-imune@example.test');
+  const vulnerable = await env.user('criatura-alvo@example.test');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOoclu0CgAErQINCZGf3wAAAABJRU5ErkJggg==';
+  const c = (await master.call('campaigns', { method: 'POST', data: { name: 'Cerco', settings: { playerTurns: true, metersPerSquare: 2, damageRules: { rounding: 'floor' } } } })).body;
+  const path = `campaigns/${c.id}`;
+  const invite = (await master.call(`${path}/invites`, { method: 'POST', data: { hours: 2, uses: 2 } })).body;
+  const addAgent = async (player, level) => {
+    assert.equal((await player.call(`invites/${invite.token}`, { method: 'POST', data: {} })).status, 200);
+    const { body: entry } = await player.call('characters', { method: 'POST', data: { data: { ...sheet, progress: { level }, identity: { ...sheet.identity, name: `Agente ${level}` } } } });
+    assert.equal((await player.call(`${path}/link`, { method: 'POST', data: { characterId: entry.id } })).status, 200);
+    return { id: entry.id, sheetId: (await player.call(`characters/${entry.id}/connection`)).body.connection.id };
+  };
+  const first = await addAgent(immune, 13);
+  const second = await addAgent(vulnerable, 12);
+  const threatData = { name: 'Sentinela do Limiar', image: png, type: 'Entidade', element: 'energia', size: 6, vd: 500, notes: 'SEGREDO DA CRIATURA', description: '<b>Descrição revelável</b>', hp: { max: 5000, current: 5000 }, attrs: { AGI: { base: 4 }, FOR: { base: 8 } }, skills: [{ key: 'luta', training: 30 }],
+    protection: { immunity: [{ type: 'fogo' }], resistance: [{ type: 'energia', value: 20 }], vulnerability: [{ type: 'energia', multiplier: 1.5 }] }, phases: [{ name: 'Fase sombria', threshold: 75, defense: 5 }],
+    presence: { enabled: true, dt: 150, formula: '12', type: 'mental', nex: 65, skill: 'vontade', fail: { kind: 'half' } } };
+  const created = await master.call('threats', { method: 'POST', data: { data: threatData } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const model = created.body.id;
+  assert.equal(created.body.data.size, 6);
+  assert.equal(created.body.data.vd, 500);
+  assert.equal(created.body.data.hp.max, 5000);
+  assert.equal((await vulnerable.call(`threats/${model}`)).status, 404);
+  const copy = await master.call(`threats/${model}/duplicate`, { method: 'POST', data: {} });
+  assert.equal(copy.status, 201);
+  assert.notEqual(copy.body.id, model);
+  assert.equal((await master.call(`${path}/creatures`, { method: 'POST', data: { threatId: model } })).status, 200);
+  assert.equal((await vulnerable.call(`${path}/creatures`)).status, 403);
+  assert.equal((await vulnerable.call(`${path}/creatures/${model}`)).status, 403);
+  let version = 0;
+  let counter = 0;
+  const command = async (data, actor = master) => {
+    const response = await actor.call(`${path}/mesa`, { method: 'PATCH', key: `bestiario-integracao-${++counter}-123456789`, data: { expectedVersion: version, command: data } });
+    assert.equal(response.status, 200, JSON.stringify(response.body)); version = response.body.version;
+    return response.body;
+  };
+  await command({ op: 'add-agent', id: first.sheetId });
+  await command({ op: 'add-agent', id: second.sheetId });
+  const encounter = await command({ op: 'add-threat', id: model, quantity: 3 });
+  const cloned = encounter.state.participants.filter((entry) => entry.model);
+  assert.equal(new Set(cloned.map(({ id }) => id)).size, 3);
+  const target = cloned[0].id;
+  await command({ op: 'start' });
+  const flame = await command({ op: 'creature-health', id: target, health: { op: 'damage', amount: 400, type: 'fogo' } });
+  assert.equal(flame.result.total, 0);
+  const energy = await command({ op: 'creature-health', id: target, health: { op: 'damage', amount: 40, type: 'energia' } });
+  assert.equal(energy.result.total, 30);
+  const fatal = await command({ op: 'creature-health', id: cloned[1].id, health: { op: 'damage', amount: 15000 } });
+  assert.deepEqual(cloned.map(({ id }) => fatal.state.participants.find((entry) => entry.id === id).hp.current), [4970, 0, 5000]);
+  assert.equal((await master.call(`threats/${model}`)).body.data.hp.current, 5000);
+  const cured = await command({ op: 'creature-health', id: cloned[1].id, health: { op: 'heal', amount: 15000 } });
+  const restored = cured.state.participants.find(({ id }) => id === cloned[1].id);
+  assert.equal(restored.hp.current, 5000);
+  assert.equal(restored.phase, 0);
+  const projected = await command({ op: 'advance' }, vulnerable);
+  assert.equal(projected.events.length, 0);
+  assert.ok(!JSON.stringify(projected).includes('SEGREDO DA CRIATURA'));
+  assert.ok(!JSON.stringify(projected).includes('Sentinela do Limiar'));
+  const reveal = await master.call(`${path}/revelations`, { method: 'POST', data: { id: target, fields: ['image', 'description', 'notes'] } });
+  assert.equal(reveal.status, 201, JSON.stringify(reveal.body));
+  const playerReveal = (await vulnerable.call(`${path}/revelations`)).body.items[0];
+  assert.ok(playerReveal.description.includes('Descrição revelável'));
+  assert.equal(playerReveal.name, undefined);
+  assert.equal(playerReveal.notes, undefined);
+  const photo = await fetch(`${env.origin}${playerReveal.image}`, { headers: { Cookie: vulnerable.cookie } });
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/png');
+  const privateAsset = await fetch(`${env.origin}${cloned[0].model.image}`, { headers: { Cookie: vulnerable.cookie } });
+  assert.equal(privateAsset.status, 403);
+  const presence = await master.call(`${path}/presence-threat`, { method: 'POST', data: { instanceId: target } });
+  assert.equal(presence.status, 201, JSON.stringify(presence.body));
+  assert.equal(presence.body.items.find((item) => item.character_id === first.id).state, 'immune');
+  assert.equal((await immune.call(`${path}/presence-threat`)).body.items.length, 0);
+  const check = (await vulnerable.call(`${path}/presence-threat`)).body.items[0];
+  assert.equal(check.character_id, second.id);
+  assert.equal((await master.call(`${path}/presence-answer/${check.id}`, { method: 'POST', data: { accept: true } })).status, 404);
+  const firstAnswer = await vulnerable.call(`${path}/presence-answer/${check.id}`, { method: 'POST', data: { accept: true } });
+  assert.equal(firstAnswer.body.result.damage, 6);
+  assert.equal(firstAnswer.body.result.passed, false);
+  const hp = (await vulnerable.call(`characters/${second.id}`)).body.data.resources.hp.current;
+  const again = await vulnerable.call(`${path}/presence-answer/${check.id}`, { method: 'POST', data: { accept: true } });
+  assert.deepEqual(again.body, firstAnswer.body);
+  assert.equal((await vulnerable.call(`characters/${second.id}`)).body.data.resources.hp.current, hp);
+});
