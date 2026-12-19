@@ -302,7 +302,7 @@
   function drawAuth() {
     if (apiClient.staticHost) {
       root.innerHTML = `${backToSheet()}<section class="panel platform-panel"><h1>Perfil local</h1><p role="alert">${esc(apiClient.staticMessage)}</p>
-        <div class="action-row">${button('Tentar novamente', 'retry')}${button('Baixar backup local', 'backup')}</div></section>`;
+        <div class="action-row">${apiClient.portal ? `<a class="button primary" href="${apiClient.portal}">Entrar ou criar conta</a>` : button('Tentar novamente', 'retry')}${button('Baixar backup local', 'backup')}</div></section>`;
       return;
     }
     const options = { login: ['Entrar', 'Entrar'], register: ['Criar conta', 'Cadastrar'], forgot: ['Recuperar acesso', 'Enviar link'], resend: ['Confirmar e-mail', 'Reenviar confirmação'], reset: ['Nova senha', 'Alterar senha'], confirm: ['Ativar conta', 'Confirmar e-mail e ativar'] };

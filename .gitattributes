@@ -1,0 +1,3 @@
+# Arquivos gerados pelo Vite. Não alterar o conteúdo das strings de terceiros.
+conta/assets/*.js -whitespace linguist-generated=true
+conta/assets/*.css linguist-generated=true

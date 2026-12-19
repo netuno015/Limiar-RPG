@@ -1,5 +1,11 @@
 # Limiar RPG
 
+## Contas e convites com React e Supabase
+
+O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supabase e funciona sem o servidor de mesa. Consulte o [fluxo, a configuração e os testes](portal/README.md) e a [migração PostgreSQL](supabase/migrations/202612180001_portal.sql). O cadastro externo depende do remetente de e-mail e das URLs de retorno. A ficha local e a instalação Node descritas abaixo mantêm os próprios dados.
+
+## Editor local
+
 O [relatório técnico](RELATORIO-TECNICO.md) reúne auditoria, alterações no banco, testes e medições.
 
 A atualização de campanhas e ameaças está descrita no [relatório de campanhas e bestiário](RELATORIO-CAMPANHAS-E-AMEACAS.md).

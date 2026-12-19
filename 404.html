@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Limiar RPG</title>
+  <script>
+    const prefix = '/Limiar-RPG/conta/';
+    if (location.pathname.startsWith(prefix)) {
+      const path = location.pathname.slice(prefix.length - 1);
+      if (/^\/(?:dashboard|login|auth\/callback|convite\/[\w-]+|campanhas\/[\w-]+|fichas(?:\/[\w-]+)?)$/.test(path)) {
+        location.replace(prefix + '#rota=' + encodeURIComponent(path + location.search));
+      }
+    }
+  </script>
+</head>
+<body><p>Endereço não encontrado. <a href="/Limiar-RPG/">Voltar ao Limiar</a></p></body>
+</html>

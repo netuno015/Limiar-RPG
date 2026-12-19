@@ -9,12 +9,19 @@
   };
   const offlineMessage = 'Verifique sua conexão com a internet.';
   const serverMessage = 'Não foi possível conectar ao servidor.';
-  const staticMessage = 'O GitHub Pages hospeda apenas a ficha local. O acesso às contas requer a API do Limiar, que ainda não está publicada neste endereço.';
+  const portal = location.hostname === 'netuno015.github.io' && location.pathname.startsWith('/Limiar-RPG/') ? '/Limiar-RPG/conta/' : '';
+  const staticMessage = portal ? 'As fichas locais ficam neste navegador. Entre no portal para gerenciar a conta e os convites online.' : 'O GitHub Pages hospeda apenas a ficha local. Para acessar contas, configure o servidor da plataforma.';
   if (staticHost) {
     const warning = document.createElement('p');
     warning.className = 'play-note';
     warning.setAttribute('role', 'status');
     warning.textContent = 'Modo local · As fichas ficam neste navegador.';
+    if (portal) {
+      const access = document.createElement('a');
+      access.href = portal;
+      access.textContent = 'Entrar ou criar conta';
+      warning.append(' ', access);
+    }
     document.querySelector('#connections').append(warning);
   }
   const retryDelay = (attempt) => Math.round(Math.min(30000, 1000 * 2 ** Math.min(5, attempt) * (0.85 + Math.random() * 0.3)));
@@ -91,5 +98,5 @@
     });
     return loading;
   }
-  window.LimiarApi = { available, staticHost, insecure, staticMessage, api, endpoints, retryDelay, tableFailure, tableMessage, loadTable };
+  window.LimiarApi = { available, staticHost, insecure, staticMessage, portal, api, endpoints, retryDelay, tableFailure, tableMessage, loadTable };
 })();

@@ -1,5 +1,7 @@
 # LIMIAR RPG — Contas e campanhas com mesa opcional
 
+> Este relatório descreve a implementação Node com SQLite. A etapa posterior disponibiliza o [portal de autenticação e convites em React e Supabase](portal/README.md), com dados separados e novas instruções de publicação.
+
 ## Resultado e causa do incidente
 
 A plataforma Node passou nos testes com o multiplayer desligado. O [endereço público atual](https://netuno015.github.io/Limiar-RPG/) pertence ao GitHub Pages. Ele carrega a interface local e ainda precisa de uma origem pública que execute a API. O cadastro, o login e a persistência entre dispositivos continuam pendentes nesse endereço.
