@@ -6,6 +6,13 @@ export type AuthReturn =
   | { kind: 'email'; token: string }
   | { kind: 'invalid' }
 
+export function isReturnFragment({ hash, pathname }: Location): boolean {
+  const path = pathname.slice(base.length)
+  if (path !== '/' && path !== '' && path !== callbackPath && !path.startsWith(callbackPath + '/convite/')) return false
+  const params = new URLSearchParams(hash.slice(1))
+  return ['token_hash', 'error', 'error_code', 'access_token', 'refresh_token', 'rota'].some(key => params.has(key))
+}
+
 // Antes de iniciar o roteador e o SDK, restaura a rota do Pages e retira
 // os parâmetros de autenticação do histórico. Jamais usa um host do link.
 export function readReturn(): AuthReturn {

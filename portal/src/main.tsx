@@ -5,11 +5,16 @@ import { Dashboard, CampaignPage, CreateCampaign } from './Campaigns'
 import { Invitation } from './Invitation'
 import { Sheet, Sheets } from './Sheets'
 import { base, portalUrl } from './paths'
-import { readReturn } from './return'
+import { readReturn, isReturnFragment } from './return'
 import { supabase } from './supabase'
 import './style.css'
 
 const authReturn = readReturn()
+// Dois e-mails abertos na mesma aba podem diferir só pelo fragmento.
+// Descarte a tela anterior e leia o novo link antes de permitir a confirmação.
+window.addEventListener('hashchange', () => {
+  if (isReturnFragment(window.location)) window.location.reload()
+})
 
 function Frame() {
   return <>
