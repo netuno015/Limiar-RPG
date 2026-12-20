@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { before, after, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
 
 // Exercita a distribuição do Pages. A rede é interceptada para não enviar e-mails ou criar contas reais.
@@ -16,6 +16,14 @@ const campaign = { id: campaignId, name: 'Ecos do Limiar', description: 'Uma inv
 let browser
 before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })
+
+test('o HTML do Pages referencia a versão compilada do portal e restringe conexões em produção', async () => {
+  const html = await readFile(new URL('../../conta/index.html', import.meta.url), 'utf8')
+  const js = await readFile(new URL('../../conta/assets/portal.js', import.meta.url), 'utf8')
+  const version = createHash('sha256').update(js.replaceAll('\r\n', '\n')).digest('hex').slice(0, 16)
+  assert.ok(html.includes(base + '/assets/portal.js?v=' + version + '"'))
+  assert.doesNotMatch(html, /localhost|127\.0\.0\.1/)
+})
 
 async function session(t, options = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
