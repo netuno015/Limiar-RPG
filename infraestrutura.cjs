@@ -16,10 +16,12 @@ function config(env = process.env) {
   let publicUrl;
   if (base) {
     const url = URL.parse(base);
-    const loopback = url && (['localhost', '[::1]', '0.0.0.0', '[::]'].includes(url.hostname) || /^127\./.test(url.hostname) || url.hostname.endsWith('.localhost'));
+    const hostname = url?.hostname.replace(/\.+$/, '') || '';
+    const loopback = ['localhost', '[::1]', '0.0.0.0', '[::]'].includes(hostname) ||
+      /^127\./.test(hostname) || hostname.endsWith('.localhost') || /^\[::ffff:7f[\da-f]{2}:/.test(hostname);
     if (!url || url.username || url.password || url.href !== url.origin + '/' ||
         (url.protocol !== 'https:' && !(loopback && !external && url.protocol === 'http:')) ||
-        (external && loopback) || url.hostname.endsWith('.github.io')) {
+        (external && loopback) || hostname.endsWith('.github.io')) {
       throw new Error('LIMIAR_PUBLIC_URL deve apontar à raiz HTTPS do servidor Node, sem caminho ou credenciais.');
     }
     publicUrl = url.origin;
@@ -54,4 +56,18 @@ function validOrigin(req, publicUrl) {
   return publicUrl ? origin === publicUrl : origin === `http://${host}` || origin === `https://${host}`;
 }
 
-module.exports = { config, clientIp, validOrigin };
+// A origem pública é validada por config(). Em desenvolvimento, só aceite
+// o endereço local na porta real do servidor. Nunca publique um Host arbitrário.
+function inviteOrigin(req, publicUrl) {
+  if (publicUrl) return publicUrl;
+  const { localPort, encrypted } = req.socket;
+  const scheme = encrypted ? 'https' : 'http';
+  const port = localPort === (encrypted ? 443 : 80) ? '' : ':' + localPort;
+  const host = req.headers.host?.toLowerCase();
+  if (!localPort || !['localhost', '127.0.0.1', '[::1]'].some(name => host === name + port)) {
+    throw new Error('Configure LIMIAR_PUBLIC_URL para gerar convites externos.');
+  }
+  return scheme + '://' + host;
+}
+
+module.exports = { config, clientIp, validOrigin, inviteOrigin };

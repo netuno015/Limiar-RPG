@@ -9,6 +9,7 @@ const origin = 'https://netuno015.github.io'
 const base = '/Limiar-RPG/conta'
 const root = origin + base
 const code = randomUUID()
+const inviteCallback = root + '/auth/callback/convite/' + code
 const campaignId = randomUUID()
 const user = { id: randomUUID(), aud: 'authenticated', role: 'authenticated', email: 'teste@example.invalid', user_metadata: {display_name:'Agente'} }
 const campaign = { id: campaignId, name: 'Ecos do Limiar', description: 'Uma investigação', gm_id: randomUUID() }
@@ -19,7 +20,7 @@ after(async () => { await browser?.close() })
 async function session(t, options = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   page.setDefaultTimeout(5000)
-  const calls = [], errors = [], unexpected = []
+  const calls = [], errors = [], unexpected = [], redirects = []
   let invite = code
   const group = { ...campaign, gm_id: options.master ? user.id : campaign.gm_id }
   const roster = [{ user_id: user.id, role: options.master ? 'gm' : 'player', joined_at:new Date().toISOString() }]
@@ -54,12 +55,24 @@ async function session(t, options = {}) {
     const path = url.pathname
     calls.push(path)
     const respond = (json, status = 200) => route.fulfill({status, headers, json})
-    if (path === '/auth/v1/signup') {
+    if (path === '/auth/v1/signup' || path === '/auth/v1/resend') {
       const body = req.postDataJSON()
-      if (body.data.display_name !== 'Júlia' || !body.code_challenge || url.searchParams.get('redirect_to') !== root + '/auth/callback') unexpected.push('PKCE')
+      redirects.push(url.searchParams.get('redirect_to'))
+      if (path.endsWith('/resend')) {
+        if (body.type !== 'signup' || body.email !== user.email) unexpected.push('reenvio')
+        return respond({})
+      }
+      if (body.data.display_name !== 'Júlia' || !body.code_challenge) unexpected.push('PKCE')
       return respond(user)
     }
-    if (path === '/auth/v1/token') {
+    if (path === '/auth/v1/token' || path === '/auth/v1/verify') {
+      if (path.endsWith('/verify')) {
+        const body = req.postDataJSON()
+        if (body.type !== 'email' || body.token_hash !== 'pkce_verificacao') unexpected.push('OTP')
+      }
+      if (options.unconfirmed && url.searchParams.get('grant_type') === 'password') {
+        return respond({error_code:'email_not_confirmed', msg:'Email not confirmed'},400)
+      }
       if (url.searchParams.get('grant_type') === 'pkce' && !req.postDataJSON().code_verifier) unexpected.push('verifier')
       return respond({ access_token:token,refresh_token:'local-test',expires_in:3600,token_type:'bearer',user })
     }
@@ -96,7 +109,7 @@ async function session(t, options = {}) {
     unexpected.push(path)
     return route.abort()
   })
-  return { page, calls }
+  return { page, calls, redirects }
 }
 
 async function login(page) {
@@ -127,20 +140,79 @@ test('convite protegido, sessão recarregada, aceite, retorno amigável e saída
   assert.ok(calls.includes('/auth/v1/logout'))
   assert.ok(calls.includes('/auth/v1/user'))
 })
-test('cadastro com PKCE retoma convite e trata revogação no aceite', async t => {
-  const { page } = await session(t,{revoked:true})
-  await page.goto(root + '/convite/' + code)
+async function register(page, path) {
+  await page.goto(root + path)
   await page.getByRole('button',{name:'Criar conta'}).click()
   await page.getByLabel('Nome de jogador').fill('Júlia')
   await page.getByLabel('E-mail').fill(user.email)
   await page.getByLabel('Senha').fill('senha fictícia para teste')
   await page.getByRole('button',{name:'Cadastrar'}).click()
   await page.getByText(/Verifique seu e-mail/).waitFor()
-  await page.goto(root + '/auth/callback?code=test-confirmation')
+}
+test('cadastro com PKCE retoma convite e trata revogação no aceite', async t => {
+  const { page, redirects } = await session(t,{revoked:true})
+  await register(page, '/convite/' + code)
+  assert.deepEqual(redirects, [inviteCallback])
+  await page.goto(redirects[0] + '?code=test-confirmation')
   await page.getByRole('button',{name:'Aceitar Convite'}).click()
   await page.getByText(/inválido, expirou ou foi revogado/).waitFor()
   assert.equal(page.url(),root + '/convite/' + code)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false)
+})
+test('cadastro sem convite usa callback exato e recebe PKCE na Site URL', async t => {
+  const { page, calls, redirects } = await session(t)
+  await register(page, '/fichas')
+  assert.deepEqual(redirects, [root + '/auth/callback'])
+  await page.goto(root + '/?code=test-confirmation')
+  await page.waitForURL(root + '/fichas')
+  assert.equal(calls.filter(p => p === '/auth/v1/token').length, 1)
+})
+test('modelo do Supabase confirma em outro navegador e mantém o convite sem armazenamento anterior', async t => {
+  const original = await session(t)
+  await register(original.page, '/convite/' + code)
+  const template = await readFile(new URL('../../supabase/templates/confirmation.html', import.meta.url), 'utf8')
+  const link = template.match(/href="([^"]+)"/)[1]
+    .replace('{{ if .RedirectTo }}{{ .RedirectTo }}{{ else }}{{ .SiteURL }}{{ end }}',original.redirects[0])
+    .replace('{{ .TokenHash }}','pkce_verificacao').replace('&amp;','&')
+  const { page, calls } = await session(t)
+  await page.goto(link)
+  const button = page.getByRole('button',{name:'Confirmar e-mail'})
+  await button.waitFor()
+  assert.equal(page.url(), inviteCallback)
+  assert.deepEqual(calls, [])
+  await button.click()
+  await page.getByRole('button',{name:'Aceitar Convite'}).waitFor()
+  assert.equal(page.url(), root + '/convite/' + code)
+  assert.equal(calls.filter(p => p === '/auth/v1/verify').length, 1)
+  assert.ok(!calls.includes('/rest/v1/rpc/accept_invite'))
+})
+test('PKCE em navegador sem verificador permite continuar com senha e voltar ao convite', async t => {
+  const { page } = await session(t)
+  await page.goto(inviteCallback + '?code=outro-navegador')
+  await page.getByRole('alert').waitFor()
+  assert.equal(page.url(), inviteCallback)
+  await page.getByRole('link',{name:'Ir para o login'}).click()
+  await login(page)
+  await page.waitForURL(root + '/convite/' + code)
+})
+test('erro no fragmento é removido e login por senha mantém o convite', async t => {
+  const { page, calls } = await session(t)
+  await page.goto(inviteCallback + '#error=access_denied&error_code=otp_expired&error_description=privado')
+  await page.getByRole('alert').waitFor()
+  assert.equal(page.url(), inviteCallback)
+  assert.deepEqual(calls, [])
+  await page.getByRole('link',{name:'Ir para o login'}).click()
+  await login(page)
+  await page.getByRole('button',{name:'Aceitar Convite'}).waitFor()
+  assert.equal(page.url(),root + '/convite/' + code)
+})
+test('conta pendente recebe opção de reenvio com o mesmo destino permitido', async t => {
+  const { page, redirects } = await session(t,{unconfirmed:true})
+  await page.goto(root + '/convite/' + code)
+  await login(page)
+  await page.getByRole('button',{name:'Reenviar confirmação'}).click()
+  await page.getByText(/link mais recente/).waitFor()
+  assert.deepEqual(redirects, [inviteCallback])
 })
 test('guardas não expõem fichas e recusam redirecionamento externo', async t => {
   const { page, calls } = await session(t)

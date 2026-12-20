@@ -7,7 +7,7 @@ const { join, resolve } = require('node:path');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
-const { config, clientIp, validOrigin } = require('../infraestrutura.cjs');
+const { config, clientIp, validOrigin, inviteOrigin } = require('../infraestrutura.cjs');
 const { createLimiarServer } = require('../server.cjs');
 
 const production = { NODE_ENV: 'production', RENDER_EXTERNAL_URL: 'https://jogo.example.test/', PORT: '10000', LIMIAR_DATA: resolve('data') };
@@ -21,13 +21,23 @@ test('produção exige origem HTTPS, dados persistentes e porta válida', () => 
   assert.equal(deployed.host, '0.0.0.0');
   assert.equal(deployed.port, 10000);
   assert.equal(deployed.publicUrl, 'https://jogo.example.test');
-  for (const url of ['http://host.test', 'https://localhost', 'https://127.0.0.1', 'https://usuario@host.test', 'https://host.test/site', 'https://netuno015.github.io/', 'inválido']) {
+  for (const url of ['http://host.test', 'https://localhost', 'https://localhost.', 'https://[::ffff:127.0.0.1]', 'https://127.0.0.1', 'https://usuario@host.test', 'https://host.test/site', 'https://netuno015.github.io/', 'inválido']) {
     assert.throws(() => config({ ...production, LIMIAR_PUBLIC_URL: url }), /LIMIAR_PUBLIC_URL/);
   }
   assert.throws(() => config({ ...production, PORT: '99999' }), /PORT/);
   assert.throws(() => config({ ...production, LIMIAR_DATA: '' }), /LIMIAR_DATA/);
   assert.throws(() => config({ ...production, LIMIAR_MAIL_FROM: 'exemplo' }), /RESEND_KEY/);
   assert.throws(() => config({ ...production, RENDER_EXTERNAL_URL: '' }), /PUBLIC_URL/);
+});
+
+test('convites e QR usam a origem configurada ou a porta local do servidor', () => {
+  const req = { headers: { host: 'interno:10000' }, socket: { localPort: 4173 } };
+  assert.equal(inviteOrigin(req, config(production).publicUrl), 'https://jogo.example.test');
+  assert.throws(() => inviteOrigin(req), /PUBLIC_URL/);
+  req.headers.host = 'localhost:5173';
+  assert.throws(() => inviteOrigin(req), /PUBLIC_URL/);
+  req.headers.host = '127.0.0.1:4173';
+  assert.equal(inviteOrigin(req), 'http://127.0.0.1:4173');
 });
 
 test('proxy só usa endereços confiáveis e a origem canônica para a API e o WebSocket', () => {

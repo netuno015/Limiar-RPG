@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { Link, Navigate, Outlet, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from './supabase'
-import { absolute, destination, forget, loginUrl, recall, remember } from './paths'
+import { confirmationUrl, destination, forget, isId, loginUrl, recall, remember } from './paths'
+import type { AuthReturn } from './return'
 
 type SessionState = { state: 'loading' | 'guest' | 'error' } | { state: 'ready'; user: User }
 const Session = createContext<SessionState>({ state: 'loading' })
@@ -107,8 +108,28 @@ export function Login() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
+  const [pendingEmail, setPendingEmail] = useState('')
   if (session.state === 'ready') return <Continue to={target} />
   if (session.state !== 'guest') return <SessionCheck />
+
+  async function resend() {
+    if (!pendingEmail || busy) return
+    setBusy(true)
+    setFailure('')
+    setNotice('')
+    try {
+      const { error } = await supabase().auth.resend({
+        type: 'signup', email: pendingEmail, options: { emailRedirectTo: confirmationUrl(target) }
+      })
+      if (error) setFailure(authError(error.code))
+      else {
+        remember(target, true)
+        setPendingEmail('')
+        setNotice('Verifique seu e-mail e use o link mais recente.')
+      }
+    } catch { setFailure('Confira sua conexão e tente novamente.') }
+    finally { setBusy(false) }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -118,23 +139,26 @@ export function Login() {
     const password = String(form.get('password'))
     const name = String(form.get('name') || '').trim()
     setBusy(true)
+    setPendingEmail('')
     setNotice('')
     setFailure('')
     try {
       const { auth } = supabase()
       if (register) {
         if (!name) { setFailure('Informe seu nome de jogador.'); return }
-        remember(target, true)
         const { data, error } = await auth.signUp({
-          email, password, options: { data: { display_name: name }, emailRedirectTo: absolute('/auth/callback') }
+          email, password, options: { data: { display_name: name }, emailRedirectTo: confirmationUrl(target) }
         })
         if (error) setFailure(authError(error.code))
         else if (!data.session) {
-          setNotice('Verifique seu e-mail e abra o link de confirmação neste navegador.')
+          remember(target, true)
+          setPendingEmail(email)
+          setNotice('Verifique seu e-mail. Se abrir o link em outro aparelho, pode ser necessário entrar com a senha.')
           setRegister(false)
         }
       } else {
         const { data, error } = await auth.signInWithPassword({ email, password })
+        if (error?.code === 'email_not_confirmed') setPendingEmail(email)
         if (error || !data.session?.user) setFailure(authError(error?.code))
       }
     } catch { setFailure('Confira sua conexão e tente novamente.') }
@@ -147,7 +171,8 @@ export function Login() {
     {target.startsWith('/convite/') && <p className="sub">Seu convite será aberto após o acesso.</p>}
     <form onSubmit={submit}>
       {register && <label>Nome de jogador<input name="name" maxLength={70} required autoComplete="nickname" /></label>}
-      <label>E-mail<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
+      <label>E-mail<input type="email" name="email" autoComplete="email" required maxLength={254}
+        onChange={() => setPendingEmail('')} /></label>
       <label>Senha<input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'}
         required minLength={register ? 12 : 1} maxLength={128} /></label>
       {register && <small>Use pelo menos 12 caracteres.</small>}
@@ -155,28 +180,46 @@ export function Login() {
       {notice && <p role="status">{notice}</p>}
       <button className="primary" disabled={busy}>{busy ? 'Aguarde…' : register ? 'Cadastrar' : 'Entrar'}</button>
     </form>
-    <button className="quiet" disabled={busy} onClick={() => { setRegister(!register); setFailure(''); setNotice('') }}>
+    {pendingEmail && <button className="quiet" disabled={busy} onClick={resend}>Reenviar confirmação</button>}
+    <button className="quiet" disabled={busy} onClick={() => { setRegister(!register); setFailure(''); setNotice(''); setPendingEmail('') }}>
       {register ? 'Já tenho conta' : 'Criar conta'}
     </button>
   </section>
 }
 
-export function Confirmation() {
+export function Confirmation({ result }: { result: AuthReturn }) {
   const session = useContext(Session)
-  const [query] = useSearchParams()
-  const [target] = useState(() => recall(true) || recall() || '/dashboard')
-  const [state, setState] = useState<'waiting'|'error'|'verified'>('waiting')
+  const { codigo } = useParams()
+  const [target] = useState(() => codigo && isId(codigo) ? '/convite/' + codigo : recall(true) || recall() || '/dashboard')
+  const [state, setState] = useState<'prompt'|'waiting'|'error'|'verified'>(
+    result.kind === 'email' ? 'prompt' : result.kind === 'pkce' ? 'waiting' : 'error'
+  )
   useEffect(() => {
-    const code = query.get('code')
-    if (!code) { setState('error'); return }
+    if (state !== 'waiting' || result.kind === 'invalid') return
     let active = true
-    void supabase().auth.exchangeCodeForSession(code).then(({ data, error }) => {
+    const { auth } = supabase()
+    const verification = result.kind === 'email'
+      ? auth.verifyOtp({ type: 'email', token_hash: result.token })
+      : auth.exchangeCodeForSession(result.code)
+    void verification.then(({ data, error }) => {
       if (active) setState(error || !data.session ? 'error' : 'verified')
     }).catch(() => { if (active) setState('error') })
     return () => { active = false }
-  }, [query])
+  }, [result, state])
+  if (state === 'prompt') {
+    if (session.state === 'ready') return <section className="card narrow">
+      <p>Você já entrou em uma conta. Para confirmar outra, saia e abra o e-mail novamente.</p>
+      <Link to={target} replace>Continuar com a conta atual</Link> <Logout />
+    </section>
+    if (session.state !== 'guest') return <SessionCheck />
+    return <section className="card narrow">
+      <h1>Confirmar cadastro</h1>
+      <p>Continue apenas se você solicitou esta conta e abriu o link do seu próprio e-mail.</p>
+      <button className="primary" onClick={() => setState('waiting')}>Confirmar e-mail</button>
+    </section>
+  }
   if (state === 'error') return <section className="card narrow">
-    <p role="alert">Este link expirou ou foi aberto em outro navegador. Tente entrar com sua senha.</p>
+    <p role="alert">Não foi possível iniciar a sessão pelo link. Tente entrar com sua senha. Se o e-mail ainda estiver pendente, solicite uma nova confirmação no login.</p>
     <Link to={loginUrl(target)} replace>Ir para o login</Link>
   </section>
   if (state === 'verified' && session.state === 'ready') return <Continue to={target} />

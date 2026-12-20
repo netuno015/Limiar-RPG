@@ -1,0 +1,4 @@
+<h2>Confirme seu cadastro no LIMIAR RPG</h2>
+<p>Abra o portal e selecione “Confirmar e-mail” para concluir seu cadastro.</p>
+<p><a href="{{ if .RedirectTo }}{{ .RedirectTo }}{{ else }}{{ .SiteURL }}{{ end }}#token_hash={{ .TokenHash }}&amp;type=email">Abrir o LIMIAR RPG</a></p>
+<p>Não encaminhe este link. Se você não solicitou o cadastro, ignore este e-mail.</p>

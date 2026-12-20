@@ -1,7 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import * as api from './api'
-import { absolute } from './paths'
+import { inviteUrl } from './paths'
 import { useUser } from './auth'
 import { useResource } from './useResource'
 import type { Invite } from './database'
@@ -58,7 +58,7 @@ function ManageInvite({ id }: { id: string }) {
   const [failure, fail] = useState('')
   const invite = replacement ?? value
   if (!invite) return fallback
-  const url = absolute('/convite/' + invite.invite_code)
+  const url = inviteUrl(invite.invite_code)
   const expiry = new Date(invite.expires_at)
   async function rotate() {
     if (busy || !window.confirm('Invalidar o link atual e criar outro?')) return

@@ -4,18 +4,12 @@ import { Guard, Logout, Login, Confirmation, SessionProvider } from './auth'
 import { Dashboard, CampaignPage, CreateCampaign } from './Campaigns'
 import { Invitation } from './Invitation'
 import { Sheet, Sheets } from './Sheets'
-import { base, destination } from './paths'
+import { base, portalUrl } from './paths'
+import { readReturn } from './return'
 import { supabase } from './supabase'
 import './style.css'
 
-// No Pages o documento 404 redireciona para a raiz do portal com o caminho no fragmento.
-if (location.hash.startsWith('#rota=')) {
-  const path = new URLSearchParams(location.hash.slice(1)).get('rota') || ''
-  const [pathname, search] = path.split('?')
-  if (pathname && (destination(pathname) || ['/auth/callback', '/login'].includes(pathname))) {
-    history.replaceState(null, '', base + pathname + (search ? '?' + search : ''))
-  }
-}
+const authReturn = readReturn()
 
 function Frame() {
   return <>
@@ -29,13 +23,14 @@ function Frame() {
 }
 
 function Portal() {
-  try { supabase() }
+  try { portalUrl(); supabase() }
   catch { return <section className="card narrow"><h1>Portal em configuração</h1>
     <p role="alert">O acesso às contas ainda não está configurado neste endereço.</p></section> }
   return <SessionProvider>
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/auth/callback" element={<Confirmation />} />
+      <Route path="/auth/callback" element={<Confirmation result={authReturn} />} />
+      <Route path="/auth/callback/convite/:codigo" element={<Confirmation result={authReturn} />} />
       <Route element={<Guard />}>
         <Route element={<Frame />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />

@@ -1,7 +1,17 @@
-const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
-export const isId = (value: string): boolean => uuid.test(value)
+import { appUrl, confirmationPath, isId } from './urls'
+
+export { isId }
 export const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-export const absolute = (path: string) => new URL(base + path, location.origin).href
+export function portalUrl() {
+  return appUrl(import.meta.env.VITE_APP_URL, window.location.origin, base, import.meta.env.DEV)
+}
+export function inviteUrl(code: string) {
+  if (!isId(code)) throw new Error('Código inválido.')
+  return new URL('convite/' + code, portalUrl()).href
+}
+export function confirmationUrl(target: string) {
+  return new URL(confirmationPath(target).slice(1), portalUrl()).href
+}
 
 // Apenas segmentos conhecidos. Nunca usar URLs externas, barras invertidas ou destinos recursivos.
 export function destination(raw: string | null): string | null {

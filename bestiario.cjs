@@ -258,7 +258,7 @@ function createBestiary({ db, transaction, fail, checked, json, image, requireTa
     if (!master) fail(403, 'A operação é exclusiva do mestre.');
     if (action === 'creature-image' && method === 'GET') {
       const media = sql('SELECT data FROM encounter_creature_media WHERE id=? AND campaign_id=?').get(target, id);
-      const phase = new URL(req.url, 'http://localhost').searchParams.get('phase');
+      const phase = context.searchParams.get('phase');
       const value = media ? JSON.parse(media.data) : {};
       return sendImage(res, phase === null ? value.main : value.phases?.[Number(phase)]);
     }

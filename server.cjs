@@ -119,7 +119,7 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
     report: health.report, requireTable: () => runtime().bridge });
 
   async function route(request, response) {
-    const url = new URL(request.url, 'http://localhost');
+    const url = new URL(request.url, publicUrl || 'http://localhost');
     const { pathname } = url;
     const method = request.method;
     if (method === 'GET' && /^\/convite\/[\w-]{43}$/.test(pathname)) {

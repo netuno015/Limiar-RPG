@@ -8,6 +8,7 @@ const mechanics = rules.mechanics;
 const { motor, rituals } = rules;
 const themes = require('./assent/temas.js');
 const { createBestiary } = require('./bestiario.cjs');
+const { inviteOrigin } = require('./infraestrutura.cjs');
 
 const ident = /^[a-f0-9-]{36}$/;
 const string = (value, max = 4000) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -521,7 +522,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ac
       bridge = requireTable();
       bridge.prepare(id);
     }
-    if (bestiary.campaignRoute(req, res, { id, action, target, user, master, row, cfg }, body) !== false) return;
+    if (bestiary.campaignRoute(req, res, { id, action, target, user, master, row, cfg, searchParams: url.searchParams }, body) !== false) return;
     if (method === 'GET' && !action) return json(res, 200, campaignView(row, member));
     if (action === 'agent' && target && method === 'GET') {
       const agent = character.get(target);
@@ -581,7 +582,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ac
     if (action === 'qr' && method === 'POST' && canInvite) {
       const token = body.token;
       if (!TOKEN.test(token || '') || !sql('SELECT 1 FROM campaign_invites WHERE campaign_id=? AND key_hash=? AND revoked=0').get(id, digest(token))) fail(404, 'Convite indisponível.');
-      const base = publicUrl || `http://${req.headers.host}`;
+      const base = inviteOrigin(req, publicUrl);
       const link = new URL(`/convite/${token}`, base).href;
       const qr = await require('qrcode').toDataURL(link, { width: 220, margin: 2 });
       return json(res, 200, { qr, link });
@@ -590,6 +591,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ac
       return json(res, 200, { items: sql('SELECT id,expires_at,capacity,uses,revoked,created_at FROM campaign_invites WHERE campaign_id=? ORDER BY created_at DESC LIMIT 30').all(id) });
     }
     if (action === 'invites' && method === 'POST' && canInvite) {
+      const base = inviteOrigin(req, publicUrl);
       const token = newToken();
       const inviteId = randomUUID();
       const expires = now() + integer(body.hours, 1, 720, 'Validade em horas') * 3600000;
@@ -597,7 +599,7 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ac
         sql('INSERT INTO campaign_invites(id,campaign_id,profile_id,key_hash,created_at,expires_at,capacity) VALUES(?,?,?,?,?,?,?)').run(inviteId, id, user.id, digest(token), now(), expires, integer(body.uses, 1, 100, 'Número de usos'));
         audit(user.id, id, 'Convite criado', {}, null, true);
       });
-      return json(res, 201, { id: inviteId, token, expires, link: new URL(`/convite/${token}`, publicUrl || `http://${req.headers.host}`).href });
+      return json(res, 201, { id: inviteId, token, expires, link: new URL(`/convite/${token}`, base).href });
     }
     if (action === 'favorite' && method === 'PATCH') {
       sql('UPDATE campaign_members SET favorite=? WHERE campaign_id=? AND profile_id=?').run(Number(body.value === true), id, user.id);

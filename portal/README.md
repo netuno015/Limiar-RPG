@@ -8,7 +8,7 @@ O [portal React](https://netuno015.github.io/Limiar-RPG/conta/) usa Supabase Aut
 flowchart TD
     A["/convite/:codigo"] --> B{"Sessão verificada?"}
     B -->|Não| C["/login?redirect=/convite/:codigo"]
-    C --> D["Supabase Auth · senha ou cadastro com confirmação PKCE"]
+    C --> D["Supabase Auth · senha ou confirmação de e-mail"]
     D --> E["getUser e retorno ao destino interno"]
     E --> B
     B -->|Sim| F["preview_invite · nome, descrição e mestre"]
@@ -27,7 +27,7 @@ flowchart TD
 | --- | --- |
 | Tabelas, políticas e funções | [Migração SQL](../supabase/migrations/202612180001_portal.sql) |
 | Tipos, cliente e operações | [database.ts](src/database.ts), [supabase.ts](src/supabase.ts), [api.ts](src/api.ts) |
-| Rotas, autenticação e retorno seguro | [main.tsx](src/main.tsx), [auth.tsx](src/auth.tsx), [paths.ts](src/paths.ts) |
+| Rotas, autenticação e retorno seguro | [main.tsx](src/main.tsx), [auth.tsx](src/auth.tsx), [paths.ts](src/paths.ts), [urls.ts](src/urls.ts), [return.ts](src/return.ts) |
 | Convites e gestão de participantes | [Invitation.tsx](src/Invitation.tsx), [Campaigns.tsx](src/Campaigns.tsx) |
 | Fichas protegidas e carregamento | [Sheets.tsx](src/Sheets.tsx), [useResource.tsx](src/useResource.tsx) |
 | Publicação | [pages.config.mjs](pages.config.mjs), [404.html](../404.html), [distribuição](../conta/index.html) |
@@ -44,13 +44,36 @@ flowchart TD
 - O SDK persiste e renova a sessão no navegador. O guard confirma a identidade com `getUser()` e restringe o retorno a rotas internas reconhecidas. O cadastro preserva o destino no mesmo navegador por uma hora. Não compartilhe links em canais públicos. A rota de convite contém um código que qualquer destinatário autenticado pode aceitar enquanto válido.
 - A aplicação web usa apenas [chave publicável](https://supabase.com/docs/guides/api/api-keys). O portal e a ficha local no Pages compartilham a origem `netuno015.github.io`. Para produção, prefira uma origem exclusiva para o portal e restrinja scripts de terceiros.
 
-## Configuração
+## Configuração de produção
 
-1. O projeto LIMIAR RPG em São Paulo recebeu a migração. Em outro projeto vazio, execute o SQL uma vez com o proprietário da base. Preserve as tabelas do Auth e habilite o provedor de e-mail com confirmação obrigatória.
-2. Em [URL Configuration](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/url-configuration), configure a Site URL como `https://netuno015.github.io/Limiar-RPG/conta/` e autorize o retorno exato `https://netuno015.github.io/Limiar-RPG/conta/auth/callback`. O [fluxo PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow) exige abrir o link no navegador que iniciou o cadastro.
-3. Configure [SMTP](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/smtp) com um remetente autorizado. [O serviço padrão do Supabase limita o envio à equipe do projeto](https://supabase.com/docs/guides/auth/auth-smtp). A conta do Resend consultada não tinha domínio verificado. Não coloque a senha SMTP, a chave do Resend ou a chave secreta do Supabase no frontend.
-4. Para desenvolvimento local, copie `portal/.env.example` para `portal/.env.local`. Preencha a URL e a chave publicável de desenvolvimento. Autorize `http://localhost:5173/auth/callback` somente no projeto de desenvolvimento. Na pasta `portal`, rode `pnpm install --frozen-lockfile` e `pnpm dev`. Em hospedagem própria, use `pnpm run build` e encaminhe os caminhos da SPA para `dist/index.html`.
-5. Para o Pages, rode `pnpm run pages` na pasta `portal`. O build usa o arquivo de configuração público e atualiza `conta/`. O documento `404.html` restaura rotas profundas na raiz do portal antes do React Router. Publique o código e o build juntos.
+O projeto LIMIAR RPG em São Paulo já recebeu a migração. A correção de URL dispensa mudanças no banco. O [Supabase usa uma URL de retorno padrão](https://supabase.com/docs/guides/auth/redirect-urls) quando o endereço solicitado não está autorizado. Publicar o React não altera esses campos.
+
+### Supabase Auth
+
+1. Em [Authentication → URL Configuration](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/url-configuration), salve os valores abaixo. Adicione os dois retornos em entradas separadas. Remova entradas de desenvolvimento e curingas amplos do projeto de produção.
+
+| Campo | Valor |
+| --- | --- |
+| Site URL | `https://netuno015.github.io/Limiar-RPG/conta/` |
+| Redirect URLs · cadastro comum | `https://netuno015.github.io/Limiar-RPG/conta/auth/callback` |
+| Redirect URLs · cadastro pelo convite | `https://netuno015.github.io/Limiar-RPG/conta/auth/callback/convite/*` |
+
+2. Em [Providers](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/providers), mantenha **Email** e **Confirm email** habilitados. O `*` acima permite um único segmento. O portal aceita apenas um UUID de convite nesse segmento. O aceite exige outra ação do jogador e validação no banco.
+3. Para confirmar em outro aparelho, cole o conteúdo de [confirmation.html](../supabase/templates/confirmation.html) em [Email Templates → Confirm signup](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/templates) e salve. O [modelo](https://supabase.com/docs/guides/auth/auth-email-templates) usa `RedirectTo`, com `SiteURL` como alternativa. A confirmação só acontece ao clicar no botão do portal. O fragmento com `TokenHash` fica fora da requisição ao Pages e é removido do endereço antes da verificação. Desative a reescrita de links pelo serviço de e-mail.
+4. Se mantiver o modelo padrão com `ConfirmationURL`, o [PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow) precisa do navegador que iniciou o cadastro para abrir a sessão automaticamente. Em outro navegador, entre com a senha após a confirmação. O portal mantém o destino do convite nos dois casos.
+5. Para envio a jogadores externos, configure [SMTP](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/smtp) com um remetente autorizado. [O serviço padrão do Supabase limita o envio à equipe do projeto](https://supabase.com/docs/guides/auth/auth-smtp). Guarde credenciais apenas no provedor.
+
+### Hospedagem
+
+- Em [GitHub Pages](https://github.com/netuno015/Limiar-RPG/settings/pages), mantenha a publicação da branch `main`, pasta `/(root)`, com HTTPS. Mantenha `404.html` na raiz do repositório e a base do Vite em `/Limiar-RPG/conta/`. A raiz do jogo hospeda o editor local.
+- Deixe `VITE_APP_URL` vazia no Pages. O portal combina `window.location.origin` com a base do Vite. Para fixar o endereço em outro ambiente, defina `VITE_APP_URL` com a URL HTTPS completa do portal antes do build. Se informar só a origem, o portal usa a base do Vite. Atualize os três campos do Supabase para o mesmo endereço.
+- Na raiz do repositório, execute `pnpm --dir portal run pages` e publique `conta/` junto com os fontes e `404.html`. Variáveis Vite são incorporadas na compilação. O Pages não exige variáveis em tempo de execução nem servidor Render.
+- Em outra hospedagem, preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` antes de `pnpm --dir portal run build`. Publique `portal/dist` e encaminhe rotas internas para seu `index.html`. Na instalação Node opcional, use `LIMIAR_PUBLIC_URL` com a origem HTTPS do Node ou deixe o Render fornecer `RENDER_EXTERNAL_URL`.
+- Para desenvolvimento, copie `portal/.env.example` para `portal/.env.local` com a URL e a chave publicável de um projeto separado. Somente nele use `http://localhost:5173/` e os retornos `http://localhost:5173/auth/callback` e `http://localhost:5173/auth/callback/convite/*`. Na pasta `portal`, rode `pnpm install --frozen-lockfile` e `pnpm dev`.
+
+### Verificação após salvar
+
+Abra um convite, crie a conta e abra o e-mail mais recente no celular. Confirme o cadastro e confira se o portal exibe a campanha correta antes do aceite. Para uma conta já cadastrada, tente entrar com a senha. Se a confirmação estiver pendente, use **Reenviar confirmação**. Alterar as URLs não corrige mensagens já enviadas.
 
 ## Verificações
 
