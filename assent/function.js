@@ -8,6 +8,7 @@
   const catalog = window.LimiarFichaEditor;
   const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
+  const exampleId = 'ficha-de-exemplo';
   const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
     sigil: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Z"/><path d="M5.5 12s2.6-4 6.5-4 6.5 4 6.5 4-2.6 4-6.5 4-6.5-4-6.5-4Z"/><circle cx="12" cy="12" r="1.6"/>',
@@ -113,19 +114,22 @@
 
   function initialAgent() {
     return {
-      id: 'ficha-de-exemplo',
+      id: exampleId,
       identity: { name: 'Ficha de exemplo', player: '', origin: '', class: 'Ocultista', avatar: '' },
-      attributes: { AGI: 2, FOR: 1, INT: 4, PRE: 2, VIG: 2 },
-      progress: { level: 4, pd: 4, m: 9, q: 6 },
-      resources: { hp: { current: 26 }, determination: { current: 33 } },
-      bonuses: { hp: 0, determination: 0 }, resourceRules: {}, resourceEvents: [],
-      combat: { turn: 1, spent: 0, conditions: [], used: {}, equipment: {}, initiativeBonus: 5 },
+      attributes: Object.fromEntries(Object.keys(abilities).map((key) => [key, 1])),
+      progress: { level: 1, m: 9, q: 6 },
+      bonuses: { hp: 0, determination: 0 }, resourceRules: {}, resourceEvents: [], resourceArchive: [],
       defense: { equipment: 0, others: 0 },
-      skills: Object.fromEntries(skills.map(({ key, training, others }) => [key, { training, others }])),
-      text: { protection: '', resistances: '', proficiencies: 'Armas simples' },
+      skills: Object.fromEntries(skills.map(({ key }) => [key, { training: 0, others: 0 }])),
+      text: { protection: '', resistances: '', proficiencies: '' },
       campaignId: '', description: '', appearance: '', notes: '',
       attacks: [], abilities: [], rituals: [], inventory: [], loadAdjustment: 0, loadPenalty: 2, accent: 'violeta',
     };
+  }
+
+  // Vida, Determinação, NEX e limite por turno seguem as regras da classe e do nível.
+  function freshExample() {
+    return normalizeAgent(initialAgent());
   }
 
   function normalizeEntries(raw, type) {
@@ -166,6 +170,7 @@
     for (const attr of Object.keys(abilities)) base.attributes[attr] = int(raw.attributes?.[attr], base.attributes[attr], 0, 99);
     for (const key of Object.keys(base.progress)) base.progress[key] = int(raw.progress?.[key], base.progress[key], 0, key === 'nex' ? 100 : 999);
     if (Number.isInteger(raw.progress?.nex)) base.progress.nex = raw.progress.nex;
+    if (Number.isInteger(raw.progress?.pd)) base.progress.pd = raw.progress.pd;
     for (const key of Object.keys(base.defense)) base.defense[key] = int(raw.defense?.[key], 0, -99, 99);
     for (const skill of skills) {
       base.skills[skill.key] = {
@@ -225,7 +230,7 @@
       agent.resourceArchive = Array.isArray(old?.resourceArchive) ? old.resourceArchive.filter(validResourceEvent).slice(-120) : [];
     }
     return {
-      characters: characters.length ? characters : [normalizeAgent(initialAgent())], active: saved?.active || 'ficha-de-exemplo',
+      characters: characters.length ? characters : [freshExample()], active: saved?.active || exampleId,
       campaigns: Array.isArray(saved?.campaigns) ? saved.campaigns.filter((item) => item && asText(item.name)).map((item) => ({ id: asText(item.id, 100) || makeId(), name: asText(item.name, 120), notes: asText(item.notes) })) : [],
       zoom: int(saved?.zoom, 100, 60, 120), threats: normalizeEntries(saved?.threats, 'threats'),
       history: Array.isArray(saved?.history) ? saved.history.slice(0, 120).filter((item) => item && Number.isFinite(item.total)) : [],
@@ -295,6 +300,8 @@
 
   function renderIdentity() {
     const { identity } = character;
+    const reset = $('#reset-example');
+    if (reset) reset.hidden = character.cloud || character.id !== exampleId;
     $('#character-title').textContent = identity.name;
     $('#campaign-name').textContent = campaignFor()?.name || 'Vincular campanha';
     $('#account-avatar').textContent = Array.from((window.LimiarPlatform?.user?.name || state.profile).trim() || 'L')[0].toUpperCase();
@@ -1089,6 +1096,28 @@
     if (location.hash.startsWith('#convite=')) readTableLink();
   }
 
+  function resetExample() {
+    const example = character;
+    if (example.cloud || example.id !== exampleId) return;
+    const linked = () => state.liveSessions[exampleId] || pausedSessions[exampleId];
+    if (linked()) return toast('Este exemplo está vinculado a uma mesa e não pode ser reiniciado.', true);
+    confirmAction('Reiniciar ficha de exemplo?', `As alterações em “${example.identity.name}” e suas rolagens individuais serão apagadas. A ficha volta ao nível 1. As outras fichas e as campanhas serão preservadas.`, () => {
+      const index = state.characters.indexOf(example);
+      if (index < 0 || character !== example || linked()) throw new Error('A ficha mudou. Abra o exemplo novamente.');
+      state.characters[index] = freshExample();
+      state.history = state.history.filter((roll) => roll.context !== exampleId);
+      showTrainedOnly = showFavoriteSkills = false;
+      $('[data-action="skill-favorites"]').setAttribute('aria-pressed', 'false');
+      $('#sheet-skill-search').value = '';
+      for (const selector of ['#sheet-skill-attr', '#sheet-skill-rank', '#sheet-skill-order']) $(selector).selectedIndex = 0;
+      inventoryFilter = { search: '', category: '', favorite: false };
+      for (const key of Object.keys(tabs)) tabScroll.delete(`${exampleId}:${key}`);
+      openAgent(exampleId);
+      saveNow();
+      toast('Ficha de exemplo reiniciada.');
+    });
+  }
+
   function newAgent(onExit) {
     if (saveTimer !== undefined) saveNow();
     pausePlayer();
@@ -1105,13 +1134,9 @@
       fresh.attributes = values.attributes;
       fresh.trainingPlan = mechanics.validateTrainingPlan({ selected: values.trained, origin: values.originSkills }, values.className, values.attributes.INT);
       fresh.skills = Object.fromEntries(skills.map(({ key }) => [key, { training: 0, manualTraining: 0, others: 0 }]));
-      fresh.progress = { level: 1, m: 9, q: 6 };
       for (const key of ['appearance', 'personality', 'description', 'notes']) fresh[key] = values[key];
       if (values.chosenAbility) fresh.abilities = [motor.ability({ id: makeId(), ...values.chosenAbility }, rituals.rich, rituals.fromPlain)];
-      delete fresh.resources;
-      delete fresh.combat;
       mergeResourceSheet(fresh, rules.normalizeResourceSheet(fresh));
-      fresh.text.proficiencies = '';
       fresh.campaignId = '';
       if (window.LimiarPlatform?.user) await window.LimiarPlatform.createAgent(fresh);
       else { state.characters.push(fresh); openAgent(fresh.id); }
@@ -1740,6 +1765,7 @@
     page: (next) => next === 'campanhas' && window.LimiarPlatform?.user ? window.LimiarPlatform.openCampaigns() : openPage(next),
     agent: openAgent,
     'agent-new': newAgent,
+    'reset-example': resetExample,
     'live-table': manageTable,
     'create-control': createControl,
     'encounter-command': encounterCommand,
@@ -1778,7 +1804,7 @@
       state.characters = state.characters.filter(({ id }) => id !== character.id);
       delete state.liveSessions[character.id];
       delete pausedSessions[character.id];
-      if (!state.characters.length) state.characters.push(initialAgent());
+      if (!state.characters.length) state.characters.push(freshExample());
       openAgent(state.characters[0].id); openPage('agentes');
     }),
     identity: editIdentity,
@@ -2033,7 +2059,7 @@
       const session = state.liveSessions[id];
       if (session?.platform) { session.queue.length = 0; persistCloudQueue(session); delete state.liveSessions[id]; }
       state.characters = state.characters.filter((agent) => agent.id !== id || !agent.cloud);
-      if (!state.characters.length) state.characters = [normalizeAgent(initialAgent())];
+      if (!state.characters.length) state.characters = [freshExample()];
       if (character.id === id) { stopPlayerSocket?.(); character = state.characters[0]; state.active = character.id; }
       scheduleSave();
     },
@@ -2069,7 +2095,7 @@
       if (masterView?.platform) { stopMasterSocket?.(); masterView = null; }
       if (dialog.open) { dialog.close(); dialog.replaceChildren(); }
       state.characters = state.characters.filter((agent) => !agent.cloud);
-      if (!state.characters.length) state.characters.push(initialAgent());
+      if (!state.characters.length) state.characters.push(freshExample());
       for (const [id, session] of Object.entries(state.liveSessions)) if (session.platform) delete state.liveSessions[id];
       if (character.cloud) { character = state.characters[0]; state.active = character.id; renderAll(); }
       scheduleSave();

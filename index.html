@@ -21,7 +21,7 @@
   <script src="assent/criacao.js" defer></script>
   <script src="assent/armas.js" defer></script>
   <script src="assent/ficha-editor.js" defer></script>
-  <script src="assent/function.js" defer></script>
+  <script src="assent/function.js?v=exemplo-1" defer></script>
   <script src="assent/temas.js" defer></script>
   <script src="assent/personalizacao.js" defer></script>
   <script src="assent/bestiario.js" defer></script>
@@ -58,10 +58,11 @@
       <div class="breadcrumb"><button class="plain-button" data-action="page" data-value="agentes"><span data-icon="users"></span> Agentes</button><span data-icon="chevron-right"></span><span>Ficha de personagem</span></div>
       <div class="sheet-heading">
         <div>
-          <h1 id="character-title">NA</h1>
+          <h1 id="character-title">Ficha de exemplo</h1>
           <button type="button" class="campaign-chip" id="campaign-chip" data-action="page" data-value="campanhas"><span data-icon="map"></span><span id="campaign-name"></span><span data-icon="arrow-up-right"></span></button>
         </div>
         <div class="sheet-actions">
+          <button type="button" class="button" id="reset-example" data-action="reset-example" hidden><span data-icon="undo"></span>Reiniciar teste</button>
           <button type="button" class="button" data-action="live-table"><span data-icon="users"></span>Mesa ao vivo</button>
           <button type="button" class="button outline-accent" data-action="theme"><span data-icon="palette"></span>Personalização</button>
           <button type="button" class="button" data-action="share"><span data-icon="share"></span>Compartilhar</button>

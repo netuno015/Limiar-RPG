@@ -9,6 +9,21 @@ const { createLimiarServer } = require('../server.cjs');
 const site = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 const launchOptions = process.env.LIMIAR_BROWSER ? { executablePath: process.env.LIMIAR_BROWSER } : {};
 
+// Os cenários com gastos maiores de PD e progressão usam uma ficha já salva.
+async function savedLevelFour(page) {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('limiar-rpg-v1')) return;
+    const agent = {
+      id: 'ficha-de-exemplo',
+      identity: { name: 'Ficha de exemplo', class: 'Ocultista' },
+      attributes: { AGI: 2, FOR: 1, INT: 4, PRE: 2, VIG: 2 },
+      progress: { level: 4, pd: 4, m: 9, q: 6 },
+      skills: { ocultismo: { training: 5, others: 2 }, reflexos: { training: 5, others: 0 } },
+    };
+    localStorage.setItem('limiar-rpg-v1', JSON.stringify({ characters: [agent], active: agent.id }));
+  });
+}
+
 const isRealtime = (url) => /\/(?:mesa\.js|live|events|presence|mesa|connection|rolls|combat|actions|revelations|presence-threat|tables|sheets|session)(?:\/|\?|$)/.test(new URL(url).pathname) && !url.includes('/campanhas/');
 
 test('login com eventos fora do ar, ressincronização de Vida e PD e repetição segura de rolagem', async () => {
@@ -164,7 +179,7 @@ test('WebSocket recupera a mesa após reinício com alteração pendente', async
     await player.getByLabel('Nome da mesa').fill('Retorno');
     await player.getByRole('button', { name: 'Criar mesa', exact: true }).click();
     await gm.goto(await player.getByLabel('Link do mestre · acesso de leitura').inputValue());
-    await gm.getByText(/Vida 26\/26/).waitFor();
+    await gm.getByText(/Vida 13\/13/).waitFor();
     await player.getByRole('button', { name: 'Fechar', exact: true }).click();
     await player.locator('[data-state=connected]').waitFor();
     await app.close();
@@ -176,7 +191,7 @@ test('WebSocket recupera a mesa após reinício com alteração pendente', async
     app.server.listen(port, '127.0.0.1');
     await once(app.server, 'listening');
     await player.locator('[data-state=connected]').waitFor({ timeout: 15000 });
-    await gm.getByText(/Vida 25\/26/).waitFor();
+    await gm.getByText(/Vida 12\/13/).waitFor();
     const health = await (await gm.request.get(origin + '/health')).json();
     assert.equal(health.connections.websocket, 2);
   } finally {
@@ -370,6 +385,7 @@ test('edita, salva e conjura versões de ritual com dados e DT independentes', a
   const browser = await chromium.launch(launchOptions);
   try {
     const page = await browser.newPage();
+    await savedLevelFour(page);
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -472,10 +488,60 @@ test('aplica e remove uma habilidade e o bônus de um item IV com carga inteira'
   } finally { await browser.close(); }
 });
 
+test('a ficha de exemplo começa limpa e pode ser reiniciada sem alterar as demais fichas', async () => {
+  const browser = await chromium.launch(launchOptions);
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(site);
+    const sample = () => page.evaluate(() => window.LimiarHost.localAgents().find(agent => agent.id === 'ficha-de-exemplo'));
+    const reset = page.getByRole('button', { name: 'Reiniciar teste', exact: true });
+    await reset.waitFor();
+    const clean = await sample();
+    assert.equal(clean.progress.level, 1);
+    assert.equal(clean.progress.nex, 5);
+    assert.equal(clean.progress.pd, 1);
+    assert.deepEqual(Object.values(clean.attributes), [1, 1, 1, 1, 1]);
+    assert.equal(Object.keys(clean.skills).length, 28);
+    assert.ok(Object.values(clean.skills).every(skill => skill.training === 0 && skill.others === 0));
+    assert.equal(clean.combat.initiativeBonus, 0);
+    assert.equal(clean.combat.spent, 0);
+    assert.equal(clean.text.proficiencies, '');
+    assert.equal(clean.resources.hp.current, 13);
+    assert.equal(clean.resources.determination.current, 5);
+    for (const key of ['abilities', 'attacks', 'inventory', 'rituals', 'resourceEvents', 'resourceArchive']) assert.deepEqual(clean[key], []);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.getByRole('button', { name: 'Configurações da ficha' }).click();
+    await page.getByRole('button', { name: 'Duplicar ficha' }).click();
+    await page.getByRole('heading', { name: 'Ficha de exemplo (cópia)' }).waitFor();
+    assert.equal(await reset.isVisible(), false);
+    await page.getByRole('button', { name: 'Diminuir Vida em 5' }).click();
+    await page.evaluate(() => window.LimiarHost.openLocal('ficha-de-exemplo'));
+    await page.getByRole('button', { name: 'Diminuir Vida em 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Rolar Força, valor 1' }).click();
+    await reset.click();
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    assert.equal((await sample()).resources.hp.current, 12);
+    await reset.click();
+    await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await page.reload();
+    await reset.waitFor();
+    assert.deepEqual(await sample(), clean);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('limiar-rpg-v1')));
+    assert.equal(saved.characters.length, 2);
+    assert.equal(saved.characters.find(agent => agent.id !== clean.id).resources.hp.current, 8);
+    assert.equal(saved.history.length, 0);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+
 test('abre a ficha, aplica regras, edita, rola dados e reabre alterações', async () => {
   const browser = await chromium.launch(launchOptions);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await savedLevelFour(page);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(site);
@@ -570,6 +636,7 @@ test('atualiza a barra ao subir Vigor com Vida ferida e mantém o histórico ao 
   const browser = await chromium.launch(launchOptions);
   try {
     const page = await browser.newPage();
+    await savedLevelFour(page);
     await page.goto(site);
     await page.getByRole('button', { name: 'Editar Vida, 26 de 26' }).click();
     await page.getByLabel('Valor atual').fill('10');
@@ -599,6 +666,7 @@ test('sincroniza a barra do jogador com o painel de leitura do mestre', async ()
   try {
     browser = await chromium.launch(launchOptions);
     const player = await browser.newPage();
+    await savedLevelFour(player);
     await player.goto(url);
     await player.getByRole('button', { name: 'Mesa ao vivo', exact: true }).click();
     await player.getByLabel('Nome da mesa', { exact: true }).fill('Mesa de ensaio');
@@ -632,6 +700,7 @@ test('controla o encontro no navegador e renova o turno do agente conectado', as
   try {
     browser = await chromium.launch(launchOptions);
     const player = await browser.newPage();
+    await savedLevelFour(player);
     await player.goto(url);
     await player.getByRole('button', { name: 'Mesa ao vivo', exact: true }).click();
     await player.getByLabel('Nome da mesa', { exact: true }).fill('Mesa de encontro');
@@ -686,7 +755,7 @@ test('consome um item e atualiza estoque, carga e Vida no modo local', async () 
     await page.getByLabel('Dano recebido').fill('7');
     await page.getByLabel('Redução de dano').fill('2');
     await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
-    await page.getByRole('button', { name: 'Editar Vida, 21 de 26' }).waitFor();
+    await page.getByRole('button', { name: 'Editar Vida, 8 de 13' }).waitFor();
     await page.getByRole('tab', { name: 'Inventário' }).click();
     await page.getByRole('button', { name: 'Novo item' }).click();
     await page.getByLabel('Nome', { exact: true }).fill('Kit médico');
@@ -698,7 +767,7 @@ test('consome um item e atualiza estoque, carga e Vida no modo local', async () 
     await page.getByRole('button', { name: 'Usar', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
     await page.getByText('Carga 0 / 5').waitFor();
-    await page.getByRole('button', { name: 'Editar Vida, 24 de 26' }).waitFor();
+    await page.getByRole('button', { name: 'Editar Vida, 11 de 13' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Usar', exact: true }).count(), 0);
   } finally { await browser.close(); }
 });

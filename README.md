@@ -6,6 +6,8 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supaba
 
 ## Editor local
 
+A [ficha de exemplo](https://netuno015.github.io/Limiar-RPG/?local=1) começa no nível 1, como Ocultista, com todos os atributos em 1, Vida e Determinação cheias, sem treinamentos, bônus ou itens. Para repetir o teste, use **Reiniciar teste** e confirme. Se quiser guardar a versão editada, use **Configurações da ficha → Duplicar ficha** antes de reiniciar o exemplo. Fichas vinculadas a uma mesa ficam protegidas contra reinício.
+
 O [relatório técnico](RELATORIO-TECNICO.md) reúne auditoria, alterações no banco, testes e medições.
 
 A atualização de campanhas e ameaças está descrita no [relatório de campanhas e bestiário](RELATORIO-CAMPANHAS-E-AMEACAS.md).
