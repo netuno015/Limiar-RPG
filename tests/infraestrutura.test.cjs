@@ -62,6 +62,21 @@ async function start(t, options = {}) {
   return { get, post };
 }
 
+test('a ficha e as rotas de campanha entregam os ícones da aba, inclusive no endereço padrão', async (t) => {
+  const { get } = await start(t);
+  for (const page of ['/', '/campanhas/11111111-1111-1111-1111-111111111111/mesa']) {
+    const html = await (await get(page)).text();
+    const paths = [...html.matchAll(/rel="icon" href="([^"]+)"/g)].map((match) => new URL(match[1], 'http://localhost' + page).pathname);
+    assert.deepEqual(paths, ['/assent/aba/favicon.ico', '/assent/aba/limiar-aba.svg']);
+  }
+  for (const path of ['/favicon.ico', '/assent/aba/favicon.ico', '/assent/aba/limiar-aba.svg']) {
+    const response = await get(path);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), path.endsWith('.ico') ? /^image\/x-icon/ : /^image\/svg\+xml/);
+    assert.ok((await response.arrayBuffer()).byteLength > 0);
+  }
+});
+
 test('saúde separa API, banco, autenticação, mesa e e-mail sem registrar dados privados', async (t) => {
   const logs = [];
   const { get, post } = await start(t, { mailer: async () => { throw new Error('privado'); }, log: (entry) => logs.push(entry) });

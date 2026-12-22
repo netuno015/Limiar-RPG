@@ -35,6 +35,9 @@ const staticFiles = new Map(Object.entries({
   '/assent/criacao.js': ['assent/criacao.js', 'text/javascript; charset=utf-8'], '/assent/plataforma.css': ['assent/plataforma.css', 'text/css; charset=utf-8'],
   '/assent/retrato.jpg': ['assent/retrato.jpg', 'image/jpeg'], '/assent/horror.jpg': ['assent/horror.jpg', 'image/jpeg'],
   '/assent/limiar.webp': ['assent/limiar.webp', 'image/webp'],
+  '/assent/aba/limiar-aba.svg': ['assent/aba/limiar-aba.svg', 'image/svg+xml; charset=utf-8'],
+  '/assent/aba/favicon.ico': ['assent/aba/favicon.ico', 'image/x-icon'],
+  '/favicon.ico': ['assent/aba/favicon.ico', 'image/x-icon'],
   '/assent/limiar.svg': ['assent/limiar.svg', 'image/svg+xml; charset=utf-8'],
   '/assent/ameacas.js': ['assent/ameacas.js', 'text/javascript; charset=utf-8'],
   '/assent/bestiario.js': ['assent/bestiario.js', 'text/javascript; charset=utf-8'],
@@ -133,8 +136,7 @@ function createLimiarServer({ filename = ':memory:', log = () => {}, mailer = cr
       return response.end();
     }
     const campaignPage = /^\/campanhas(?:\/[a-f0-9-]{36}(?:\/(?:agentes|jogadores|ameacas|mesa|notas|historico|configuracoes))?)?\/?$/.test(pathname);
-    if ((method === 'GET' || method === 'HEAD') && (campaignPage || staticFiles.has(pathname) || pathname === '/favicon.ico')) {
-      if (pathname === '/favicon.ico') { response.writeHead(204, headers); return response.end(); }
+    if ((method === 'GET' || method === 'HEAD') && (campaignPage || staticFiles.has(pathname))) {
       const [file, type] = staticFiles.get(campaignPage ? '/' : pathname);
       const filePath = path.join(__dirname, file);
       const stat = statSync(filePath, { throwIfNoEntry: false });

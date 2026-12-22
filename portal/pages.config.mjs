@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
+import defaults from './vite.config.mjs'
 
 // A URL e a chave publicável identificam o cliente. A autorização é feita pelo PostgreSQL.
 export default {
+  ...defaults,
   base: '/Limiar-RPG/conta/',
   // Mantenha o nome estável no Git e invalide o cache do navegador a cada mudança.
   plugins: [{

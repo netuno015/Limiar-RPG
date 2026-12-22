@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Limiar</title>
+  <style>
+    svg { color: #8151ca }
+    @media (prefers-color-scheme: light) { svg { color: #552792 } }
+    @media (prefers-color-scheme: dark) { svg { color: #f5efff } }
+  </style>
+  <g fill="currentColor">
+    <ellipse cx="16" cy="3.5" rx="5.2" ry="1.9" stroke="currentColor" fill="none" stroke-width="1.7"/>
+    <path id="wing" d="M.2 4Q3.4 7.6 7.5 9.6C11.1 11.1 8 16.8 13.1 17.7L13.3 22.9 10.7 20.7 8 23 8.8 19.6 5 21.3 7.1 18.7Q4.2 19 2.4 16.7L8 16Q3.5 15.6 1.1 11L8.1 14Q1.2 9.9.2 4Z"/>
+    <use href="#wing" transform="translate(32 0) scale(-1 1)"/>
+    <path d="M16 6.7 18 8.6 17.2 12.8 19.7 12.3 20.8 13.8 19.6 15.3 17.6 15V26L16 31.6 14.4 26V15L12.4 15.3 11.2 13.8 12.3 12.3 14.8 12.8 14 8.6Z"/>
+  </g>
+</svg>

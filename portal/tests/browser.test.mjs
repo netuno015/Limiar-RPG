@@ -25,6 +25,11 @@ test('o HTML do Pages referencia a versão compilada do portal e restringe conex
   const css = await readFile(new URL('../../conta/assets/index.css', import.meta.url), 'utf8')
   const styleVersion = createHash('sha256').update(css.replaceAll('\r\n', '\n')).digest('hex').slice(0, 16)
   assert.ok(html.includes(base + '/assets/index.css?v=' + styleVersion + '"'))
+  for (const icon of ['favicon.ico', 'limiar-aba.svg']) {
+    assert.ok(html.includes(`rel="icon" href="${base}/${icon}"`))
+    assert.deepEqual(await readFile(new URL('../../conta/' + icon, import.meta.url)),
+      await readFile(new URL('../../assent/aba/' + icon, import.meta.url)))
+  }
   assert.doesNotMatch(html, /localhost|127\.0\.0\.1/)
 })
 
@@ -52,10 +57,11 @@ async function session(t, options = {}) {
     if (url.origin === origin) {
       const path = url.pathname.slice(base.length)
       const files = {
-        '/':'conta/index.html', '/assets/portal.js':'conta/assets/portal.js', '/assets/index.css':'conta/assets/index.css',
+        '/':'conta/index.html', '/favicon.ico':'conta/favicon.ico', '/limiar-aba.svg':'conta/limiar-aba.svg',
+        '/assets/portal.js':'conta/assets/portal.js', '/assets/index.css':'conta/assets/index.css',
         '/assets/limiar.webp':'conta/assets/limiar.webp', '/assets/limiar.svg':'conta/assets/limiar.svg'
       }
-      const types = { js:'text/javascript', css:'text/css', webp:'image/webp', svg:'image/svg+xml' }
+      const types = { js:'text/javascript', css:'text/css', webp:'image/webp', svg:'image/svg+xml', ico:'image/x-icon' }
       const file = files[path]
       if (!file && !url.pathname.startsWith(base + '/')) { unexpected.push(url.pathname); return route.abort() }
       return route.fulfill({
