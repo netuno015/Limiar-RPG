@@ -34,6 +34,8 @@ const staticFiles = new Map(Object.entries({
   '/assent/personalizacao.css': ['assent/personalizacao.css', 'text/css; charset=utf-8'],
   '/assent/criacao.js': ['assent/criacao.js', 'text/javascript; charset=utf-8'], '/assent/plataforma.css': ['assent/plataforma.css', 'text/css; charset=utf-8'],
   '/assent/retrato.jpg': ['assent/retrato.jpg', 'image/jpeg'], '/assent/horror.jpg': ['assent/horror.jpg', 'image/jpeg'],
+  '/assent/limiar.webp': ['assent/limiar.webp', 'image/webp'],
+  '/assent/limiar.svg': ['assent/limiar.svg', 'image/svg+xml; charset=utf-8'],
   '/assent/ameacas.js': ['assent/ameacas.js', 'text/javascript; charset=utf-8'],
   '/assent/bestiario.js': ['assent/bestiario.js', 'text/javascript; charset=utf-8'],
   '/assent/bestiario.css': ['assent/bestiario.css', 'text/css; charset=utf-8'],

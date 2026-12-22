@@ -22,6 +22,9 @@ test('o HTML do Pages referencia a versão compilada do portal e restringe conex
   const js = await readFile(new URL('../../conta/assets/portal.js', import.meta.url), 'utf8')
   const version = createHash('sha256').update(js.replaceAll('\r\n', '\n')).digest('hex').slice(0, 16)
   assert.ok(html.includes(base + '/assets/portal.js?v=' + version + '"'))
+  const css = await readFile(new URL('../../conta/assets/index.css', import.meta.url), 'utf8')
+  const styleVersion = createHash('sha256').update(css.replaceAll('\r\n', '\n')).digest('hex').slice(0, 16)
+  assert.ok(html.includes(base + '/assets/index.css?v=' + styleVersion + '"'))
   assert.doesNotMatch(html, /localhost|127\.0\.0\.1/)
 })
 
@@ -48,12 +51,16 @@ async function session(t, options = {}) {
     const url = new URL(req.url())
     if (url.origin === origin) {
       const path = url.pathname.slice(base.length)
-      const files = { '/':'conta/index.html', '/assets/portal.js':'conta/assets/portal.js', '/assets/index.css':'conta/assets/index.css' }
+      const files = {
+        '/':'conta/index.html', '/assets/portal.js':'conta/assets/portal.js', '/assets/index.css':'conta/assets/index.css',
+        '/assets/limiar.webp':'conta/assets/limiar.webp', '/assets/limiar.svg':'conta/assets/limiar.svg'
+      }
+      const types = { js:'text/javascript', css:'text/css', webp:'image/webp', svg:'image/svg+xml' }
       const file = files[path]
       if (!file && !url.pathname.startsWith(base + '/')) { unexpected.push(url.pathname); return route.abort() }
       return route.fulfill({
         status: file ? 200 : 404,
-        contentType: file?.endsWith('.js') ? 'text/javascript' : file?.endsWith('.css') ? 'text/css' : 'text/html',
+        contentType: types[file?.split('.').at(-1)] || 'text/html',
         body: await readFile(new URL('../../' + (file || '404.html'), import.meta.url))
       })
     }
@@ -119,6 +126,24 @@ async function session(t, options = {}) {
   })
   return { page, calls, redirects }
 }
+
+test('a marca do portal carrega em tela estreita, sem fundo opaco ou recursos externos', async t => {
+  const { page } = await session(t)
+  await page.setViewportSize({ width: 320, height: 700 })
+  await page.goto(root + '/')
+  const brand = page.getByRole('link', { name: 'Limiar RPG', exact: true })
+  const images = await brand.locator('img').evaluateAll(async nodes => {
+    await Promise.all(nodes.map(node => node.decode()))
+    return nodes.map(node => [node.alt, node.naturalWidth > 0])
+  })
+  assert.deepEqual(images, [['', true], ['LIMIAR', true]])
+  assert.equal(await brand.evaluate(node => node.getBoundingClientRect().right <= innerWidth), true)
+  assert.equal(await brand.locator('.brand-mark').evaluate(node => {
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.drawImage(node, 0, 0)
+    return ctx.getImageData(0, 0, 1, 1).data[3]
+  }), 0)
+})
 
 async function login(page) {
   await page.getByLabel('E-mail').fill(user.email)

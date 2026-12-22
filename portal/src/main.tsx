@@ -7,6 +7,8 @@ import { Sheet, Sheets } from './Sheets'
 import { base, portalUrl } from './paths'
 import { readReturn, isReturnFragment } from './return'
 import { supabase } from './supabase'
+import emblem from '../../assent/limiar.webp?no-inline'
+import wordmark from '../../assent/limiar.svg?no-inline'
 import './style.css'
 
 const authReturn = readReturn()
@@ -57,10 +59,8 @@ function Portal() {
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter basename={base || '/'}>
     <header><Link className="brand" to="/" aria-label="Limiar RPG">
-      <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
-        <path d="M24 2 44 36H4ZM24 46 4 12h40Z" /><circle cx="24" cy="24" r="14"/>
-        <path d="m24 16 5 8-5 8-5-8Z" fill="currentColor" />
-      </svg> LIMIAR <small>RPG</small>
+      <img className="brand-mark" src={emblem} alt="" width="84" height="84" />
+      <span><img className="brand-name" src={wordmark} alt="LIMIAR" width="168" height="45" /><small>RPG</small></span>
     </Link></header>
     <main><Portal />
       {base === '/Limiar-RPG/conta' && <a className="local" href="/Limiar-RPG/?local=1">Abrir editor de fichas locais</a>}

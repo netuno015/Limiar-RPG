@@ -84,7 +84,8 @@ dialog:has(.weapon-form), dialog:has(.protections-grid) { width: min(calc(100% -
 [data-limiar-theme] .button:not(.primary), [data-limiar-theme] :is(.zoom-control, .avatar-button, .campaign-chip) { background-color: color-mix(in srgb, var(--theme-button) var(--alpha-button), transparent); border-color: var(--line); color: var(--text); }
 [data-limiar-theme] .button.primary { background: color-mix(in srgb, var(--theme-primary) var(--alpha-button), var(--theme-button)); color: var(--action-ink, #101015); border-color: var(--line); }
 [data-limiar-theme] .button:hover { border-color: var(--theme-highlight); }
-[data-limiar-theme] :is(.panel-title h2, .brand-mark) .icon { color: var(--theme-icon); opacity: var(--alpha-icon); }
+[data-limiar-theme] .panel-title h2 .icon { color: var(--theme-icon); opacity: var(--alpha-icon); }
+[data-limiar-theme] .brand-mark { opacity: var(--alpha-icon); }
 [data-limiar-theme] :is(.field input:not([type="checkbox"]), .field select, .field textarea, .text-input, .dice-form, .inline-form) { background: color-mix(in srgb, var(--theme-card) var(--alpha-form), transparent); color: var(--text); border-color: var(--line); }
 [data-limiar-theme] dialog { background: color-mix(in srgb, var(--theme-card) var(--alpha-modal), transparent); border-color: var(--line); box-shadow: 0 18px 80px var(--theme-shadow); }
 [data-limiar-theme] .resource.hp { --resource-color: var(--theme-health); --resource-tint: color-mix(in srgb, var(--theme-health) 42%, var(--theme-card)); }

@@ -90,7 +90,10 @@
 .platform-skeleton i { height: 50px; border-radius: 6px; background: linear-gradient(90deg, var(--panel) 10%, var(--line), var(--panel) 80%); background-size: 200%; animation: pulsing 1.5s linear infinite; }
 @keyframes pulsing { to { background-position: -200%; } }
 .account-layout { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(280px, 1fr); max-width: 780px; margin: 20px auto; overflow: hidden; }
-.account-art { min-height: 315px; background: linear-gradient(90deg, #160e23c2, #20153442), url('horror.jpg') center / cover; display: flex; align-items: flex-end; gap: 10px; padding: 23px; font-size: 26px; letter-spacing: .14em; }
+.account-art { min-height: 315px; background: linear-gradient(0deg, #160e23ea, #20153442), url('horror.jpg') center / cover; display: flex; flex-direction: column; justify-content: flex-end; padding: 23px; }
+.account-art .brand { gap: 3%; }
+.account-art .brand-mark { width: 31%; }
+.account-art .brand-name { width: 62%; }
 .account-body { padding: clamp(15px, 4vw, 32px); }
 .account-body h1 { font-size: clamp(25px, 4vw, 37px); }
 .account-body .action-row { margin-top: 12px; }

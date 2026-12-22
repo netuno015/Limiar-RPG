@@ -9,9 +9,13 @@ export default {
     apply: 'build',
     transformIndexHtml(html, { bundle }) {
       const entry = bundle['assets/portal.js']
+      const styles = bundle['assets/index.css']
       if (entry?.type !== 'chunk') throw new Error('Arquivo do portal ausente no build.')
+      if (styles?.type !== 'asset') throw new Error('Estilos do portal ausentes no build.')
       const version = createHash('sha256').update(entry.code).digest('hex').slice(0, 16)
+      const styleVersion = createHash('sha256').update(styles.source).digest('hex').slice(0, 16)
       return html.replace('assets/portal.js"', `assets/portal.js?v=${version}"`)
+        .replace('assets/index.css"', `assets/index.css?v=${styleVersion}"`)
         .replace(' http://localhost:* http://127.0.0.1:*', '')
     }
   }],

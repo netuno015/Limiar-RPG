@@ -9,11 +9,15 @@
 }
 * { box-sizing: border-box }
 body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse 55% 45% at 50% 0%, #37295288, transparent) }
-header { display: flex; justify-content: center; padding: 32px 20px 26px; border-bottom: 1px solid #ffffff0c }
+header { display: flex; justify-content: center; padding: 18px 20px; border-bottom: 1px solid #ffffff0c }
 .brand, nav, .actions, .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center }
-.brand { color: #fcfbff; font-size: 21px; font-weight: 750; letter-spacing: .2em; gap: 8px }
-.brand svg { color: var(--accent); width: 40px; margin-right: 6px }
-.brand small { letter-spacing: .14em; font-size: 11px; color: var(--accent) }
+.brand { gap: 7px; flex-wrap: nowrap; color: #fcfbff }
+.brand img { display: block; height: auto }
+.brand-mark { width: clamp(68px, 20vw, 84px); margin-block: 4px -4px; filter: drop-shadow(0 0 .5px #ffffff90) }
+.brand-name { width: clamp(136px, 40vw, 168px) }
+.brand small { display: flex; align-items: center; gap: 10px; padding: 2px 4px 0; letter-spacing: .36em; font: 600 11px/1.25 monospace; color: var(--accent) }
+.brand small::before, .brand small::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, currentColor); opacity: .6 }
+.brand small::after { transform: rotate(180deg) }
 .brand:hover { text-decoration: none }
 .local { text-align: center; font-size: .875rem; color: var(--muted); margin-block: 12px }
 main { width: min(920px, 100% - 36px); margin: 0 auto; padding: 24px 0 64px; display: grid; grid-template-columns: minmax(0,1fr); gap: 22px }

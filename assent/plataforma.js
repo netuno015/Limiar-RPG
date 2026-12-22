@@ -311,7 +311,7 @@
     const register = authMode === 'register';
     const reset = ['reset', 'confirm'].includes(authMode);
     const password = login || register || reset;
-    root.innerHTML = `${backToSheet()}<section class="account-layout panel"><div class="account-art"><span class="brand-mark">${host.icon('sigil')}</span><strong>LIMIAR</strong></div><div class="account-body"><h1>${heading}</h1>${pendingInvite() ? '<p>Entre para continuar o convite.</p>' : ''}${message ? `<p class="platform-message" role="status">${esc(message)}</p>` : ''}${errorBox()}
+    root.innerHTML = `${backToSheet()}<section class="account-layout panel"><div class="account-art"><div class="brand"></div></div><div class="account-body"><h1>${heading}</h1>${pendingInvite() ? '<p>Entre para continuar o convite.</p>' : ''}${message ? `<p class="platform-message" role="status">${esc(message)}</p>` : ''}${errorBox()}
       <form data-platform-form="auth" class="platform-form">${register ? host.field('name', 'Nome de usuário', '', 'text', { required: true, wide: true }) : ''}${!reset ? host.field('email', 'E-mail', '', 'email', { required: true, wide: true }) : ''}
       ${password ? `<div class="field"><label for="account-password">Senha</label><span class="password-row"><input id="account-password" type="password" name="password" class="text-input" maxlength="128" ${login ? 'autocomplete="current-password"' : 'minlength="12" autocomplete="new-password"'} required>${button('Mostrar', 'toggle-password')}</span></div>` : ''}
       ${register || reset ? '<label class="field"><span>Confirmar senha</span><input class="text-input" type="password" name="confirm" minlength="12" maxlength="128" autocomplete="new-password" required></label><p data-password-feedback class="form-error" aria-live="polite"></p>' : ''}
@@ -320,6 +320,8 @@
       <div class="action-row">${login ? `${button('Criar conta', 'auth-mode', 'register')}${button('Esqueci minha senha', 'auth-mode', 'forgot')}${button('Confirmar e-mail', 'auth-mode', 'resend')}` : button('Voltar ao login', 'auth-mode', 'login')}</div>
       ${login ? `<div class="action-row">${providers.map((provider) => button(`Entrar com ${provider === 'google' ? 'Google' : 'Discord'}`, 'oauth', provider)).join('')}</div>` : ''}
       ${!mail ? '<p class="play-note">O envio de e-mail depende da configuração do servidor.</p>' : ''}</div></section>`;
+    const signature = root.querySelector('.account-art .brand');
+    for (const image of document.querySelectorAll('.topbar .brand img')) signature.append(image.cloneNode());
   }
 
   function drawProfile() {
