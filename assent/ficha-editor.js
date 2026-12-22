@@ -57,49 +57,129 @@
     return motor.requirements({ level: Number(input[`${prefix}level`]), nex: Number(input[`${prefix}nex`]), attribute: input[`${prefix}attribute`], value: Number(input[`${prefix}value`]), notes: input[`${prefix}notes`] });
   }
 
-  function effectRow(host, effect = {}, equipment = false) {
+  const effectInput = (row, name) => row.querySelector(`[name="effect-${name}"]`);
+  const skillOptions = mechanics.skills.map(({ key, name }) => [key, name]);
+  const operators = { add: '+', subtract: '−', multiply: '×' };
+
+  function effectRow(host, effect = {}, kind) {
     const { field, select, esc, makeId } = host;
-    const type = equipment ? 'attribute' : effect.target || 'attribute';
-    const target = `<label class="field"><span>Alvo do efeito</span><select name="effect-key">${[['', 'Escolha'], ...options(mechanics.attributes)].map(([id, label]) => `<option value="${id}" ${id === effect.key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>`;
-    return `<fieldset class="effect-row" data-effect-id="${effect.id || makeId()}"><legend>${equipment ? 'Bônus de atributo' : 'Efeito'}</legend><div class="form-grid">${!equipment ? select('effect-target', 'Tipo de efeito', options(motor.targets), type) : ''}${target}${!equipment ? select('effect-op', 'Operação', options(motor.operations), effect.op || 'add') : ''}${field('effect-value', equipment ? 'Bônus por aplicação' : 'Valor da modificação', effect.value ?? 1, 'number', { min: -999, max: 999, required: true })}${field('effect-limit', 'Limite de aplicações', effect.limit ?? 1, 'number', { min: 1 })}${equipment ? field('effect-ceiling', 'Limite do bônus (0 = sem limite)', effect.ceiling ?? 0, 'number') : field('effect-duration', 'Duração em turnos (0 = contínua)', effect.duration ?? 0, 'number')}${select('effect-condition', 'Condição de ativação', [['always', 'Sempre'], ['wounded', 'Quando ferido'], ...(equipment ? [] : [['equipped', 'Se a origem também estiver equipada']])], effect.condition || 'always')}<label class="checkline"><input type="checkbox" name="effect-stack" ${effect.stack ? 'checked' : ''}>Permitir acúmulo</label>${equipment ? `<label class="checkline"><input type="checkbox" name="effect-equipped" ${effect.equipped !== false ? 'checked' : ''}>Exigir que o item esteja equipado</label>` : `<label class="checkline"><input type="checkbox" name="effect-manual" ${effect.manual ? 'checked' : ''}>Ativação manual</label>`}</div><button type="button" class="button" data-effect-remove>Remover efeito</button></fieldset>`;
+    const ability = kind === 'ability';
+    const skill = kind === 'skill';
+    const id = esc(effect.id || makeId());
+    const remove = '<button type="button" class="button" data-effect-remove>Remover efeito</button>';
+    // Não converta limites antigos em adições ao abrir e salvar o editor.
+    const legacy = effect.id && (ability ? !Object.hasOwn(motor.operations, effect.op) :
+      effect.op !== 'add' || effect.duration || (skill ? effect.ceiling || effect.condition !== 'always' || effect.equipped === effect.manual :
+        effect.target !== 'attribute' || effect.manual || effect.condition === 'equipped'));
+    if (legacy) {
+      const target = mechanics.skillIndex.get(effect.key)?.name || mechanics.attributes[effect.key] || motor.targets[effect.target];
+      return `<fieldset class="effect-row" data-effect-id="${id}" data-legacy-effect><legend>Efeito antigo preservado</legend>
+        <b>${esc(target)} · ${esc(motor.operationLabel(effect.op))} ${esc(effect.value)}</b>
+        <p>Este efeito continua valendo com as regras originais. É possível mantê-lo ou removê-lo.</p>${remove}</fieldset>`;
+    }
+    const legend = ability ? 'Efeito' : skill ? 'Bônus de perícia' : 'Bônus de atributo';
+    const key = `<label class="field"><span>${skill ? 'Perícia' : 'Alvo do efeito'}</span><select name="effect-key" class="text-input"></select></label>`;
+    const operation = ability ? select('effect-op', 'Operação', options(motor.operations).map(([value, label]) => [value, `${label} (${operators[value]})`]), effect.op || 'add') : '';
+    const condition = skill ?
+      select('effect-condition', 'Condição de ativação', [['equipped', 'Equipado'], ['manual', 'Ativado manualmente']], effect.manual ? 'manual' : 'equipped') :
+      select('effect-condition', 'Condição de ativação', [['always', 'Sempre'], ['wounded', 'Quando ferido'], ...(ability ? [['equipped', 'Se a origem também estiver equipada']] : [])], effect.condition || 'always');
+    const extra = ability ? field('effect-duration', 'Duração em turnos (0 = contínua)', effect.duration ?? 0, 'number') :
+      skill ? '' : field('effect-ceiling', 'Limite do bônus (0 = sem limite)', effect.ceiling ?? 0, 'number');
+    const activation = ability ? `<label class="checkline"><input type="checkbox" name="effect-manual" ${effect.manual ? 'checked' : ''}>Ativação manual</label>` :
+      skill ? '' : `<label class="checkline"><input type="checkbox" name="effect-equipped" ${effect.equipped !== false ? 'checked' : ''}>Exigir que o item esteja equipado</label>`;
+    return `<fieldset class="effect-row" data-effect-id="${id}"><legend>${legend}</legend><div class="form-grid">
+      ${ability ? select('effect-target', 'Tipo de efeito', options(motor.targets), effect.target || 'attribute') : ''}
+      ${key}${operation}
+      ${field('effect-value', ability ? 'Valor da modificação' : skill ? 'Valor do bônus' : 'Bônus por aplicação', effect.value ?? 1, 'number', { min: -999, max: 999, required: true })}
+      ${field('effect-limit', 'Limite de aplicações', effect.limit ?? 1, 'number', { min: 1, max: 999, required: true })}
+      ${extra}${condition}
+      <label class="checkline"><input type="checkbox" name="effect-stack" ${effect.stack ? 'checked' : ''}>${skill ? 'Permitir acumulação' : 'Permitir acúmulo'}</label>${activation}
+    </div>${remove}</fieldset>`;
   }
 
-  function effectEditor(host, collection, equipment = false) {
-    return `<section class="wide" data-effects-editor="${equipment ? 'inventory' : 'ability'}"><div data-effect-rows>${(collection || []).map((item) => effectRow(host, item, equipment)).join('')}</div><button type="button" class="button outline-accent" data-effect-add>+ Adicionar efeito</button></section>`;
+  function effectEditor(host, collection = [], kind = 'ability') {
+    const skill = kind === 'skill';
+    const items = collection.filter((effect) => kind === 'ability' || (effect.target === 'skill') === skill);
+    const help = skill ? '<p>Ao equipar, os bônus automáticos entram em vigor. Para os manuais, use Ativar bônus no item. A acumulação considera a quantidade disponível até o limite de cada bônus.</p>' : '';
+    return `<section class="wide" data-effects-editor="${kind}">${help}
+      <div data-effect-rows>${items.map((item) => effectRow(host, item, kind)).join('')}</div>
+      <button type="button" class="button outline-accent" data-effect-add>${skill ? '+ Adicionar bônus de perícia' : '+ Adicionar efeito'}</button>
+      <small hidden data-effects-limit>Limite de ${motor.effectLimit} efeitos por registro atingido.</small></section>`;
   }
 
-  function wireEffects(form, host) {
+  function wireEffects(form, host, initial = []) {
+    const stored = new Map(initial.map((effect) => [effect.id, effect]));
+    const updateLimit = () => {
+      const full = form.querySelectorAll('.effect-row').length >= motor.effectLimit;
+      for (const button of form.querySelectorAll('[data-effect-add]')) button.disabled = full;
+      for (const warning of form.querySelectorAll('[data-effects-limit]')) warning.hidden = !full;
+    };
     for (const editor of form.querySelectorAll('[data-effects-editor]')) {
-      const equipment = editor.dataset.effectsEditor === 'inventory';
+      const kind = editor.dataset.effectsEditor;
       function sync(row, value) {
-        const type = row.querySelector('[name="effect-target"]')?.value || 'attribute';
-        const select = row.querySelector('[name="effect-key"]');
-        select.hidden = !['attribute', 'skill'].includes(type);
-        select.parentElement.hidden = select.hidden;
-        const values = type === 'skill' ? mechanics.skills.map(({ key, name }) => [key, name]) : options(mechanics.attributes);
+        if (row.hasAttribute('data-legacy-effect')) return;
+        const type = effectInput(row, 'target')?.value || (kind === 'skill' ? 'skill' : 'attribute');
+        const select = effectInput(row, 'key');
+        const needsKey = ['attribute', 'skill'].includes(type);
+        select.parentElement.hidden = !needsKey;
+        select.disabled = !needsKey;
+        select.required = needsKey;
+        const values = type === 'skill' ? skillOptions : options(mechanics.attributes);
         select.replaceChildren(...[['', 'Escolha'], ...values].map(([id, label]) => new Option(label, id)));
         select.value = value || '';
       }
+      function syncOperation(row) {
+        const input = effectInput(row, 'value');
+        if (!input) return;
+        const multiply = effectInput(row, 'op')?.value === 'multiply';
+        input.min = multiply ? '0' : '-999';
+        input.max = multiply ? '10' : '999';
+      }
       const rows = editor.querySelector('[data-effect-rows]');
-      const stored = editor._initialEffects || [];
-      for (const row of rows.children) sync(row, stored.find(({ id }) => id === row.dataset.effectId)?.key || row.querySelector('[name="effect-key"]').value);
-      editor.addEventListener('change', ({ target }) => { if (target.name === 'effect-target') sync(target.closest('.effect-row')); });
+      for (const row of rows.children) {
+        sync(row, stored.get(row.dataset.effectId)?.key);
+        syncOperation(row);
+      }
+      editor.addEventListener('change', ({ target }) => {
+        if (target.name === 'effect-target') sync(target.closest('.effect-row'));
+        if (target.name === 'effect-op') syncOperation(target.closest('.effect-row'));
+      });
       editor.addEventListener('click', (event) => {
         if (event.target.closest('[data-effect-remove]')) event.target.closest('.effect-row').remove();
-        if (event.target.closest('[data-effect-add]') && rows.children.length < 16) { rows.insertAdjacentHTML('beforeend', effectRow(host, {}, equipment)); sync(rows.lastElementChild); rows.lastElementChild.querySelector('select').focus(); }
+        else if (event.target.closest('[data-effect-add]') && form.querySelectorAll('.effect-row').length < motor.effectLimit) {
+          rows.insertAdjacentHTML('beforeend', effectRow(host, {}, kind));
+          sync(rows.lastElementChild);
+          rows.lastElementChild.querySelector('select').focus();
+        } else return;
+        updateLimit();
       });
     }
+    updateLimit();
   }
 
-  function readEffects(form, equipment = false) {
+  function readEffects(form, initial = []) {
+    const stored = new Map(initial.map((effect) => [effect.id, effect]));
     return motor.effects(Array.from(form.querySelectorAll('.effect-row'), (node) => {
-      const get = (key) => node.querySelector(`[name="effect-${key}"]`);
-      return { id: node.dataset.effectId, target: get('target')?.value || 'attribute', key: get('key').value, op: get('op')?.value || 'add',
-        value: Number(get('value').value), limit: Number(get('limit').value), duration: Number(get('duration')?.value || 0), ceiling: Number(get('ceiling')?.value || 0), condition: get('condition').value,
-        stack: get('stack').checked, equipped: get('equipped')?.checked ?? false, manual: get('manual')?.checked ?? false };
+      const id = node.dataset.effectId;
+      const previous = stored.get(id);
+      if (node.hasAttribute('data-legacy-effect')) {
+        if (!previous) throw new Error('Efeito antigo indisponível. Reabra o editor.');
+        return previous;
+      }
+      const get = (key) => effectInput(node, key);
+      const kind = node.closest('[data-effects-editor]').dataset.effectsEditor;
+      const skill = kind === 'skill';
+      const condition = get('condition').value;
+      const op = kind === 'ability' ? get('op').value : 'add';
+      if (!Object.hasOwn(motor.operations, op)) throw new Error('Selecione uma operação válida.');
+      if (skill && !['manual', 'equipped'].includes(condition)) throw new Error('Escolha como ativar o bônus de perícia.');
+      return { id, target: get('target')?.value || (skill ? 'skill' : 'attribute'), key: get('key').value, op,
+        value: Number(get('value').value), limit: Number(get('limit').value), duration: Number(get('duration')?.value || 0),
+        ceiling: Number(get('ceiling')?.value ?? previous?.ceiling ?? 0), condition: skill ? 'always' : condition,
+        stack: get('stack').checked, equipped: skill ? condition === 'equipped' : get('equipped')?.checked ?? previous?.equipped ?? false,
+        manual: skill ? condition === 'manual' : get('manual')?.checked ?? false };
     }));
   }
-
   function tabFields(sections) {
     return `<div class="editor-section-tabs" role="group" aria-label="Seções do editor">${sections.map(([key, title], index) => `<button class="button${index ? '' : ' primary'}" type="button" data-editor-tab="${key}" aria-pressed="${!index}">${title}</button>`).join('')}</div>${sections.map(([key, title, content], index) => `<section data-editor-section="${key}" ${index ? 'hidden' : ''} aria-label="${title}">${content}</section>`).join('')}`;
   }
@@ -123,12 +203,11 @@
     const main = `<div class="form-grid">${field('name', 'Nome da habilidade', old.name, 'text', { required: true, wide: true })}${select('category', 'Categoria', options(motor.abilityTypes), old.category || category || 'other')}${select('mode', 'Utilização', [['passive', 'Passiva'], ['active', 'Ativa']], old.mode || 'passive')}${field('cost', 'Custo em PD', old.cost ?? 0, 'number')}${field('execution', 'Execução', old.execution)}${field('duration', 'Duração', old.duration)}${requirementFields(host, 'req_', old.requirements)}${richField('description', 'Descrição', old.description, esc)}${richField('notes', 'Observações', old.notes, esc)}</div>`;
     openDialog(item ? 'Editar habilidade' : 'Nova habilidade', formShell(host, tabFields([['main', 'Habilidade', main], ['effects', 'Efeitos na ficha', effectEditor(host, old.effects)]])), (values) => {
       const form = dialog.querySelector('form');
-      save(motor.ability({ ...old, ...values, ...richValues(form), id: old.id || makeId(), cost: Number(values.cost), requirements: readRequirements(values, 'req_'), effects: readEffects(form) }, rituals.rich, rituals.fromPlain));
+      save(motor.ability({ ...old, ...values, ...richValues(form), id: old.id || makeId(), cost: Number(values.cost), requirements: readRequirements(values, 'req_'), effects: readEffects(form, old.effects) }, rituals.rich, rituals.fromPlain));
       dialog.close();
     });
     const form = dialog.querySelector('form');
-    form.querySelector('[data-effects-editor]')._initialEffects = old.effects;
-    wireTabs(form); wireRich(form); wireEffects(form, host);
+    wireTabs(form); wireRich(form); wireEffects(form, host, old.effects);
   }
 
   function editRitual(host, item, save) {
@@ -200,7 +279,7 @@
       const active = (sheet.combat.activations?.[item.id] || []).length;
       const manual = item.mode === 'active' || item.effects.some((effect) => effect.manual || effect.duration);
       const requirements = [item.requirements.level && `Nível ${item.requirements.level}`, item.requirements.nex && `NEX ${item.requirements.nex}%`, item.requirements.attribute && `${item.requirements.attribute} ${item.requirements.value}`, item.requirements.notes].filter(Boolean);
-      return `<details class="catalog-card" data-catalog-details="${esc(id)}"${detailsOpen.get(id) ? ' open' : ''}><summary><span class="catalog-glyph">${icon(item.category === 'paranormal' ? 'eye' : 'spark')}</span><span class="catalog-title"><b>${esc(item.name)}</b><small>${motor.abilityTypes[item.category]} · ${item.cost} PD · ${item.mode === 'active' ? 'Ativa' : 'Passiva'}${item.effects.length ? ' · Efeitos na ficha' : ''}${active ? ` · Ativa ×${active}` : ''}${item.favorite ? ' · ★' : ''}</small></span>${icon('chevron-right', 'catalog-arrow')}</summary><div class="catalog-card-body">${effectsSummary(host, item)}${item.description ? `<div class="catalog-rich">${rituals.rich(item.description)}</div>` : ''}<dl class="catalog-facts">${[['Requisitos', requirements.join(' · ')], ['Execução', item.execution], ['Duração', item.duration]].filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${item.effects.length ? `<ul class="effect-list">${item.effects.map((effect) => `<li>${icon(glyphs[effect.target] || 'spark')} ${motor.targets[effect.target]} ${esc(mechanics.skillIndex.get(effect.key)?.name || effect.key)} · ${motor.operations[effect.op]} ${esc(effect.value)}${effect.duration ? ` · ${effect.duration} turnos` : ''}${effect.manual ? ' · Manual' : ''}</li>`).join('')}</ul>` : ''}${item.notes ? `<div class="catalog-rich"><b>Observações</b>${rituals.rich(item.notes)}</div>` : ''}<div class="action-row">${manual ? button('Ativar habilidade', 'ability-activate', item.id, 'bolt', 'outline-accent') : ''}${active ? button('Desativar', 'ability-deactivate', item.id) : ''}${button(item.favorite ? 'Remover favorito' : 'Favoritar', 'catalog-favorite', id)}${button('Editar', 'catalog-edit', id, 'pencil')}${button('Excluir', 'entry-delete', id, 'trash')}</div></div></details>`;
+      return `<details class="catalog-card" data-catalog-details="${esc(id)}"${detailsOpen.get(id) ? ' open' : ''}><summary><span class="catalog-glyph">${icon(item.category === 'paranormal' ? 'eye' : 'spark')}</span><span class="catalog-title"><b>${esc(item.name)}</b><small>${motor.abilityTypes[item.category]} · ${item.cost} PD · ${item.mode === 'active' ? 'Ativa' : 'Passiva'}${item.effects.length ? ' · Efeitos na ficha' : ''}${active ? ` · Ativa ×${active}` : ''}${item.favorite ? ' · ★' : ''}</small></span>${icon('chevron-right', 'catalog-arrow')}</summary><div class="catalog-card-body">${effectsSummary(host, item)}${item.description ? `<div class="catalog-rich">${rituals.rich(item.description)}</div>` : ''}<dl class="catalog-facts">${[['Requisitos', requirements.join(' · ')], ['Execução', item.execution], ['Duração', item.duration]].filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${item.effects.length ? `<ul class="effect-list">${item.effects.map((effect) => `<li>${icon(glyphs[effect.target] || 'spark')} ${motor.targets[effect.target]} ${esc(mechanics.skillIndex.get(effect.key)?.name || effect.key)} · ${motor.operationLabel(effect.op)} ${esc(effect.value)}${effect.duration ? ` · ${effect.duration} turnos` : ''}${effect.manual ? ' · Manual' : ''}</li>`).join('')}</ul>` : ''}${item.notes ? `<div class="catalog-rich"><b>Observações</b>${rituals.rich(item.notes)}</div>` : ''}<div class="action-row">${manual ? button('Ativar habilidade', 'ability-activate', item.id, 'bolt', 'outline-accent') : ''}${active ? button('Desativar', 'ability-deactivate', item.id) : ''}${button(item.favorite ? 'Remover favorito' : 'Favoritar', 'catalog-favorite', id)}${button('Editar', 'catalog-edit', id, 'pencil')}${button('Excluir', 'entry-delete', id, 'trash')}</div></div></details>`;
     }).join('') || '<p class="play-note">Nenhuma habilidade nesta seleção.</p>'}</div></div>`;
   }
 

@@ -488,6 +488,7 @@
     if (event.before.identity.class !== event.after.identity.class) changes.push(`Classe ${event.after.identity.class || 'sem classe'}`);
     if (event.before.progress.pd !== event.after.progress.pd && event.after.progress.pd !== undefined) changes.push(`Limite de PD ${event.after.progress.pd}`);
     const operations = { 'next-turn': 'Início de turno', 'start-turn': 'Início de encontro', 'add-condition': 'Condição aplicada', 'remove-condition': 'Condição removida',
+      'item-on': 'Bônus de perícias ativados', 'item-off': 'Bônus de perícias desativados',
       damage: 'Dano recebido', heal: 'Cura', spend: 'Gasto de pontos', recover: 'Recuperação', 'use-item': 'Consumo de item', 'initiative-bonus': 'Bônus de iniciativa', equip: 'Item equipado', unequip: 'Item retirado', 'ability-on': 'Habilidade ativada', 'ability-off': 'Habilidade desativada' };
     if (event.operation) changes.unshift([operations[event.operation], event.label].filter(Boolean).join(' · '));
     for (const [key, [label]] of Object.entries(resourceTypes)) {
@@ -569,6 +570,15 @@
     else renderHistory();
   }
 
+  function skillEquipment(skill, calculation) {
+    const sources = calculation.lines.filter((line) => line.group === 'Equipamento' && line.value !== 0)
+      .map(({ label, value }) => `${label} (${value > 0 ? '+' : ''}${value})`);
+    if (!sources.length) return '';
+    const title = escapeHtml(sources.join(' · '));
+    return `<button type="button" class="skill-equipment" data-action="skill-inspect" data-value="${skill.key}"
+      title="${title}" aria-label="Equipamentos de ${skill.name} · ${title}">${icon('bag')}</button>`;
+  }
+
   function renderSkills(committed = false) {
     // Uma atualização da mesa não deve interromper a digitação de um bônus.
     const focused = document.activeElement?.closest('#skill-rows tr');
@@ -596,7 +606,7 @@
       const sources = character.skills[key].sources?.join(' · ') || 'Sem origem registrada';
       return `<tr data-rank="${rankValue}" data-skill-row="${key}">
         <td class="roll-cell"><button class="roll-button" data-action="roll-skill" data-value="${key}" aria-label="${rollTitle}" title="${rollTitle}"${locked ? ' disabled' : ''}>${icon(locked ? 'lock' : 'die')}</button></td>
-        <td title="${escapeHtml(`${name} · ${sources}`)}">${name}<span class="skill-mark">${marks}</span><button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><small class="skill-grade" data-grade>${label}</small></td><td>${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
+        <td title="${escapeHtml(`${name} · ${sources}`)}">${name}<span class="skill-mark">${marks}</span>${skillEquipment(mechanics.skillIndex.get(key), calculation)}<button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><small class="skill-grade" data-grade>${label}</small></td><td>${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
         <td><input class="skill-number" type="number" min="0" max="99" list="skill-training-options" title="${escapeHtml(sources)}" aria-label="Treino de ${name}" data-skill="${key}" data-part="training" value="${training}"></td>
         <td><input class="skill-number" type="number" min="-99" max="99" aria-label="Outros bônus de ${name}" data-skill="${key}" data-part="others" value="${others}"></td></tr>`;
     });
@@ -696,7 +706,8 @@
       const opened = expandedInventory();
       const host = { ...editorHost, smallButton };
       const cards = list.map(item => panels.inventoryCard(host, type, item, type === 'attacks' ? 1 : itemStock(item),
-        Object.hasOwn(character.combat.equipment, item.id), !items || opened.has(type + ':' + item.id), 'Ações de ' + item.name));
+        Object.hasOwn(character.combat.equipment, item.id), !items || opened.has(type + ':' + item.id), 'Ações de ' + item.name,
+        type === 'inventory' && character.combat.activeItems?.includes(item.id)));
       return `<div class="entry-list">${cards.join('')}</div>`;
     }
     return `<div class="entry-list">${list.map((item) => {
@@ -1169,6 +1180,20 @@
     scheduleSave();
   }
 
+  async function changeEquipment(item, command) {
+    const agent = character;
+    const session = state.liveSessions[agent.id];
+    if (session?.platform && Array.isArray(item.effects) && item.effects.some((effect) => effect.target === 'skill')) {
+      // Uma ficha recém-editada precisa chegar à campanha antes da ativação por id.
+      await ensureSynced(agent.id, session);
+      await window.LimiarPlatform.saveAgent(agent, { required: true });
+      if (agent !== character || session !== state.liveSessions[agent.id] || !agent.inventory.includes(item)) {
+        throw new Error('O equipamento mudou. Reabra a ficha.');
+      }
+    }
+    resourceChange(command, true);
+  }
+
   function editCatalog(tag) {
     const [type, id, category] = tag.split(':');
     const list = records(type);
@@ -1220,20 +1245,24 @@
     }).join('');
     if (type === 'inventory') {
       const general = `<div class="form-grid">${field('name', 'Nome', item.name, 'text', { wide: true, required: true })}${item.schema === 1 ? '<p class="wide">Este item tem carga legada fracionária. Para atualizar, informe uma carga inteira.</p>' : ''}${fields}</div>`;
-      const detail = catalog.tabFields([['item', 'Equipamento', general], ['bonus', 'Bônus de atributos', catalog.effectEditor(editorHost, item.effects, true)] ]);
+      const detail = catalog.tabFields([
+        ['item', 'Equipamento', general],
+        ['bonus', 'Bônus de atributos', catalog.effectEditor(editorHost, item.effects, 'attribute')],
+        ['skills', 'Bônus de perícias', catalog.effectEditor(editorHost, item.effects, 'skill')],
+      ]);
       openDialog(id ? 'Editar equipamento' : 'Adicionar item', `<form class="catalog-form">${detail}<p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button class="button primary" type="submit">Salvar</button></div></form>`, (values) => {
         const form = dialog.querySelector('form');
         const numbers = ['weight', 'quantity', 'category', 'carryBonus', 'modifier', 'defense', 'restoreHp', 'restorePd'];
-        const updated = motor.inventoryItem({ ...item, ...values, ...Object.fromEntries(numbers.map((key) => [key, Number(values[key])])), id: id || makeId(), effects: catalog.readEffects(form, true) });
+        const updated = motor.inventoryItem({ ...item, ...values, ...Object.fromEntries(numbers.map((key) => [key, Number(values[key])])), id: id || makeId(), effects: catalog.readEffects(form, item.effects) });
         if (!updated.name) throw new Error('Informe o nome do item.');
+        if (updated.consumable === 'sim' && updated.effects.some((effect) => effect.target === 'skill')) throw new Error('Escolha Equipamento para usar bônus de perícias.');
         if (id) list[list.indexOf(item)] = updated; else list.push(updated);
         if (id && Object.hasOwn(character.combat.equipment, id)) resourceChange(updated.consumable === 'sim' ? { kind: 'combat', op: 'unequip', id, name: updated.name } : { ...updated, kind: 'combat', op: 'equip' });
         refreshCatalogEffects(); dialog.close();
       });
       const form = dialog.querySelector('form');
-      form.querySelector('[data-effects-editor]')._initialEffects = item.effects;
       form.elements.weight.addEventListener('input', () => { const input = form.elements.weight; input.setCustomValidity(input.validity.stepMismatch ? 'A carga por unidade deve ser um número inteiro.' : ''); });
-      catalog.wireTabs(form); catalog.wireEffects(form, editorHost);
+      catalog.wireTabs(form); catalog.wireEffects(form, editorHost, item.effects);
       return;
     }
     openForm(`${id ? 'Editar' : 'Adicionar'} ${config.one}`, field('name', 'Nome', item.name, 'text', { wide: true, required: true }) + fields, (values) => {
@@ -2151,12 +2180,19 @@
       if (inventoryOpen) rememberInventory();
     },
     'item-favorite': (id) => { const item = character.inventory.find((value) => value.id === id); if (item) { item.favorite = !item.favorite; renderInventory(); scheduleSave(); } },
+    'item-toggle-skills': (id) => {
+      const item = character.inventory.find((entry) => entry.id === id);
+      if (!item || !motor.hasManualSkills(item)) return;
+      const op = character.combat.activeItems?.includes(id) ? 'item-off' : 'item-on';
+      changeEquipment(item, { kind: 'combat', op, id, name: item.name }).catch((error) => toast(error.message, true));
+    },
     'item-equip': (tag) => {
       const [type, id] = tag.split(':');
       const item = records(type).find(value => value.id === id);
       if (!item) return;
       const equipment = type === 'attacks' ? { id, name: item.name } : item;
-      resourceChange({ kind: 'combat', op: Object.hasOwn(character.combat.equipment, id) ? 'unequip' : 'equip', ...equipment }, true);
+      changeEquipment(item, { ...equipment, kind: 'combat', op: Object.hasOwn(character.combat.equipment, id) ? 'unequip' : 'equip' })
+        .catch((error) => toast(error.message, true));
     },
     'entry-delete': (tag) => {
       const [type, id] = tag.split(':'); const list = records(type); const index = list.findIndex((item) => item.id === id);
@@ -2164,6 +2200,7 @@
       confirmAction('Excluir registro', `Excluir ${list[index].name}?`, () => {
         if (['inventory', 'attacks'].includes(type)) {
           if (Object.hasOwn(character.combat.equipment, id)) resourceChange({ kind: 'combat', op: 'unequip', id, name: list[index].name });
+          else if (type === 'inventory' && character.combat.activeItems?.includes(id)) resourceChange({ kind: 'combat', op: 'item-off', id, name: list[index].name });
           if (expandedInventory().delete(tag)) rememberInventory();
         }
         if (type === 'abilities' && character.combat.activations?.[id]?.length) resourceChange({ kind: 'combat', op: 'ability-off', id });

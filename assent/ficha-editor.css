@@ -8,6 +8,10 @@
 .skills-table tr[data-rank] td[data-modifier], .history-list [data-modifier] .roll-result { color: var(--modifier-grade); }
 .skill-inspect { width: 100%; min-height: 25px; padding: 1px; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px; font: inherit; }
 .skill-inspect:hover, .skill-inspect:focus-visible { background: color-mix(in srgb, var(--modifier-grade) 12%, transparent); border-color: color-mix(in srgb, var(--modifier-grade) 50%, transparent); }
+.skill-equipment { display: inline-grid; place-items: center; width: 18px; height: 20px; padding: 0; margin-left: 2px; vertical-align: middle; border: 0; border-radius: 4px; background: transparent; color: var(--accent); }
+.skill-equipment .icon { width: 13px; height: 13px; pointer-events: none; }
+.skill-equipment:is(:hover, :focus-visible) { background: rgba(var(--accent-rgb), .18); }
+.skills-table td:has(.skill-equipment) { white-space: normal; overflow-wrap: anywhere; }
 .modifier-caption { color: var(--modifier-grade) !important; }
 .attribute-scale { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin: 6px 12px 10px; align-items: center; color: var(--muted); }
 .attribute-scale .button { min-height: 24px; padding: 2px 5px; font-size: 10px; }
@@ -59,6 +63,12 @@ dialog:has(.catalog-form) { width: min(780px, calc(100% - 20px)); }
 .config-details + .config-details, .effect-row + .effect-row { margin-top: 6px; }
 .effect-row .button { margin-top: 7px; min-height: 27px; }
 [data-effect-add] { margin-top: 7px; }
+[data-effects-limit]:not([hidden]) { display: block; margin-top: 6px; color: var(--secondary); }
+[data-effects-editor="skill"] .form-grid .field.wide { grid-column: auto; }
+[data-effects-editor="skill"] .field { min-width: 0; }
+[data-effects-editor="skill"] select { min-width: 0; }
+.effect-row[data-legacy-effect] { border-color: var(--accent); }
+.effect-row[data-legacy-effect] p { margin: 5px 0 0; }
 .effect-badges, .effect-list { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .effect-badges span, .effect-list li { display: inline-flex; gap: 3px; align-items: center; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--secondary); font-size: 10px; }
 .effect-badges .icon, .effect-list .icon { width: 13px; color: var(--accent); }
@@ -119,6 +129,8 @@ dialog:has(.catalog-form) { width: min(780px, calc(100% - 20px)); }
 @keyframes roll-remaining { from { transform: scaleX(var(--fraction)); } to { transform: scaleX(0); } }
 @keyframes roll-expire { to { opacity: 0; transform: translateY(-3px); } }
 @media (max-width: 630px) {
+  [data-effects-editor="skill"] .form-grid :is(.field:has(select), .checkline) { grid-column: 1 / -1; }
+  [data-effects-editor="skill"] .text-input { min-width: 0; }
   .inventory-card summary { flex-wrap: wrap; }
   .inventory-card .catalog-title { min-width: 105px; }
   .inventory-card .catalog-arrow { margin-left: auto; }

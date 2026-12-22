@@ -91,6 +91,11 @@ function creatureImage(value) {
   return value;
 }
 
+function equipmentValues(item) {
+  const { name, modifier, attribute, defense, carryBonus } = item;
+  return { name, modifier, attribute, defense, carryBonus };
+}
+
 function cleanCharacter(raw, previous = {}) {
   if (!raw?.identity || !string(raw.identity.name, 120)) throw new Error('Informe o nome do agente.');
   if (raw.hpMax != null && (!Number.isInteger(raw.hpMax) || raw.hpMax < 1 || raw.hpMax > 999)) throw new Error('A Vida máxima precisa estar entre 1 e 999.');
@@ -103,7 +108,13 @@ function cleanCharacter(raw, previous = {}) {
     rituals: records('rituals', (item) => rituals.normalize(item, rules.parseDice, image)),
     inventory: records('inventory', (item) => motor.inventoryItem(item, previous.inventory?.some((record) => record.id === item.id && record.weight === item.weight))),
   };
+  if (new Set(sets.inventory.map((item) => item.id)).size !== sets.inventory.length) throw new Error('Há equipamentos com o mesmo identificador.');
   const core = rules.normalizeResourceSheet({ ...raw, ...sets });
+  for (const item of sets.inventory) {
+    if (Object.hasOwn(core.combat.equipment, item.id) && item.effects.some((effect) => effect.target === 'skill')) {
+      Object.assign(core.combat.equipment[item.id], equipmentValues(item));
+    }
+  }
   const attacks = Array.isArray(raw.attacks) ? raw.attacks.slice(0, 200).filter((item) => string(item?.name, 120)).map((item) => {
     const data = mechanics.weapon({ ...item, photo: image(item.photo) }, rules.parseDice, { strict: Boolean(item.components) });
     if (!data.id) data.id = randomUUID();
@@ -435,6 +446,16 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ac
         return json(res, 200, { connection: link ? { id: link.sheet_id, tableId: link.campaign_id, platform: id, ...bridge.view(link.sheet_id) } : null });
       }
       if (link && (action === 'combat' && method === 'PATCH' || ['rolls', 'actions'].includes(action) && method === 'POST')) {
+        // Em campanhas as fontes vêm do inventário e das habilidades salvas pelo dono.
+        if (action === 'combat' && body.command?.patch?.catalogEffects !== undefined) fail(422, 'Atualize os efeitos no cadastro da ficha.');
+        if (action === 'combat' && body.command?.kind === 'combat' && ['item-on', 'item-off', 'equip'].includes(body.command.op)) {
+          const { op, id: itemId } = body.command;
+          const item = JSON.parse(row.data).inventory?.find((entry) => entry.id === itemId);
+          if (op !== 'equip' || Array.isArray(item?.effects) && item.effects.some((effect) => effect.target === 'skill')) {
+            if (!item || item.consumable === 'sim') fail(422, 'Escolha um equipamento da própria ficha.');
+            body.command = { kind: 'combat', op, id: itemId, ...equipmentValues(item) };
+          }
+        }
         if (action === 'actions' && body.attackMode !== undefined && !body.combatAttackId) fail(422, 'Identifique o ataque salvo na ficha.');
         const savedAction = action === 'actions' && (body.weaponId || body.ritualId || body.combatAttackId) ? (core) => {
           const data = JSON.parse(owned(id, user).data);

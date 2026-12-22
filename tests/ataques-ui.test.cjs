@@ -84,6 +84,34 @@ test('Novo Ataque tem os campos compactos e aplica o atributo de dano separado d
   assert.equal(await form.locator('.weapon-component').count(), 0);
 });
 
+test('Novo Ataque aceita crítico ×20 e conserva a configuração ao editar e recarregar', async (t) => {
+  const page = await open(t);
+  const form = dlg(page);
+  await btn(page, '+ Novo ataque').click();
+  const multiplier = form.getByLabel('Multiplicador');
+  assert.equal(await multiplier.getAttribute('max'), '20');
+  await multiplier.fill('21');
+  assert.equal(await multiplier.evaluate(input => input.validity.rangeOverflow), true);
+  await save(page);
+  assert.equal(await cards(page).count(), 0);
+  await multiplier.fill('20');
+  await form.getByLabel('Dano', { exact: true }).fill('2d8+5');
+  await form.getByLabel('Atributo Dano').selectOption('');
+  await btn(form, 'Adicionar').click();
+  await form.getByLabel('Dados do componente').fill('1d6');
+  assert.match(await form.locator('.attack-preview').innerText(), /40d8\+5 \+ 1d6/);
+  await save(page);
+  await page.reload();
+  const card = cards(page).first();
+  assert.match(await card.innerText(), /20\/x20/);
+  await btn(card, 'Editar').click();
+  assert.equal(await multiplier.inputValue(), '20');
+  await save(page);
+  await page.evaluate(() => { Math.random = () => 0; });
+  await btn(card, 'Crítico').click();
+  assert.equal(await recent(page).locator('output').innerText(), '46');
+});
+
 test('ataque personalizado offline tem prévia, crítico, dano separado, edição de perícia e persistência', async (t) => {
   const page = await open(t);
   const form = dlg(page);

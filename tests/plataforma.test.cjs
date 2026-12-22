@@ -320,6 +320,55 @@ test('persiste armas e proteções, valida cotas e aplica o dano registrado pelo
   assert.match(JSON.stringify(applied.body.events), /Corte 7→11.*Energia 4→0/);
 });
 
+test('bônus na campanha dependem de item válido do dono, sem somar ativações repetidas ou efeitos enviados no comando', async (t) => {
+  const env = await setup(t);
+  const owner = await env.user('bonus@example.test');
+  const other = await env.user('terceiro@example.test');
+  const post = data => ({ method: 'POST', data, key: randomUUID() });
+  const effect = { id: 'e', target: 'skill', key: 'luta', value: 5, manual: true, equipped: false };
+  const item = { id: 'luva', name: 'Luva', effects: [effect, { id: 'extra', target: 'skill', key: 'luta', value: 2 }] };
+  const attack = { id: 'ataque', name: 'Golpe', attribute: 'FOR', check: 'luta', multiplier: 20, components: [{ type: 'impacto', formula: '1d6+2' }] };
+  const data = { ...sheet, skills: { luta: { training: 5, others: 1 } }, inventory: [item], combatAttacks: [attack] };
+  for (const inventory of [[item, item], [{ ...item, effects: [effect, effect] }], [{ ...item, effects: [{ ...effect, key: '__proto__' }] }]]) {
+    assert.equal((await owner.call('characters', post({ data: { ...data, inventory } }))).status, 422);
+  }
+  const campaign = (await owner.call('campaigns', post({ name: 'Bônus' }))).body;
+  const agent = (await owner.call('characters', post({ data }))).body;
+  assert.equal((await owner.call('campaigns/' + campaign.id + '/link', post({ characterId: agent.id }))).status, 200);
+  const path = 'characters/' + agent.id;
+  const version = (await owner.call(path + '/connection')).body.connection.version;
+  const patch = (expectedVersion, command) => ({ method: 'PATCH', key: randomUUID(), data: { expectedVersion, command } });
+  const on = { kind: 'combat', op: 'item-on', id: 'luva', value: 900, effects: [{ ...effect, value: 900 }] };
+  const change = patch(version, on);
+  assert.equal((await other.call(path + '/combat', change)).status, 404);
+  assert.equal((await owner.call(path + '/combat', patch(version, { ...on, id: 'ausente' }))).status, 422);
+  assert.equal((await owner.call(path + '/combat', patch(version, { kind: 'progression', patch: { catalogEffects: {} } }))).status, 422);
+  const result = await owner.call(path + '/combat', change);
+  assert.equal(result.status, 200);
+  const replay = await owner.call(path + '/combat', change);
+  assert.equal(replay.body.version, result.body.version);
+  assert.deepEqual(replay.body.sheet.combat.activeItems, ['luva']);
+  const roll = async () => {
+    const result = await owner.call(path + '/actions', post({ combatAttackId: attack.id, attackMode: 'test' }));
+    assert.equal(result.status, 200);
+    return result.body.outcome.test.skillBonus;
+  };
+  assert.equal(await roll(), 11);
+  assert.equal((await owner.call(path + '/combat', patch(result.body.version, { ...on, op: 'item-off' }))).status, 200);
+  assert.equal(await roll(), 6);
+  const saved = (await owner.call(path)).body.data;
+  assert.deepEqual(saved.combat.activeItems, []);
+  assert.equal(saved.skills.luta.training, 5);
+  assert.equal(saved.skills.luta.others, 1);
+  const current = (await owner.call(path + '/connection')).body.connection;
+  const equip = await owner.call(path + '/combat', patch(current.version, { ...on, op: 'equip', modifier: 25, name: 'Outro' }));
+  assert.equal(equip.status, 200);
+  assert.equal(equip.body.sheet.combat.equipment.luva.name, 'Luva');
+  assert.equal(await roll(), 8);
+  const crit = await owner.call(path + '/actions', post({ combatAttackId: attack.id, attackMode: 'critical' }));
+  assert.equal(crit.body.outcome.damage.formula, '20d6+2');
+});
+
 test('ataques da campanha usam a ficha do dono e repetição de requisição não duplica o custo', async (t) => {
   const env = await setup(t);
   const owner = await env.user('golpe@example.test');

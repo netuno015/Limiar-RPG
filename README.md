@@ -6,6 +6,10 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supaba
 
 ## Editor local
 
+Em **Inventário → Novo item → Bônus de perícias**, escolha a perícia, o valor com sinal e a condição. **Equipar** aplica os bônus automáticos. **Ativar bônus** e **Desativar bônus** controlam os manuais, mesmo com o item guardado. **Desequipar** encerra ambos. Com acumulação, cada unidade disponível conta até o limite configurado. Sem acumulação, o modificador vale uma vez. A ficha aceita até 16 efeitos por item, somando os de atributo e os de perícia.
+
+Na tabela de perícias, passe o cursor sobre a mochila para ver os equipamentos ou toque nela para abrir o cálculo completo. Treino e Outros permanecem separados. Em **Habilidades → Efeitos na ficha**, as novas operações são **Adicionar**, **Subtrair** e **Multiplicar**. Os limites de habilidades antigas continuam em vigor e aparecem como efeitos preservados no editor.
+
 Em **Combate → Ataques**, crie um ataque ou importe uma arma como vínculo ou cópia. **Ataque completo** permite testar contra uma CD e confirmar o dano. Consulte o [guia de uso e a auditoria matemática dos ataques](RELATORIO-ATAQUES.md).
 
 Em **Regras de Classe**, acima de **Rolagens recentes**, consulte o NEX, compare as três classes e registre suas escolhas. No celular, abra **Ações**. Consulte o [relatório de progressão, persistência e testes](RELATORIO-PROGRESSAO-CLASSES.md).

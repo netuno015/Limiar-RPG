@@ -68,7 +68,7 @@ test('prévia e execução concordam com a auditoria de 6d8+5 e 1d6, sem multipl
   const critical = run(agent, 'critical', () => 0);
   assert.deepEqual(critical.damage.components.map((c) => [c.type, c.formula, c.total]), [['corte', '6d8+5', 11], ['sangue', '1d6', 1]]);
   assert.equal(critical.test, undefined);
-  for (const multiplier of [2, 3, 4, 5]) {
+  for (const multiplier of [2, 3, 4, 5, 6, 19, 20]) {
     for (const [n, sides] of [[1, 6], [1, 8], [2, 6], [2, 8], [3, 10], [100, 1000]]) {
       const part = { type: 'impacto', formula: `${n}d${sides}` };
       const damage = rules.rollWeaponDamage([part], () => 0, multiplier);
@@ -136,7 +136,7 @@ test('normalização isola vínculo e cópia, protege texto formatado e recusa d
   assert.equal(copy.modifications, 'Afiada');
   assert.equal(mechanics.loadOf({ attacks: weapons, combatAttacks: [link, copy] }).used, 2);
   for (const patch of [{ attackBonus: 1000 }, { attackBonus: 1.5 }, { attribute: 'constructor' }, { id: '__proto__' },
-    { criticalAt: 21 }, { multiplier: 6 }, { weaponId: 'ausente' }, { components: [{ type: 'corte', formula: '101d6' }] },
+    { criticalAt: 21 }, { multiplier: 21 }, { multiplier: 19.5 }, { multiplier: 0 }, { weaponId: 'ausente' }, { components: [{ type: 'corte', formula: '101d6' }] },
     { components: [{ type: 'corte', formula: '1d8+nome' }] }, { components: [{ type: 'outro', formula: 'd6' }] },
     { components: Array(13).fill(base.components[0]) }]) {
     assert.throws(() => attacks.normalizeList([{ ...base, ...patch }], [], image, true));

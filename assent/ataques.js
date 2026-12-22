@@ -28,7 +28,7 @@
   function validate(data) {
     if (typeof data?.name !== 'string' || !data.name.trim() || data.name.length > 120) throw new Error('Informe um nome com até 120 caracteres.');
     if (!motor.keys.includes(data.attribute) || data.check && !mechanics.skillIndex.has(data.check)) throw new Error('Confira o atributo e a perícia.');
-    for (const [field, min, max] of [['criticalAt', 2, 20], ['multiplier', 1, 5], ['attackBonus', -999, 999], ['criticalBonus', -999, 999], ['pdCost', 0, 999]]) {
+    for (const [field, min, max] of [['criticalAt', 2, 20], ['multiplier', 1, mechanics.criticalLimits.attack], ['attackBonus', -999, 999], ['criticalBonus', -999, 999], ['pdCost', 0, 999]]) {
       if (data[field] !== undefined && (!Number.isSafeInteger(data[field]) || data[field] < min || data[field] > max)) throw new Error('Confira os bônus, o custo e os limites do crítico.');
     }
     if (!Array.isArray(data.components) || !data.components.length || data.components.length > 12 || (data.components[0]?.condition || 'always') !== 'always') {
@@ -49,7 +49,7 @@
       return linked;
     }
     validate(entry);
-    const data = mechanics.weapon({ ...entry, description: '', photo: image(entry.photo) }, rules.parseDice);
+    const data = mechanics.weapon({ ...entry, description: '', photo: image(entry.photo) }, rules.parseDice, { attack: true });
     data.description = rituals.rich(entry.description);
     return data;
   }

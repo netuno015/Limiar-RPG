@@ -109,6 +109,7 @@
       bonuses: mapResources(() => 0),
       resources: mapResources(() => ({ current: null })),
     };
+    reconcileActiveItems(next);
     next.trainingPlan = mechanics.validateTrainingPlan(raw.trainingPlan, next.identity.class, trainingIntellect(next));
     next.progression = progression.normalize(raw.progression, next.progress.level, raw.progress?.level === 0 ? null : raw.progress);
     Object.assign(next.progress, progression.derive(next.progress.level, next.progression));
@@ -124,12 +125,21 @@
     return next;
   }
 
+  // A ativação guarda apenas referências. Valores e limites vêm do item atual.
+  function reconcileActiveItems(sheet) {
+    if (!sheet.combat.activeItems.length) return;
+    const available = new Set(sheet.effectSources.items.filter((item) =>
+      motor.hasManualSkills(item) && mechanics.itemStock(sheet, item) > 0).map((item) => item.id));
+    sheet.combat.activeItems = sheet.combat.activeItems.filter((id) => available.has(id));
+  }
+
   function normalizeCombat(raw) {
     const conditions = Array.isArray(raw?.conditions) ? raw.conditions.filter((item) => actionId(item?.id) && shortName(item.name)).slice(0, 40) : [];
     return {
       turn: integer(raw?.turn, 1, 1, 1000000),
       spent: integer(raw?.spent, 0, 0, 999),
       initiativeBonus: integer(raw?.initiativeBonus, 0, -198, 198),
+      activeItems: Array.isArray(raw?.activeItems) ? [...new Set(raw.activeItems.slice(0, 200).filter(actionId))] : [],
       activations: Object.fromEntries(Object.entries(raw?.activations || {}).filter(([key, list]) => actionId(key) && Array.isArray(list)).slice(0, 200).map(([key, list]) => [key, list.slice(0, 20).filter((entry) => integer(entry?.age, -1, 0, 1000) >= 0).map(({ age }) => ({ age }))])),
       conditions: conditions.map(({ id, name, turns, ...details }) => ({ id, name: shortName(name), turns: integer(turns, null, 1, 999), ...effectDetails(details) })),
       used: Object.fromEntries(Object.entries(raw?.used || {}).filter(([key, value]) => actionId(key) && integer(value, 0, 1, 999)).slice(0, 200)),
@@ -215,10 +225,22 @@
       state.activations[id] = [...current, { age: 0 }];
       return source.cost ? ['combat', 'determination'] : ['combat'];
     }
+    if (op === 'item-on' || op === 'item-off') {
+      const source = sheet.effectSources.items.find((item) => item.id === id);
+      if (!actionId(id) || !source || !motor.hasManualSkills(source)) throw new Error('Este item não tem bônus manuais de perícia.');
+      if (op === 'item-off') state.activeItems = state.activeItems.filter((key) => key !== id);
+      else {
+        if (!mechanics.itemStock(sheet, source)) throw new Error('O estoque deste item acabou.');
+        if (!state.activeItems.includes(id)) state.activeItems.push(id);
+      }
+      return ['combat'];
+    }
     if (op === 'equip' || op === 'unequip') {
       if (!actionId(id)) throw new Error('Equipamento inválido.');
-      if (op === 'unequip') delete state.equipment[id];
-      else {
+      if (op === 'unequip') {
+        delete state.equipment[id];
+        state.activeItems = state.activeItems.filter((key) => key !== id);
+      } else {
         const name = shortName(command.name);
         if (!name || !own(state.equipment, id) && Object.keys(state.equipment).length >= 50) throw new Error('Equipamento inválido ou limite de equipamentos atingido.');
         state.equipment = { ...state.equipment, [id]: { name, ...effectDetails(command) } };
@@ -391,6 +413,7 @@
       ({ scope, affected } = target);
       restoreChange(next, target, kind);
     } else throw new Error('Alteração de ficha inválida.');
+    reconcileActiveItems(next);
     setWoundReference(next);
     if (['progression', 'combat', 'resource'].includes(kind)) for (const resource of RESOURCE_KEYS) {
       const max = resourceMaximum(next, resource);
@@ -435,7 +458,7 @@
   // A expressão inicial é validada uma vez. Só a quantidade dos dados pode crescer.
   function dicePlan(expression, multiplier) {
     const { text, terms } = parseDice(expression);
-    combatAmount(multiplier, 'Multiplicador', 1, 5);
+    combatAmount(multiplier, 'Multiplicador', 1, mechanics.criticalLimits.attack);
     if (multiplier === 1) return { text, terms };
     for (const term of terms) if (term.count) term.count *= multiplier;
     const expanded = terms.map(({ sign, value, count, sides }, i) =>
@@ -509,7 +532,7 @@
       }
       if (action.components !== undefined) {
         const components = mechanics.damageComponents(action.components, parseDice);
-        const multiplier = combatAmount(action.multiplier ?? 2, 'Multiplicador de crítico', 1, 5);
+        const multiplier = combatAmount(action.multiplier ?? 2, 'Multiplicador de crítico', 1, mechanics.criticalLimits.weapon);
         const criticalBonus = combatAmount(action.criticalBonus ?? 0, 'Bônus de crítico', -999, 999);
         const isCritical = hit && test.natural >= threshold && (!!critical || criticalBonus !== 0 || components.some((part) => part.condition === 'critical' || multiplier > 1 && part.critical));
         const plan = weaponDamagePlan(sheet, action, isCritical, components);

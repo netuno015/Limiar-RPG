@@ -38,13 +38,13 @@ A prévia e a execução usam as mesmas fórmulas por componente. A média de um
 ## Persistência e controles
 
 - `combatAttacks` guarda até 200 ataques por ficha. `attacks` continua armazenando as armas para o cálculo de carga. Cada vínculo guarda somente o identificador do ataque, o da arma da própria ficha e o favorito.
-- O interpretador aceita expressões de dados, inteiros, adição e subtração. Limites por ataque incluem 12 componentes, 100 dados antes do crítico, até 1.000 faces por dado e multiplicador máximo de 5. Os campos de texto simples são escapados e a descrição usa a lista de formatação permitida da ficha.
+- O interpretador aceita expressões de dados, inteiros, adição e subtração. Os ataques personalizados aceitam multiplicadores inteiros de 1 a 20, até 12 componentes, 100 dados antes do crítico e até 1.000 faces por dado. Armas vinculadas seguem o limite de 5 do inventário. Para configurar um valor maior a partir de uma arma, escolha **Independente**. Os campos de texto simples são escapados e a descrição usa a lista de formatação permitida da ficha.
 - A ficha local pertence ao dispositivo. No servidor de campanhas Node, a rota de ataque salvo verifica o dono e reconstrói a ação pela ficha armazenada. A repetição com a mesma chave devolve o resultado anterior e mantém um único gasto. Rolagens manuais são permitidas e continuam sujeitas à decisão do mestre para aplicar dano.
 - O GitHub Pages serve a ficha estática. A integração com a mesa exige a versão correspondente do servidor Node. A atualização usa os dados existentes da ficha e dispensa migração do Supabase.
 
 ## Verificação
 
-No Node 24.22.3 e Chromium 149, a suíte passou nos 116 testes, incluindo o formulário compacto nas larguras de 320, 390 e 1.300 pixels. Para repetir com as dependências instaladas e o Chromium do Playwright disponível, execute na raiz do repositório.
+No Node 24.22.3 e Chromium 149, a suíte passou nos 122 testes. Foram verificados os bônus de equipamento, o formulário compacto em 320, 390 e 1.300 pixels e o crítico ×20 após recarregar. Com `2d8+5` e `1d6` extra sem multiplicação, o crítico ×20 resulta em `40d8+5 + 1d6`. O menor resultado é 46. Para repetir com as dependências instaladas e o Chromium do Playwright disponível, execute na raiz do repositório.
 
 ```sh
 node --test tests/*.test.cjs portal/tests/*.test.mjs

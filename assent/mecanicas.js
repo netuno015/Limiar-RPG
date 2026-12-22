@@ -136,7 +136,13 @@
     return result;
   }
 
-  function weapon(input, parse, { strict = true } = {}) {
+  const criticalLimits = Object.freeze({ attack: 20, weapon: 5 });
+
+  function weapon(input, parse, { strict = true, attack = false } = {}) {
+    const maxMultiplier = attack ? criticalLimits.attack : criticalLimits.weapon;
+    if (attack && input?.multiplier !== undefined && (!Number.isSafeInteger(input.multiplier) || input.multiplier < 1 || input.multiplier > maxMultiplier)) {
+      throw new Error(`O multiplicador deve ser um inteiro de 1 a ${maxMultiplier}.`);
+    }
     const name = formatName(input?.name);
     if (!name) throw new Error('Informe o nome da arma.');
     const existing = !Object.hasOwn(input, 'components');
@@ -151,7 +157,7 @@
       critical: formatName(input.critical), category: formatName(input.category), weaponType: formatName(input.weaponType), range: formatName(input.range),
       description: formatName(input.description, 2000), modifications: formatName(input.modifications, 2000), effects: formatName(input.effects, 2000),
       notes: formatName(input.notes, 4000), pdCost: numbers('pdCost', 0, 999, 0), criticalAt: numbers('criticalAt', 2, 20, 20),
-      multiplier: numbers('multiplier', 1, 5, 2), ammo: input.ammo == null ? null : numbers('ammo', 0, 999, 0), spaces: roundLoad(bounded(input.spaces, 0, 999, 0)), photo: typeof input.photo === 'string' ? input.photo : '' };
+      multiplier: numbers('multiplier', 1, maxMultiplier, 2), ammo: input.ammo == null ? null : numbers('ammo', 0, 999, 0), spaces: roundLoad(bounded(input.spaces, 0, 999, 0)), photo: typeof input.photo === 'string' ? input.photo : '' };
     base.category = category(input.category) || base.category;
     base.favorite = input.favorite === true;
     base.criticalBonus = numbers('criticalBonus', -999, 999, 0);
@@ -200,7 +206,7 @@
   }
 
   const api = { attributes, skills, skillIndex, ranks, trainingRank, skillAllowance, validateTrainingPlan, skillTraining, loadAdjustment,
-    itemStock, loadOf, damageTypes, genericDamage, damageComponents, damageProfile, damageRules, adjustDamage, weapon, weaponTypes, roman, category, threatChance };
+    itemStock, loadOf, damageTypes, genericDamage, damageComponents, damageProfile, damageRules, adjustDamage, weapon, weaponTypes, criticalLimits, roman, category, threatChance };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.LimiarMecanicas = api;
 })();

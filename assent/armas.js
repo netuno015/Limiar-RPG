@@ -45,7 +45,8 @@
     const attribute = select('attribute', attack ? 'Atributo do teste' : 'Atributo utilizado', [['', 'Usar o atributo da perícia'], ...Object.entries(mechanics.attributes)], item?.attribute ?? (attack ? 'FOR' : ''));
     const bonus = field('attackBonus', attack ? 'Ataque Bônus' : 'Bônus de ataque', item?.attackBonus ?? 0, 'number', { min: -999, max: 999 });
     const margin = field('criticalAt', attack ? 'Crítico' : 'Margem de ameaça', item?.criticalAt ?? 20, 'number', { min: 2, max: 20, required: true });
-    const multiplier = field('multiplier', attack ? 'Multiplicador' : 'Multiplicador de crítico', item?.multiplier ?? 2, 'number', { min: 1, max: 5, required: true });
+    const multiplier = field('multiplier', attack ? 'Multiplicador' : 'Multiplicador de crítico', item?.multiplier ?? 2, 'number',
+      { min: 1, max: attack ? mechanics.criticalLimits.attack : mechanics.criticalLimits.weapon, required: true });
     const criticalBonus = field('criticalBonus', 'Bônus fixo no crítico', item?.criticalBonus ?? 0, 'number', { min: -999, max: 999 });
     const chance = '<output data-threat-chance class="dice-preview wide"></output>';
     const range = select('range', 'Alcance', rangeList, item?.range ?? '');
@@ -113,7 +114,7 @@
       });
       const numeric = ['criticalAt', 'criticalBonus', 'multiplier', 'attackBonus', 'pdCost', ...(attack ? [] : ['spaces', 'category'])];
       const data = mechanics.weapon({ ...item, ...values, photo, id, components, damage: '',
-        ...Object.fromEntries(numeric.map((key) => [key, Number(values[key])])), ammo: attack ? item?.ammo : values.ammo === '' ? null : Number(values.ammo) }, window.LimiarRules.parseDice);
+        ...Object.fromEntries(numeric.map((key) => [key, Number(values[key])])), ammo: attack ? item?.ammo : values.ammo === '' ? null : Number(values.ammo) }, window.LimiarRules.parseDice, { attack: Boolean(attack) });
       if (!data.attribute && !data.check) throw new Error('Selecione o atributo ou a perícia do teste.');
       if (attack) data.description = window.LimiarRituais.rich(form.querySelector('.rich-input').innerHTML);
       return data;

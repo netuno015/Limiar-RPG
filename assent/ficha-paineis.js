@@ -58,7 +58,7 @@
     });
   }
 
-  function inventoryCard(host, type, item, quantity, equipped, expanded, label) {
+  function inventoryCard(host, type, item, quantity, equipped, expanded, label, active = false) {
     const { esc, icon, button, smallButton, pointsLabel } = host;
     const mechanics = window.LimiarMecanicas;
     const motor = window.LimiarMotor;
@@ -92,7 +92,7 @@
         [`Recupera ${pointsLabel()}`, item.restorePd]);
       for (const effect of item.effects || []) {
         const target = mechanics.skillIndex.get(effect.key)?.name || effect.key || motor.targets[effect.target];
-        const detail = [motor.operations[effect.op] + ' ' + effect.value,
+        const detail = [effect.target === 'skill' && effect.op === 'add' ? signed(effect.value) : motor.operationLabel(effect.op) + ' ' + effect.value,
           effect.condition === 'wounded' && 'Ferido', effect.equipped && 'Ao equipar', effect.manual && 'Manual',
           effect.stack && `Acumula até ${effect.limit} vezes`, effect.duration && `${effect.duration} turnos`,
           effect.ceiling && `Teto ${effect.ceiling}`].filter(Boolean);
@@ -104,6 +104,9 @@
       if (quantity) actions.push(button('Usar', 'use-item', item.id, 'heart'));
     } else if (quantity || equipped) {
       actions.unshift(button(equipped ? 'Desequipar' : 'Equipar', 'item-equip', tag, 'shield'));
+      if (!weapon && motor.hasManualSkills(item)) {
+        actions.push(button(active ? 'Desativar bônus' : 'Ativar bônus', 'item-toggle-skills', item.id, 'bolt', 'outline-accent'));
+      }
     }
     actions.push(button(item.favorite ? '★ Favorito' : '☆ Favoritar', weapon ? 'catalog-favorite' : 'item-favorite', weapon ? tag : item.id),
       smallButton('Editar ' + item.name, 'entry', tag, 'pencil'), smallButton('Excluir ' + item.name, 'entry-delete', tag, 'trash'));
@@ -114,7 +117,8 @@
     }).join('');
     return `<details class="catalog-card inventory-card" data-inventory-tag="${esc(tag)}" ${expanded ? 'open' : ''}>
       <summary>${glyph}<span class="catalog-title"><strong role="heading" aria-level="3">${esc(item.name)}</strong><small>${esc(meta)}</small></span>
-      ${equipped ? `<span class="equipped-flag">${icon('shield')}Equipado</span>` : ''}${icon('chevron-right', 'catalog-arrow')}</summary>
+      ${equipped ? `<span class="equipped-flag">${icon('shield')}Equipado</span>` : ''}
+      ${active ? `<span class="equipped-flag">${icon('bolt')}Ativado</span>` : ''}${icon('chevron-right', 'catalog-arrow')}</summary>
       <div class="catalog-card-body">${damage}<dl class="inventory-facts">${fields.map(pair => info(...pair)).join('')}</dl>
       <div class="action-row" role="group" aria-label="${esc(label)}">${actions.join('')}</div></div></details>`;
   }

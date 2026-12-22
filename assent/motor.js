@@ -13,20 +13,40 @@
   }
 
   const targets = { attribute: 'Atributo', skill: 'Perícia', hp: 'Vida máxima', determination: 'Determinação máxima', defense: 'Defesa', nex: 'NEX', dt: 'DT de ritual', damage: 'Dano', movement: 'Deslocamento (m)' };
-  const operations = { add: 'Adicionar', subtract: 'Subtrair', multiply: 'Multiplicar', min: 'Definir piso', max: 'Definir teto' };
+  const operations = { add: 'Adicionar', subtract: 'Subtrair', multiply: 'Multiplicar' };
+  const legacyOperations = { min: 'Mínimo antigo', max: 'Máximo antigo' };
+  const operationLabel = (op) => own(operations, op) ? operations[op] : legacyOperations[op];
+  const effectLimit = 16;
+  const manualSkill = (effect) => effect.target === 'skill' && effect.manual === true && !effect.duration;
+  const hasManualSkills = (item) => item.consumable !== 'sim' && Array.isArray(item.effects) && item.effects.some(manualSkill);
   const abilityTypes = { class: 'Classe', origin: 'Origem', path: 'Trilha', paranormal: 'Poder paranormal', other: 'Geral' };
   const requirements = (input = {}) => ({ level: integer(input.level, 0, 999, 'Nível mínimo'), nex: integer(input.nex, 0, 100, 'NEX mínimo'), attribute: keys.includes(input.attribute) ? input.attribute : '', value: integer(input.value, 0, 99, 'Atributo mínimo'), notes: text(input.notes, 2000) });
 
   function effects(raw = []) {
-    if (!Array.isArray(raw) || raw.length > 16) throw new Error('Use até 16 efeitos em cada registro.');
+    if (!Array.isArray(raw) || raw.length > effectLimit) throw new Error(`Use até ${effectLimit} efeitos em cada registro.`);
     const ids = new Set();
     return raw.map((effect) => {
       const { id, target, key = '', op = 'add', condition = 'always' } = effect || {};
-      if (!safeId(id) || ids.has(id) || !own(targets, target) || !own(operations, op) || !['always', 'wounded', 'equipped'].includes(condition)) throw new Error('Confira o tipo, a operação e a condição de cada efeito.');
+      if (!safeId(id) || ids.has(id) || typeof target !== 'string' || !own(targets, target) || typeof op !== 'string' ||
+          !own(operations, op) && !own(legacyOperations, op) || !['always', 'wounded', 'equipped'].includes(condition)) throw new Error('Confira o tipo, a operação e a condição de cada efeito.');
       ids.add(id);
       if (target === 'attribute' && !keys.includes(key) || target === 'skill' && !mechanics.skillIndex.has(key)) throw new Error('Selecione o atributo ou a perícia do efeito.');
       return { id, target, key: ['attribute', 'skill'].includes(target) ? key : '', op, condition, value: integer(effect.value, op === 'multiply' ? 0 : -999, op === 'multiply' ? 10 : 999, 'Valor do efeito'),
         duration: integer(effect.duration, 0, 999, 'Duração'), limit: integer(effect.limit, 1, 999, 'Limite de aplicações', 1), ceiling: integer(effect.ceiling, 0, 999, 'Teto de bônus', 0), stack: effect.stack === true, equipped: effect.equipped !== false, manual: effect.manual === true };
+    });
+  }
+
+  function equipmentEffects(raw = []) {
+    return effects(raw).map((effect, index) => {
+      if (effect.target !== 'skill') return effect;
+      const input = raw[index];
+      if (!Number.isSafeInteger(input.value)) throw new Error('Informe um valor inteiro para o bônus de perícia.');
+      for (const flag of ['manual', 'equipped', 'stack']) {
+        if (own(input, flag) && typeof input[flag] !== 'boolean') throw new Error('Confira a ativação e a acumulação do bônus de perícia.');
+      }
+      if (!effect.manual) effect.equipped = true;
+      else if (!own(input, 'equipped')) effect.equipped = false;
+      return effect;
     });
   }
 
@@ -45,7 +65,7 @@
     return { id: input.id, name: text(input.name, 120), schema: legacyWeight ? 1 : 2, category, ...(category ? {} : { legacyCategory: text(input.legacyCategory ?? input.category, 120) }),
       weight: legacyWeight ? weight : integer(weight, 0, 99999, 'Carga por unidade'), quantity: integer(input.quantity, 1, 999, 'Quantidade', 1), favorite: input.favorite === true,
       consumable: input.consumable === 'sim' ? 'sim' : '', carryBonus: integer(input.carryBonus, -99, 999, 'Ajuste de carga'), restoreHp: integer(input.restoreHp, 0, 999, 'Vida recuperada'), restorePd: integer(input.restorePd, 0, 999, 'Determinação recuperada'),
-      modifier: integer(input.modifier, -30, 30, 'Modificador de teste'), defense: integer(input.defense, -30, 30, 'Defesa'), attribute: keys.includes(input.attribute) ? input.attribute : '', notes: text(input.notes), effects: effects(input.effects || []) };
+      modifier: integer(input.modifier, -30, 30, 'Modificador de teste'), defense: integer(input.defense, -30, 30, 'Defesa'), attribute: keys.includes(input.attribute) ? input.attribute : '', notes: text(input.notes), effects: equipmentEffects(input.effects ?? []) };
   }
 
   function requirementFailures(sheet, req, attributes, progress = sheet.progress) {
@@ -59,7 +79,8 @@
     }
     const limited = (records) => Array.isArray(records) ? records.filter((item) => safeId(item?.id) && (item.mode === 'active' || Array.isArray(item.effects) && item.effects.length)).slice(0, 200) : [];
     return { abilities: limited(raw.abilities).map((item) => ({ id: item.id, name: text(item.name, 120), category: own(abilityTypes, item.category) ? item.category : 'other', mode: item.mode === 'active' ? 'active' : 'passive', cost: integer(item.cost, 0, 999, 'Custo'), requirements: requirements(item.requirements), effects: effects(item.effects || []) })),
-      items: limited(raw.inventory).map((item) => ({ id: item.id, name: text(item.name, 120), quantity: integer(item.quantity, 0, 999, 'Quantidade', 1), effects: effects(item.effects) })) };
+      items: limited(raw.inventory).map((item) => ({ id: item.id, name: text(item.name, 120), quantity: integer(item.quantity, 0, 999, 'Quantidade', 1),
+        ...(item.consumable === 'sim' ? { consumable: 'sim' } : {}), effects: equipmentEffects(item.effects) })) };
   }
 
   function activeEffects(sheet, permanent = false) {
@@ -70,6 +91,7 @@
     const wounded = Number.isFinite(hp) && Number.isFinite(combat.woundReference) && hp < combat.woundReference;
     const items = [...source.abilities.map((item) => ({ ...item, group: item.category === 'origin' ? 'Origem' : 'Habilidade' })), ...source.items.map((item) => ({ ...item, group: 'Equipamento' }))];
     const seen = new Set();
+    const activeItems = new Set(combat.activeItems || []);
     const modifications = items.flatMap((item) => {
       const isItem = item.group === 'Equipamento';
       const equipped = own(combat.equipment, item.id);
@@ -82,8 +104,9 @@
         const automatic = !effect.manual && item.mode !== 'active' && !effect.duration;
         const temporary = !automatic || isItem || effect.condition === 'wounded';
         if (permanent && temporary || effect.condition === 'wounded' && !wounded || effect.condition === 'equipped' && !equipped || isItem && effect.equipped && !equipped) return [];
-        const instances = activated.filter((entry) => !effect.duration || entry.age < effect.duration);
-        const count = isItem ? (automatic ? 1 : 0) * mechanics.itemStock(sheet, item) : automatic ? 1 : instances.length;
+        if (isItem && !automatic && !(manualSkill(effect) && item.consumable !== 'sim' && activeItems.has(item.id))) return [];
+        const count = isItem ? mechanics.itemStock(sheet, item) : automatic ? 1 :
+          activated.filter((entry) => !effect.duration || entry.age < effect.duration).length;
         if (!count) return [];
         return [{ ...effect, source: item.name, group: item.group, identity, temporary, count: Math.min(effect.stack ? effect.limit : 1, count) }];
       });
@@ -158,7 +181,7 @@
     return { total: result.total, lines: [{ label: 'Base', value: 10 }, { label: 'Limite por turno', value: limit }, { label: 'Presença final', value: presence }, { label: 'Ajuste manual', value: manual }, ...result.lines] };
   }
 
-  const api = { keys, targets, operations, abilityTypes, integer, text, safeId, requirements, effects, ability, inventoryItem, effectSources, requirementFailures, activeEffects, calculate, attributeAdjustments, attribute, attributes, load, skill, modifierGrade, difficulty };
+  const api = { keys, targets, operations, operationLabel, effectLimit, hasManualSkills, abilityTypes, integer, text, safeId, requirements, effects, ability, inventoryItem, effectSources, requirementFailures, activeEffects, calculate, attributeAdjustments, attribute, attributes, load, skill, modifierGrade, difficulty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.LimiarMotor = api;
 })();

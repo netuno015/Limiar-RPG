@@ -14,12 +14,15 @@ let browser;
 before(async () => { browser = await chromium.launch(process.env.LIMIAR_BROWSER ? { executablePath: process.env.LIMIAR_BROWSER } : {}); });
 after(async () => { await browser?.close(); });
 
-async function open(t, options = {}) {
+async function open(t, options = {}, agent) {
   const page = await browser.newPage(options);
   const errors = [];
   page.setDefaultTimeout(5000);
   page.on('pageerror', error => errors.push(error.message));
   t.after(async () => { await page.close(); assert.deepEqual(errors, []); });
+  if (agent) await page.addInitScript((data) => {
+    if (!localStorage.getItem('limiar-rpg-v1')) localStorage.setItem('limiar-rpg-v1', JSON.stringify({ active: data.id, characters: [data] }));
+  }, agent);
   await page.goto(url);
   await page.locator('#skill-rows tr').first().waitFor({ state: 'attached' });
   return page;
@@ -35,6 +38,123 @@ const order = (page, name) => choose(page, 'Organizar perícias', name);
 const expiry = (page, name) => choose(page, 'Configurar rolagens', name);
 const roll = page => button(page, 'Rolar Atletismo').click();
 const recent = page => page.locator('#history-content .history-list > li');
+
+test('equipamento misto altera o teste e o ataque, mantém Treino e Outros e remove apenas os bônus do item', async t => {
+  const page = await open(t, { offline: true }, {
+    id: 'lentes', identity: { name: 'Agente', class: 'Combatente' }, attributes: { FOR: 1 },
+    skills: { luta: { training: 5, others: 1 }, ocultismo: { training: 10, others: 0 }, percepcao: { training: 5, others: 0 } },
+    abilities: [{ id: 'passiva', name: 'Foco', effects: [{ id: 'b', target: 'skill', key: 'luta', value: 2 }] }],
+    combatAttacks: [{ id: 'golpe', name: 'Espada', check: 'luta', attribute: 'FOR', attackBonus: 1, components: [{ type: 'corte', formula: '1d4' }] }],
+  });
+  const tab = name => page.getByRole('tab', { name, exact: true }).click();
+  const dialog = page.locator('#dialog');
+  const row = key => page.locator(`[data-skill-row="${key}"]`);
+  const total = key => row(key).locator('.skill-inspect').innerText();
+  const item = 'Lentes <i>de visão</i>';
+  await order(page, 'Maior bônus primeiro');
+  await tab('Inventário');
+  await button(page, 'Novo item').click();
+  await dialog.getByLabel('Nome', { exact: true }).fill(item);
+  await button(dialog, 'Bônus de atributos').click();
+  await button(dialog, '+ Adicionar efeito').click();
+  await dialog.getByRole('combobox', { name: 'Alvo do efeito' }).selectOption('FOR');
+  await button(dialog, 'Bônus de perícias').click();
+  for (const [key, value, mode] of [['luta', 5, 'equipped'], ['ocultismo', 10, 'manual'], ['percepcao', -2, 'manual']]) {
+    await button(dialog, '+ Adicionar bônus de perícia').click();
+    const last = dialog.locator('[data-effects-editor="skill"] .effect-row').last();
+    const select = last.getByRole('combobox', { name: 'Perícia' });
+    assert.equal(await select.locator('option').count(), 29);
+    await select.selectOption(key);
+    await last.getByLabel('Valor do bônus').fill(String(value));
+    await last.getByRole('combobox', { name: 'Condição de ativação' }).selectOption(mode);
+  }
+  await button(dialog, 'Salvar').click();
+  const card = page.locator('.inventory-card');
+  await card.locator('summary').click();
+  assert.equal(await total('luta'), '+8');
+  await button(card, 'Equipar').click();
+  assert.equal(await total('luta'), '+13');
+  assert.equal(await total('ocultismo'), '+10');
+  assert.equal((await keys(page))[0], 'luta');
+  await button(card, 'Ativar bônus').click();
+  assert.equal((await keys(page))[0], 'ocultismo');
+  assert.equal(await total('ocultismo'), '+20');
+  assert.equal(await total('percepcao'), '+3');
+  assert.equal(await row('ocultismo').locator('.skill-inspect').evaluate(el => getComputedStyle(el).color), 'rgb(239, 68, 68)');
+  assert.equal(await row('luta').locator('.skill-equipment').getAttribute('title'), item + ' (+5)');
+  await row('luta').locator('.skill-equipment').click();
+  assert.match(await dialog.innerText(), /Lentes <i>de visão<[/]i>/);
+  assert.equal(await dialog.locator('i').count(), 0);
+  await button(dialog, 'Fechar').click();
+  await button(card, 'Desativar bônus').click();
+  assert.equal(await total('ocultismo'), '+10');
+  assert.equal(await total('luta'), '+13');
+  await button(card, 'Ativar bônus').click();
+  await page.locator('#save-status').getByText('Salvo neste dispositivo').waitFor();
+  await page.reload();
+  assert.equal(await total('ocultismo'), '+20');
+  assert.equal(await total('luta'), '+13');
+  assert.equal(await page.getByLabel('Treino de Luta').inputValue(), '5');
+  assert.equal(await page.getByLabel('Outros bônus de Luta').inputValue(), '1');
+  await page.evaluate(() => { Math.random = () => 0; });
+  await button(page, 'Rolar Luta').click();
+  assert.equal(await recent(page).first().locator('output').innerText(), '14');
+  await tab('Combate');
+  assert.match(await page.locator('.strike-card').innerText(), /2d20 \+14/);
+  await button(page, 'Atacar').click();
+  assert.equal(await recent(page).first().locator('output').innerText(), '15');
+  await tab('Inventário');
+  if (await card.getAttribute('open') == null) await card.locator('summary').click();
+  await button(card, 'Editar ' + item).click();
+  await button(dialog, 'Bônus de perícias').click();
+  assert.equal(await dialog.locator('[data-effects-editor="skill"] .effect-row').count(), 3);
+  await button(dialog, 'Salvar').click();
+  await button(card, 'Desequipar').click();
+  assert.equal(await total('ocultismo'), '+10');
+  assert.equal(await total('luta'), '+8');
+  await button(card, 'Equipar').click();
+  await button(card, 'Ativar bônus').click();
+  await button(card, 'Excluir ' + item).click();
+  await button(dialog, 'Confirmar').click();
+  assert.equal(await total('luta'), '+8');
+  assert.equal(await total('ocultismo'), '+10');
+  assert.equal(await total('percepcao'), '+5');
+  assert.equal(await page.locator('.skill-equipment').count(), 0);
+});
+
+test('editor simplificado preserva os limites de uma habilidade antiga sem oferecê-los como operações', async t => {
+  const effects = [{ id: 'p', target: 'skill', key: 'luta', op: 'min', value: 10 },
+    { id: 't', target: 'attribute', key: 'FOR', op: 'max', value: 2 },
+    { id: 'a', target: 'skill', key: 'luta', op: 'add', value: 3 }];
+  const page = await open(t, {}, { id: 'old', attributes: { FOR: 4 }, skills: { luta: { training: 0, others: 0 } },
+    abilities: [{ id: 'velha', category: 'path', name: 'Disciplina', effects }] });
+  const dialog = page.locator('#dialog');
+  await page.getByRole('tab', { name: 'Habilidades', exact: true }).click();
+  await page.locator('.catalog-card summary').click();
+  await button(page.locator('.catalog-card'), 'Editar').click();
+  await dialog.getByLabel('Nome da habilidade').fill('Disciplina antiga');
+  await button(dialog, 'Efeitos na ficha').click();
+  assert.equal(await dialog.locator('[data-legacy-effect]').count(), 2);
+  const ops = dialog.locator('[name=effect-op] option');
+  assert.deepEqual(await ops.allTextContents(), ['Adicionar (+)', 'Subtrair (−)', 'Multiplicar (×)']);
+  assert.equal(await dialog.locator('[name=effect-key]').inputValue(), 'luta');
+  await button(dialog, 'Salvar').click();
+  await page.locator('#save-status').getByText('Salvo neste dispositivo').waitFor();
+  const loaded = await page.evaluate(() => JSON.parse(localStorage.getItem('limiar-rpg-v1')).characters[0].abilities[0]);
+  assert.equal(loaded.name, 'Disciplina antiga');
+  assert.deepEqual(loaded.effects, motor.effects(effects));
+  await page.reload();
+  assert.equal(await button(page, 'Detalhar bônus de Luta').innerText(), '+10');
+  await button(page, 'Rolar Força, valor 2').waitFor();
+  await page.getByRole('tab', { name: 'Habilidades', exact: true }).click();
+  await button(page, '+ Nova habilidade').click();
+  await button(dialog, 'Efeitos na ficha').click();
+  await button(dialog, '+ Adicionar efeito').click();
+  assert.equal(await ops.count(), 3);
+  assert.doesNotMatch(await dialog.innerText(), /Definir piso|Definir teto/);
+  await dialog.locator('[name=effect-op]').selectOption('multiply');
+  assert.equal(await dialog.getByLabel('Valor da modificação').getAttribute('max'), '10');
+});
 
 test('ordem automática usa um total por perícia e mantém efeitos de soma zero ativos', () => {
   const effect = { id: 'efeito', target: 'skill', key: 'medicina', value: 3 };

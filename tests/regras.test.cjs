@@ -43,6 +43,64 @@ test('aplica a progressão padrão, migra o nível zero e mantém o limite máxi
   assert.equal(combatBudget(top), 20);
 });
 
+test('bônus manuais e equipados usam o estoque, respeitam o limite e não compartilham ativações com habilidades', () => {
+  const item = { id: 'lente', name: 'Lente', quantity: 4, effects: [
+    { id: 'luta', target: 'skill', key: 'luta', value: 5 },
+    { id: 'percepcao', target: 'skill', key: 'percepcao', value: 3, manual: true, limit: 2, stack: true },
+    { id: 'ocultismo', target: 'skill', key: 'ocultismo', value: -2, manual: true, limit: 8, stack: true },
+  ] };
+  const ability = { id: 'lente', name: 'Treino', mode: 'active', effects: [{ id: 'luta', target: 'skill', key: 'luta', value: 4 }] };
+  const skills = { luta: { training: 5, others: 2 }, percepcao: { training: 10, others: 0 }, ocultismo: { training: 10, others: 1 } };
+  const snapshot = structuredClone(skills);
+  let core = normalizeResourceSheet({ inventory: [item], abilities: [ability], combat: {
+    used: { lente: 1 }, conditions: [{ id: 'c', name: 'Dor', skillKey: 'luta', skillDelta: -1 }] } });
+  const totals = () => Object.keys(skills).map((key) => motor.skill({ ...core, skills }, key).total);
+  const execute = (op) => {
+    const result = applyResourceCommand(core, { kind: 'combat', op, id: item.id, name: item.name });
+    core = result.sheet;
+    return result.event;
+  };
+  assert.deepEqual(totals(), [6, 10, 11]);
+  execute('ability-on');
+  assert.deepEqual(totals(), [10, 10, 11]);
+  execute('item-on');
+  assert.equal(execute('item-on'), null);
+  assert.deepEqual(totals(), [10, 16, 5]);
+  execute('equip');
+  assert.equal(execute('equip'), null);
+  assert.deepEqual(totals(), [15, 16, 5]);
+  core = normalizeResourceSheet(JSON.parse(JSON.stringify(core)));
+  assert.deepEqual(totals(), [15, 16, 5]);
+  execute('item-off');
+  assert.deepEqual(totals(), [15, 10, 11]);
+  execute('item-on');
+  execute('unequip');
+  assert.deepEqual(core.combat.activeItems, []);
+  assert.deepEqual(totals(), [10, 10, 11]);
+  execute('ability-off');
+  assert.deepEqual(totals(), [6, 10, 11]);
+  assert.deepEqual(skills, snapshot);
+  execute('item-on');
+  core = normalizeResourceSheet({ ...core, inventory: [], abilities: [ability] });
+  assert.deepEqual(core.combat.activeItems, []);
+  assert.deepEqual(totals(), [6, 10, 11]);
+  assert.throws(() => execute('item-on'), /bônus manuais/);
+});
+
+test('valida perícias, valores, sinalizadores, estoque e identificadores de efeitos de itens', () => {
+  const bonus = { id: 'b', target: 'skill', key: 'luta', value: 5, manual: true };
+  const item = { id: 'a', name: 'Luva', quantity: 1, effects: [bonus] };
+  for (const patch of [{ key: 'constructor' }, { key: [] }, { value: '5' }, { value: 1.5 }, { value: -1000 },
+    { stack: 1 }, { equipped: 'não' }, { manual: [] }, { op: ['add'] }, { limit: 0 }, { limit: 1000 }, { condition: 'outra' }]) {
+    assert.throws(() => motor.inventoryItem({ ...item, effects: [{ ...bonus, ...patch }] }));
+  }
+  assert.throws(() => motor.inventoryItem({ ...item, effects: [bonus, bonus] }));
+  const core = normalizeResourceSheet({ inventory: [item], combat: { used: { a: 1 }, activeItems: ['a', 'b', 'a'] } });
+  assert.deepEqual(core.combat.activeItems, []);
+  assert.throws(() => applyResourceCommand(core, { kind: 'combat', op: 'item-on', id: 'a' }), /estoque/);
+  assert.throws(() => applyResourceCommand(core, { kind: 'combat', op: 'item-on', id: '__proto__' }));
+});
+
 test('recalcula atributos e perícias de efeitos ativos e equipamentos sem acumular duplicatas', () => {
   const ability = { id: 'forca', name: 'Força ritual', mode: 'active', cost: 1, effects: [{ id: 'for', target: 'attribute', key: 'FOR', op: 'add', value: 2, duration: 1 }, { id: 'int', target: 'attribute', key: 'INT', value: 10, duration: 1 }, { id: 'luta', target: 'skill', key: 'luta', value: 5, duration: 1 }] };
   const belt = { id: 'cinto', name: 'Cinto', quantity: 3, effects: [{ id: 'forca', target: 'attribute', key: 'FOR', op: 'add', value: 2, stack: true, limit: 3, ceiling: 5 }] };
