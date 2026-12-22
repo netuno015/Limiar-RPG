@@ -6,11 +6,15 @@
   const rules = window.LimiarRules;
   const { motor, rituals } = rules;
   const catalog = window.LimiarFichaEditor;
+  const panels = window.LimiarPaineis;
   const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
   const exampleId = 'ficha-de-exemplo';
   const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
+    sort: '<path d="M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4"/>',
+    pin: '<path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4zM8 16l-5 5"/>',
+    copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v12h2"/>',
     sigil: '<path d="M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Z"/><path d="M5.5 12s2.6-4 6.5-4 6.5 4 6.5 4-2.6 4-6.5 4-6.5-4-6.5-4Z"/><circle cx="12" cy="12" r="1.6"/>',
     die: '<path d="m12 2 8.7 5v10L12 22l-8.7-5V7z"/><path d="m12 2 5 15H7L12 2ZM3.3 7 17 17l3.7-10M3.3 17 7 17l5 5 5-5h3.7M20.7 7 7 17 3.3 7"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>',
@@ -81,6 +85,13 @@
   let showTrainedOnly = false;
   let showFavoriteSkills = false;
   let inventoryFilter = { search: '', category: '', favorite: false };
+  let inventoryOpen;
+  let panelOwner = 'local';
+  let panelPrefs = panels.preferences(panelOwner);
+  let historyTimer;
+  let recentLimit = 30;
+  let recentContext;
+  let skillRefreshPending = false;
   let closeWizard;
   let saveTimer;
   let dialogReturnFocus;
@@ -233,7 +244,9 @@
       characters: characters.length ? characters : [freshExample()], active: saved?.active || exampleId,
       campaigns: Array.isArray(saved?.campaigns) ? saved.campaigns.filter((item) => item && asText(item.name)).map((item) => ({ id: asText(item.id, 100) || makeId(), name: asText(item.name, 120), notes: asText(item.notes) })) : [],
       zoom: int(saved?.zoom, 100, 60, 120), threats: normalizeEntries(saved?.threats, 'threats'),
-      history: Array.isArray(saved?.history) ? saved.history.slice(0, 120).filter((item) => item && Number.isFinite(item.total)) : [],
+      history: panels.retain((Array.isArray(saved?.history) ? saved.history : []).filter(item => item && Number.isFinite(item.total)).map(item => ({
+        ...item, owner: item.owner || 'local', visualId: item.visualId || makeId(), at: Number.isFinite(item.at) ? item.at : Date.now(),
+      }))),
       profile: migratedExample && legacySignature(saved?.profile || '') === 2336314118 ? '' : asText(saved?.profile, 80),
       legacyArchive: saved?.legacyArchive || { homebrew: saved?.homebrew || [], rank: saved?.rank || '', rankNotes: saved?.rankNotes || '' },
       layout: saved?.layout || {},
@@ -520,20 +533,47 @@
 
   function skillLocked(skill) { return skill.marks.includes('*') && character.skills[skill.key].training === 0; }
 
-  function renderSkills() {
+  function choosePanelOption(title, key, choices) {
+    const buttons = Object.entries(choices).map(([value, label]) => {
+      const selected = String(panelPrefs[key]) === value;
+      return `<button type="button" class="button" aria-pressed="${selected}" data-action="panel-option" data-value="${key}:${value}">${label}${selected ? icon('check-circle') : ''}</button>`;
+    });
+    openDialog(title, `<div class="action-list panel-options">${buttons.join('')}</div>`);
+  }
+
+  function setPanelOption(choice) {
+    const [key, value] = choice.split(':');
+    if (key === 'order' && Object.hasOwn(panels.orders, value)) panelPrefs.order = value;
+    else if (key === 'seconds' && Object.hasOwn(panels.intervals, value)) panelPrefs.seconds = Number(value);
+    else return;
+    try { localStorage.setItem(panels.preferencesKey(panelOwner), JSON.stringify(panelPrefs)); }
+    catch { toast('A preferência vale apenas nesta aba.', true); }
+    dialog.close();
+    if (key === 'order') renderSkills();
+    else renderHistory();
+  }
+
+  function renderSkills(committed = false) {
+    // Uma atualização da mesa não deve interromper a digitação de um bônus.
+    const focused = document.activeElement?.closest('#skill-rows tr');
+    if (focused && document.activeElement.matches('input') && !committed) {
+      skillRefreshPending = true;
+      return;
+    }
+    skillRefreshPending = false;
+    $('#skill-sort').title = 'Organizar perícias · ' + panels.orders[panelPrefs.order];
     $('#skill-filter').setAttribute('aria-pressed', showTrainedOnly);
     const name = $('#sheet-skill-search').value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
     const attr = $('#sheet-skill-attr').value;
     const rank = $('#sheet-skill-rank').value;
     const visible = skills.filter((skill) => (!showTrainedOnly || character.skills[skill.key].training > 0) &&
       (!showFavoriteSkills || character.skillFavorites?.includes(skill.key)) && (!attr || skill.attr === attr) && (!rank || String(mechanics.trainingRank(character.skills[skill.key].training)[0]) === rank) && skill.name.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').includes(name));
-    if ($('#sheet-skill-order').value === 'rank') visible.sort((a, b) => character.skills[b.key].training - character.skills[a.key].training || a.name.localeCompare(b.name, 'pt-BR'));
-    $('#skill-rows').innerHTML = visible.map((skill) => {
+    const ordered = panels.orderedSkills(visible, key => motor.skill(character, key), panelPrefs.order);
+    const rows = ordered.map(({ skill, result: calculation }) => {
       const { key, name, attr, marks } = skill;
       const { training, others } = character.skills[key];
       const locked = skillLocked(skill);
       const rollTitle = locked ? `${name} requer treino` : `Rolar ${name}`;
-      const calculation = motor.skill(character, key);
       const bonus = calculation.total;
       const [grade, visual] = motor.modifierGrade(bonus);
       const [rankValue, label] = mechanics.trainingRank(training);
@@ -543,7 +583,16 @@
         <td title="${escapeHtml(`${name} · ${sources}`)}">${name}<span class="skill-mark">${marks}</span><button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><small class="skill-grade" data-grade>${label}</small></td><td>${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
         <td><input class="skill-number" type="number" min="0" max="99" list="skill-training-options" title="${escapeHtml(sources)}" aria-label="Treino de ${name}" data-skill="${key}" data-part="training" value="${training}"></td>
         <td><input class="skill-number" type="number" min="-99" max="99" aria-label="Outros bônus de ${name}" data-skill="${key}" data-part="others" value="${others}"></td></tr>`;
-    }).join('');
+    });
+    // Ao avançar com Tab, preserve o nó que acabou de receber o foco.
+    const anchor = focused ? ordered.findIndex(row => row.skill.key === focused.dataset.skillRow) : -1;
+    if (anchor >= 0 && document.activeElement.matches('input')) {
+      for (const row of $$('#skill-rows tr')) if (row !== focused) row.remove();
+      focused.insertAdjacentHTML('beforebegin', rows.slice(0, anchor).join(''));
+      focused.insertAdjacentHTML('afterend', rows.slice(anchor + 1).join(''));
+    } else {
+      $('#skill-rows').innerHTML = rows.join('') || '<tr><td colspan="6" class="skills-empty">Nenhuma perícia corresponde aos filtros.</td></tr>';
+    }
   }
 
   function updateSkill(input) {
@@ -573,7 +622,7 @@
     roll.title = lock ? `${skill.name} requer treino` : `Rolar ${skill.name}`;
     roll.setAttribute('aria-label', roll.title);
     roll.innerHTML = icon(lock ? 'lock' : 'die');
-    if ((showTrainedOnly && !current.training) || $('#sheet-skill-rank').value || $('#sheet-skill-order').value === 'rank') renderSkills();
+    skillRefreshPending = true;
     updateDefense();
     if (key === 'iniciativa') resourceChange({ kind: 'combat', op: 'initiative-bonus', amount: rules.skillBonus(current) });
     scheduleSave();
@@ -597,27 +646,49 @@
 
   function records(type) { return type === 'threats' ? state[type] : character[type]; }
 
+  function expandedInventory() {
+    const key = 'limiar-inventario:' + JSON.stringify([panelOwner, character.id]);
+    if (inventoryOpen?.key !== key) {
+      let saved;
+      try { saved = JSON.parse(sessionStorage.getItem(key)); } catch { /* Só em memória. */ }
+      const tags = Array.isArray(saved) ? saved.filter(tag => typeof tag === 'string').slice(0, 400) : [];
+      inventoryOpen = { key, tags: new Set(tags) };
+    }
+    return inventoryOpen.tags;
+  }
+
+  function rememberInventory() {
+    try { sessionStorage.setItem(inventoryOpen.key, JSON.stringify([...inventoryOpen.tags])); }
+    catch { /* A expansão continua disponível enquanto a ficha estiver aberta. */ }
+  }
+
+  function setInventoryOpen(card, open, batch = false) {
+    const tags = expandedInventory();
+    const tag = card.dataset.inventoryTag;
+    card.open = open;
+    if (tags.has(tag) === open) return;
+    if (open) tags.add(tag);
+    else tags.delete(tag);
+    if (!batch) rememberInventory();
+  }
+
   function renderEntries(type, emptyLabel, items) {
     const list = items || records(type);
-    if (!list.length) return emptyState(emptyLabel, type === 'attacks' ? 'Adicione um ataque para rolar o teste e o dano.' : '', entries[type].icon === 'swords' ? 'die' : entries[type].icon);
+    if (!list.length) return emptyState(emptyLabel, '', entries[type].icon);
+    if (type === 'inventory' || type === 'attacks') {
+      const opened = expandedInventory();
+      const host = { ...editorHost, smallButton };
+      const cards = list.map(item => panels.inventoryCard(host, type, item, type === 'attacks' ? 1 : itemStock(item),
+        Object.hasOwn(character.combat.equipment, item.id), !items || opened.has(type + ':' + item.id), 'Ações de ' + item.name));
+      return `<div class="entry-list">${cards.join('')}</div>`;
+    }
     return `<div class="entry-list">${list.map((item) => {
       const tag = `${type}:${item.id}`;
-      const meta = {
-        attacks: [mechanics.roman[mechanics.category(item.category)] || item.category, mechanics.weaponTypes[item.weaponType]?.[0] || item.weaponType, skills.find(({ key }) => key === item.check)?.name, item.attribute, item.damage && `Dano ${item.damage}`, `Crítico ${item.criticalAt}/x${item.multiplier}`, rituals.ranges[item.range] || item.range, item.ammo != null && `Munição: ${item.ammo}`, item.spaces > 0 && `${item.spaces} de carga`].filter(Boolean).join(' · '),
-        rituals: [item.circle && `Círculo ${item.circle}`, item.element, `${item.pdCost || 0} PD`].filter(Boolean).join(' · '),
-        inventory: [mechanics.roman[item.category], `${itemStock(item)} × ${item.weight || 0} de carga`, Object.hasOwn(character.combat.equipment, item.id) ? 'Equipado' : ''].filter(Boolean).join(' · '), threats: item.danger,
-      }[type];
-      const check = skills.find(({ key }) => key === item.check);
-      const validAttack = type === 'attacks' && (check || item.attribute);
-      return `<article class="entry-card"><div class="section-row"><div class="weapon-title">${type === 'attacks' && item.photo ? `<img src="${escapeHtml(item.photo)}" width="42" height="42" alt="" loading="lazy">` : type === 'attacks' ? icon(mechanics.weaponTypes[item.weaponType]?.[1] || 'swords') : ''}<h3>${escapeHtml(item.name)}</h3></div><div class="entry-actions">
-        ${validAttack ? makeButton('Teste', 'attack-test', tag, 'die') : ''}${type === 'attacks' && (item.damage || item.components?.length) ? makeButton('Dano', 'attack-damage', tag, 'bolt') : ''}
-        ${validAttack ? makeButton('Resolver ataque', 'resolve-action', tag, 'swords', 'outline-accent') : ''}
+      const meta = type === 'rituals' ? [item.circle && `Círculo ${item.circle}`, item.element, `${item.pdCost || 0} PD`].filter(Boolean).join(' · ') : item.danger;
+      return `<article class="entry-card"><div class="section-row"><div class="weapon-title"><h3>${escapeHtml(item.name)}</h3></div><div class="entry-actions">
         ${type === 'rituals' ? makeButton('Conjurar', 'resolve-action', tag, 'eye', 'outline-accent') : ''}
-        ${type === 'inventory' && item.consumable === 'sim' && itemStock(item) ? makeButton('Usar', 'use-item', item.id, 'heart') : ''}
-        ${type === 'inventory' && item.consumable !== 'sim' && itemStock(item) ? makeButton(Object.hasOwn(character.combat.equipment, item.id) ? 'Desequipar' : 'Equipar', 'item-equip', item.id, 'shield') : ''}
-        ${['inventory', 'attacks'].includes(type) ? makeButton(item.favorite ? '★' : '☆', type === 'inventory' ? 'item-favorite' : 'catalog-favorite', type === 'inventory' ? item.id : tag) : ''}
         ${smallButton('Editar ' + item.name, 'entry', tag, 'pencil')}${smallButton('Excluir ' + item.name, 'entry-delete', tag, 'trash')}</div></div>
-        ${meta ? `<div class="entry-meta">${escapeHtml(meta)}</div>` : ''}${type === 'attacks' && item.components?.length ? `<div class="weapon-tags">${item.components.map((part) => `<span>${window.LimiarArmas.badge(part.type, escapeHtml)}<small>${escapeHtml(part.formula)}</small></span>`).join('')}</div>` : ''}${item.description ? `<p>${escapeHtml(item.description)}</p>` : ''}${item.notes ? `<p>${escapeHtml(item.notes)}</p>` : ''}</article>`;
+        ${meta ? `<div class="entry-meta">${escapeHtml(meta)}</div>` : ''}${item.description ? `<p>${escapeHtml(item.description)}</p>` : ''}${item.notes ? `<p>${escapeHtml(item.notes)}</p>` : ''}</article>`;
     }).join('')}</div>`;
   }
 
@@ -643,7 +714,7 @@
         ${[['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="4000">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
       return;
     }
-    panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div id="inventory-cards"></div></div>`;
+    panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div class="inventory-tools">${makeButton('Expandir todos', 'inventory-expand', 'open', 'plus')}${makeButton('Recolher todos', 'inventory-expand', 'close', 'minus')}</div><div id="inventory-cards"></div></div>`;
     renderInventory();
   }
 
@@ -676,27 +747,128 @@
 
   function campaignRolls() {
     const key = character.campaignId || character.id;
-    return state.history.filter((roll) => roll.context === key);
+    return state.history.filter((roll) => roll.owner === panelOwner && roll.context === key);
   }
 
-  function rollList(rolls, repeat = false) {
+  function rollList(rolls, repeat = false, now) {
     return `<ol class="history-list">${rolls.map((roll) => {
       const { label, formula, detail, total, at, expression, natural, training } = roll;
       const rank = Number.isInteger(training) ? mechanics.trainingRank(training) : null;
       const modifier = Number.isFinite(roll.modifier) ? motor.modifierGrade(roll.modifier) : null;
-      return `<li${rank ? ` data-rank="${rank[0]}"` : ''}${modifier ? ` data-modifier="${modifier[0]}"` : ''}><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(formula)} · ${escapeHtml(detail)}${Number.isInteger(roll.dt) ? ` · DT ${roll.dt}` : ''}${typeof at === 'number' ? ` · ${new Date(at).toLocaleTimeString('pt-BR')}` : ''}</small>${rank ? `<span class="skill-grade">${rank[1]}</span>` : ''}${modifier ? `<small class="modifier-caption">Modificador ${roll.modifier >= 0 ? '+' : ''}${roll.modifier} · ${modifier[1]}</small>` : ''}${repeat && expression ? makeButton('Repetir', 'dice-repeat', expression) : ''}${roll.components ? window.LimiarArmas.summary(roll, escapeHtml) : ''}</div><output class="roll-result${natural === 20 ? ' natural-high' : ''}" aria-label="Resultado">${escapeHtml(total)}</output></li>`;
+      return `<li${now !== undefined ? rollTiming(roll, now) : ''}${rank ? ` data-rank="${rank[0]}"` : ''}${modifier ? ` data-modifier="${modifier[0]}"` : ''}><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(formula)} · ${escapeHtml(detail)}${Number.isInteger(roll.dt) ? ` · DT ${roll.dt}` : ''}${typeof at === 'number' ? ` · ${new Date(at).toLocaleTimeString('pt-BR')}` : ''}</small>${rank ? `<span class="skill-grade">${rank[1]}</span>` : ''}${modifier ? `<small class="modifier-caption">Modificador ${roll.modifier >= 0 ? '+' : ''}${roll.modifier} · ${modifier[1]}</small>` : ''}${repeat && expression ? makeButton('Repetir', 'dice-repeat', expression) : ''}${roll.components ? window.LimiarArmas.summary(roll, escapeHtml) : ''}${now !== undefined ? rollControls(roll) : ''}</div><output class="roll-result${natural === 20 ? ' natural-high' : ''}" aria-label="Resultado">${escapeHtml(total)}</output></li>`;
     }).join('')}</ol>`;
   }
 
-  function renderHistory() {
-    const rolls = campaignRolls();
-    $('#history-content').innerHTML = rolls.length ? rollList(rolls.slice(0, 3), true) : '<p class="history-empty">Nenhuma rolagem nesta campanha ainda.</p>';
+  function saveRollView() {
+    // Limpar ou fixar no navegador não deve provocar uma gravação da ficha na mesa.
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey)) || {};
+      saved.history = state.history;
+      localStorage.setItem(storageKey, JSON.stringify(saved));
+    } catch { toast('Não foi possível salvar as rolagens neste navegador.', true); }
   }
 
-  function recordRoll(label, roll, agent = character) {
-    state.history.unshift({ ...roll, label, context: agent.campaignId || agent.id, at: Date.now() });
-    state.history.length = Math.min(state.history.length, 120);
+  function rollControls(roll) {
+    const id = roll.visualId;
+    return `<div class="roll-tools">
+      ${smallButton(roll.pinned ? 'Desafixar rolagem' : 'Fixar rolagem', 'roll-pin', id, 'pin')}
+      ${roll.replay || roll.expression ? smallButton('Repetir rolagem', 'roll-repeat', id, 'redo') : ''}
+      ${smallButton('Copiar resultado', 'roll-copy', id, 'copy')}
+      ${smallButton('Remover rolagem', 'roll-remove', id, 'close')}
+    </div>`;
+  }
+
+  function rollTiming(roll, now) {
+    const left = panels.remaining(roll, panelPrefs.seconds, now);
+    if (!Number.isFinite(left)) return roll.pinned ? ' class="pinned-roll"' : '';
+    const fraction = left / (panelPrefs.seconds * 1000);
+    return ` class="timed-roll" style="--left:${left}ms;--fraction:${fraction};--fade:${Math.max(0, left - 180)}ms"`;
+  }
+
+  function renderHistory() {
+    clearTimeout(historyTimer);
+    const now = Date.now();
+    let next = Infinity;
+    let changed = false;
+    const visible = campaignRolls().filter(roll => {
+      if (roll.hidden) return false;
+      const left = panels.remaining(roll, panelPrefs.seconds, now);
+      if (left <= 0) {
+        roll.hidden = true;
+        changed = true;
+        return false;
+      }
+      next = Math.min(next, left);
+      return true;
+    });
+    if (changed) saveRollView();
+    const context = JSON.stringify([panelOwner, character.campaignId || character.id]);
+    if (recentContext !== context) { recentContext = context; recentLimit = 30; }
+    const shown = visible.filter((roll, index) => index < recentLimit || roll.pinned);
+    const more = shown.length < visible.length ? makeButton('Mostrar mais rolagens', 'roll-more') : '';
+    const panel = $('#history-content');
+    const focus = panel.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const scrollTop = panel.scrollTop;
+    panel.innerHTML = shown.length ? rollList(shown, false, now) + more : '<p class="history-empty">Nenhuma rolagem recente.</p>';
+    panel.scrollTop = scrollTop;
+    if (focus) $$('button', panel).find(button => button.dataset.action === focus.action && button.dataset.value === focus.value)?.focus({ preventScroll: true });
+    $('#roll-timer').textContent = panelPrefs.seconds ? `Limpeza automática em ${panels.intervals[panelPrefs.seconds]}` : 'Limpeza automática desativada';
+    $('[data-action="roll-clear"]').disabled = !visible.some(roll => !roll.pinned);
+    if (Number.isFinite(next) && !document.hidden) historyTimer = setTimeout(renderHistory, Math.max(1, next - (Date.now() - now)));
+  }
+
+  function changeRecent(id, action) {
+    for (const roll of campaignRolls()) {
+      if (roll.hidden) continue;
+      if (action === 'clear') {
+        if (!roll.pinned) roll.hidden = true;
+      } else if (roll.visualId === id) {
+        if (action === 'pin') roll.pinned = !roll.pinned;
+        else { roll.pinned = false; roll.hidden = true; }
+        break;
+      }
+    }
+    saveRollView();
     renderHistory();
+  }
+
+  function recentRoll(id) {
+    return campaignRolls().find(roll => roll.visualId === id && !roll.hidden);
+  }
+
+  async function copyRoll(id) {
+    const roll = recentRoll(id);
+    if (!roll) return;
+    const text = `${roll.label} · ${roll.formula} · ${roll.detail} = ${roll.total}`;
+    try { await navigator.clipboard.writeText(text); toast('Resultado copiado.'); }
+    catch {
+      openDialog('Copiar resultado', `<textarea class="text-input" aria-label="Resultado da rolagem" readonly>${escapeHtml(text)}</textarea>`);
+      $('textarea', dialog).select();
+    }
+  }
+
+  function repeatRoll(id) {
+    const roll = recentRoll(id);
+    if (!roll) return;
+    const { kind, value } = roll.replay || {};
+    if (kind === 'skill') return rollSkill(value);
+    if (kind === 'attribute' && Object.hasOwn(abilities, value)) return handlers['roll-attribute'](value);
+    if (kind === 'cast') {
+      if (!character.rituals.some(item => item.id === value.split(':')[0])) return toast('Este ritual não está na ficha.', true);
+      return castEntry(value);
+    }
+    if (['attack-test', 'attack-damage', 'resolve-action'].includes(kind)) {
+      if (!character.attacks.some(item => 'attacks:' + item.id === value)) return toast('Esta arma não está na ficha.', true);
+      return handlers[kind](value);
+    }
+    if (roll.expression) return handlers['dice-repeat'](roll.expression);
+  }
+
+  function recordRoll(label, roll, agent = character, replay) {
+    state.history.unshift({ ...roll, label, replay, visualId: makeId(), owner: panelOwner, context: agent.campaignId || agent.id, at: Date.now() });
+    state.history = panels.retain(state.history);
+    renderHistory();
+    $('#history-content').scrollTop = 0;
     scheduleSave();
     toast(`${label} · ${roll.total}`);
     applyRollFeedback();
@@ -721,11 +893,12 @@
     if (!skill) return;
     if (skillLocked(skill)) return toast(`${skill.name} requer treino.`, true);
     const calculation = motor.skill(character, key);
-    rollInTable(label || skill.name, { attribute: skill.attr, bonus: calculation.total, finalBonus: true, training: calculation.training });
+    rollInTable(label || skill.name, { attribute: skill.attr, bonus: calculation.total, finalBonus: true, training: calculation.training }, { kind: 'skill', value: key });
   }
 
-  async function rollInTable(label, payload) {
+  async function rollInTable(label, payload, replay) {
     const agent = character;
+    const owner = panelOwner;
     const session = state.liveSessions[agent.id];
     try {
       let roll;
@@ -735,7 +908,8 @@
       } else {
         roll = payload.attribute ? rules.rollSheetCheck(agent, payload.attribute, payload.bonus || 0, payload.penalty || 0, Math.random, payload.finalBonus) : payload.components ? rules.rollWeaponDamage(payload.components, Math.random, 1, '', { sheet: agent, weapon: true }) : rules.rollFormula(payload.expression);
       }
-      recordRoll(label, { ...roll, expression: payload.expression, training: payload.training, ...(payload.finalBonus ? { modifier: payload.bonus } : {}) }, agent);
+      if (owner !== panelOwner) return;
+      recordRoll(label, { ...roll, expression: payload.expression, training: payload.training, ...(payload.finalBonus ? { modifier: payload.bonus } : {}) }, agent, replay);
     } catch (error) { toast(error.message, true); }
   }
 
@@ -779,7 +953,7 @@
     if (session.queue.length) throw new Error('Aguarde a sincronização da ficha para executar a ação na mesa.');
   }
 
-  function showActionResult(result) {
+  function showActionResult(result, replay) {
     const test = result.test;
     const lines = [];
     if (test) {
@@ -788,7 +962,7 @@
     }
     if (result.damage) lines.push({ ...result.damage, label: test || result.damage.components ? 'Dano' : 'Efeito' });
     else if (result.ritual) lines.push({ label: 'Conjuração', total: 0, formula: 'Sem dados', detail: `DT ${result.dt}`, dt: result.dt });
-    for (const line of lines) recordRoll(`${result.label} · ${line.label}`, line);
+    for (const line of lines) recordRoll(`${result.label} · ${line.label}`, line, character, replay);
     openDialog(result.label, `${result.ritual ? `<p>DT do ritual <strong>${result.dt}</strong></p>` : ''}${lines.length ? rollList(lines) : ''}<p>${result.cost ? `${result.cost} ${character.pointsLabel || 'PD'} gastos neste turno.` : 'Ação executada sem gasto de pontos.'}</p><div class="form-actions">${makeButton('Concluir', 'close-dialog', '', 'check-circle', 'primary')}</div>`);
   }
 
@@ -804,7 +978,7 @@
       if (!session || !apiClient.available) {
         const outcome = rules.resolveAction(agent, spell);
         if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label });
-        showActionResult(outcome);
+        showActionResult(outcome, { kind: 'cast', value });
         return;
       }
       submitLive(async () => {
@@ -816,7 +990,7 @@
         return send(spell);
       }, (result, stillOpen) => {
         updatePlayer(agent.id, result);
-        if (stillOpen && character === agent) showActionResult(result.outcome);
+        if (stillOpen && character === agent) showActionResult(result.outcome, { kind: 'cast', value });
       });
     });
   }
@@ -839,7 +1013,7 @@
       if (!apiClient.available || !session) {
         const result = rules.resolveAction(agent, command);
         if (result.cost) resourceChange({ kind: 'combat', op: 'spend', amount: result.cost, name: result.label });
-        showActionResult(result);
+        showActionResult(result, { kind: 'resolve-action', value: tag });
         return;
       }
       submitLive(async () => {
@@ -851,7 +1025,7 @@
         return send(command);
       }, (result, stillOpen) => {
         updatePlayer(agent.id, result);
-        if (stillOpen && character === agent) showActionResult(result.outcome);
+        if (stillOpen && character === agent) showActionResult(result.outcome, { kind: 'resolve-action', value: tag });
       });
     });
   }
@@ -939,7 +1113,10 @@
     window.LimiarArmas.open(old, { ...editorHost, attributeValue: (key) => motor.attribute(character, key).total }, (data) => {
       if (old) list[list.indexOf(old)] = data;
       else list.push(data);
-      renderPlay(); scheduleSave();
+      if (old && Object.hasOwn(character.combat.equipment, data.id) && old.name !== data.name) {
+        resourceChange({ kind: 'combat', op: 'equip', id: data.id, name: data.name });
+      }
+      renderPlay(); renderSkills(); updateDefense(); scheduleSave();
     });
   }
 
@@ -1104,12 +1281,14 @@
     confirmAction('Reiniciar ficha de exemplo?', `As alterações em “${example.identity.name}” e suas rolagens individuais serão apagadas. A ficha volta ao nível 1. As outras fichas e as campanhas serão preservadas.`, () => {
       const index = state.characters.indexOf(example);
       if (index < 0 || character !== example || linked()) throw new Error('A ficha mudou. Abra o exemplo novamente.');
+      expandedInventory().clear();
+      rememberInventory();
       state.characters[index] = freshExample();
-      state.history = state.history.filter((roll) => roll.context !== exampleId);
+      state.history = state.history.filter((roll) => roll.context !== exampleId || roll.owner !== panelOwner);
       showTrainedOnly = showFavoriteSkills = false;
       $('[data-action="skill-favorites"]').setAttribute('aria-pressed', 'false');
       $('#sheet-skill-search').value = '';
-      for (const selector of ['#sheet-skill-attr', '#sheet-skill-rank', '#sheet-skill-order']) $(selector).selectedIndex = 0;
+      for (const selector of ['#sheet-skill-attr', '#sheet-skill-rank']) $(selector).selectedIndex = 0;
       inventoryFilter = { search: '', category: '', favorite: false };
       for (const key of Object.keys(tabs)) tabScroll.delete(`${exampleId}:${key}`);
       openAgent(exampleId);
@@ -1812,8 +1991,10 @@
     progress: editProgress,
     gallery: showGallery,
     'avatar-reset': () => { character.identity.avatar = ''; renderIdentity(); scheduleSave(); showGallery(); },
-    'roll-attribute': (key) => rollInTable(abilities[key], { attribute: key }),
+    'roll-attribute': (key) => rollInTable(abilities[key], { attribute: key }, { kind: 'attribute', value: key }),
     'roll-skill': rollSkill,
+    'skill-sort': () => choosePanelOption('Organizar perícias', 'order', panels.orders),
+    'panel-option': setPanelOption,
     'skill-filter': () => { showTrainedOnly = !showTrainedOnly; renderSkills(); },
     'skill-favorites': () => { showFavoriteSkills = !showFavoriteSkills; $('[data-action="skill-favorites"]').setAttribute('aria-pressed', showFavoriteSkills); renderSkills(); },
     'skill-star': (key) => {
@@ -1886,36 +2067,46 @@
     'resolve-action': resolveEntry,
     'use-item': useInventoryItem,
     'inventory-favorites': () => { inventoryFilter.favorite = !inventoryFilter.favorite; renderPlay(); },
+    'inventory-expand': (value) => {
+      for (const card of $$('#inventory-cards [data-inventory-tag]')) setInventoryOpen(card, value === 'open', true);
+      if (inventoryOpen) rememberInventory();
+    },
     'item-favorite': (id) => { const item = character.inventory.find((value) => value.id === id); if (item) { item.favorite = !item.favorite; renderInventory(); scheduleSave(); } },
-    'item-equip': (id) => {
-      const item = character.inventory.find((value) => value.id === id);
-      if (item) resourceChange({ kind: 'combat', op: Object.hasOwn(character.combat.equipment, id) ? 'unequip' : 'equip', ...item }, true);
+    'item-equip': (tag) => {
+      const [type, id] = tag.split(':');
+      const item = records(type).find(value => value.id === id);
+      if (!item) return;
+      const equipment = type === 'attacks' ? { id, name: item.name } : item;
+      resourceChange({ kind: 'combat', op: Object.hasOwn(character.combat.equipment, id) ? 'unequip' : 'equip', ...equipment }, true);
     },
     'entry-delete': (tag) => {
       const [type, id] = tag.split(':'); const list = records(type); const index = list.findIndex((item) => item.id === id);
       if (index < 0) return;
       confirmAction('Excluir registro', `Excluir ${list[index].name}?`, () => {
-        if (type === 'inventory' && Object.hasOwn(character.combat.equipment, id)) resourceChange({ kind: 'combat', op: 'unequip', id, name: list[index].name });
+        if (['inventory', 'attacks'].includes(type)) {
+          if (Object.hasOwn(character.combat.equipment, id)) resourceChange({ kind: 'combat', op: 'unequip', id, name: list[index].name });
+          if (expandedInventory().delete(tag)) rememberInventory();
+        }
         if (type === 'abilities' && character.combat.activations?.[id]?.length) resourceChange({ kind: 'combat', op: 'ability-off', id });
-        list.splice(index, 1); if (['abilities', 'inventory'].includes(type)) refreshCatalogEffects(); else if (page === 'sheet') renderPlay(); else renderModule();
+        list.splice(index, 1); if (['abilities', 'inventory', 'attacks'].includes(type)) refreshCatalogEffects(); else if (page === 'sheet') renderPlay(); else renderModule();
       });
     },
     'attack-test': (tag) => {
       const item = character.attacks.find(({ id }) => id === tag.split(':')[1]);
       if (!item) return;
       const { attribute, bonus, training, finalBonus } = rules.weaponAction(character, item, null);
-      rollInTable(`${item.name} · teste`, { attribute, bonus, training, finalBonus });
+      rollInTable(`${item.name} · teste`, { attribute, bonus, training, finalBonus }, { kind: 'attack-test', value: tag });
     },
     'attack-damage': (tag) => {
       const item = character.attacks.find(({ id }) => id === tag.split(':')[1]);
       if (item) {
         const normal = item.components?.filter((part) => part.condition === 'always');
         if (item.components && !normal.length) throw new Error('Resolva o ataque para aplicar seus componentes condicionais.');
-        rollInTable(`${item.name} · dano`, normal ? { components: normal } : { expression: item.damage });
+        rollInTable(`${item.name} · dano`, normal ? { components: normal } : { expression: item.damage }, { kind: 'attack-damage', value: tag });
       }
     },
     load: () => openForm('Ajustar carga', `<p class="wide">FOR final fornece ${loadFor().base} espaços. Equipamentos e benefícios legados podem acrescentar ajustes.</p>` + field('adjustment', 'Ajuste manual de capacidade', character.loadAdjustment, 'number', { min: -999, max: 99999, step: .01 }) + field('penalty', 'Penalidade de carga', character.loadPenalty, 'number', { max: 99 }), ({ adjustment, penalty }) => {
-      character.loadAdjustment = Number(adjustment); character.loadPenalty = int(penalty, character.loadPenalty, 0, 99); renderPlay();
+      character.loadAdjustment = Number(adjustment); character.loadPenalty = int(penalty, character.loadPenalty, 0, 99); renderPlay(); renderSkills(); updateDefense();
     }),
     'campaign-edit': editCampaign,
     'local-campaign': (id) => {
@@ -1928,6 +2119,13 @@
       link.href = url; link.download = 'limiar-backup-local.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
     },
     'campaign-link': (id) => { character.campaignId = character.campaignId === id ? '' : id; renderIdentity(); renderHistory(); renderModule(); scheduleSave(); },
+    'roll-options': () => choosePanelOption('Limpeza automática', 'seconds', panels.intervals),
+    'roll-clear': () => changeRecent(null, 'clear'),
+    'roll-more': () => { recentLimit += 30; renderHistory(); },
+    'roll-pin': (id) => changeRecent(id, 'pin'),
+    'roll-remove': (id) => changeRecent(id, 'remove'),
+    'roll-copy': copyRoll,
+    'roll-repeat': repeatRoll,
     history: () => openDialog('Histórico da campanha', campaignRolls().length ? rollList(campaignRolls(), true) : '<p>Nenhuma rolagem registrada.</p>'),
     rules: () => openDialog('Sobrevivendo ao Horror', '<p>Um teste usa um d20 por ponto de atributo. Use o maior resultado e some o treino e os outros bônus. Com atributo zero, role 2d20 e use o menor resultado.</p><p>Perícias com * exigem treino. Perícias com + sofrem a penalidade quando o limite de carga é ultrapassado.</p><p>Defesa é 10 + AGI + equipamento + outros. Bloqueio usa o bônus de Fortitude. Esquiva soma Defesa e o bônus de Reflexos.</p>'),
     'close-dialog': () => dialog.close(),
@@ -1981,7 +2179,7 @@
   });
 
   document.addEventListener('change', async (event) => {
-    if (['sheet-skill-attr', 'sheet-skill-rank', 'sheet-skill-order'].includes(event.target.id)) renderSkills();
+    if (['sheet-skill-attr', 'sheet-skill-rank'].includes(event.target.id)) renderSkills();
     if (event.target.id === 'inventory-category') { inventoryFilter.category = event.target.value; renderInventory(); }
     const { target } = event;
     if (target.dataset.catalogFilter && target.dataset.catalogFilter !== 'search') { catalog.filters[target.dataset.list][target.dataset.catalogFilter] = target.value; renderPlay(); }
@@ -2000,9 +2198,17 @@
     }
   });
 
-  $('#play-content').addEventListener('toggle', ({ target }) => { if (target.dataset.catalogDetails) catalog.detailsOpen.set(target.dataset.catalogDetails, target.open); }, true);
+  $('#play-content').addEventListener('toggle', ({ target }) => {
+    if (target.dataset.catalogDetails) catalog.detailsOpen.set(target.dataset.catalogDetails, target.open);
+    if (target.dataset.inventoryTag) setInventoryOpen(target, target.open);
+  }, true);
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.dataset.skill) {
+      event.preventDefault();
+      event.target.blur();
+      return;
+    }
     const currentTab = event.target.closest('[role="tab"]');
     if (currentTab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
@@ -2043,7 +2249,22 @@
   window.addEventListener('beforeprint', renderPrint);
   window.addEventListener('hashchange', readSharedLink);
   window.addEventListener('hashchange', readTableLink);
-  window.addEventListener('pagehide', () => { if (saveTimer !== undefined) saveNow(); });
+  $('#skill-rows').addEventListener('focusout', () => {
+    if (skillRefreshPending) requestAnimationFrame(() => { if (skillRefreshPending) renderSkills(true); });
+  });
+  window.addEventListener('limiar-account', ({ detail }) => {
+    panelOwner = detail || 'local';
+    panelPrefs = panels.preferences(panelOwner);
+    renderSkills();
+    renderHistory();
+    if (page === 'sheet' && tab === 'inventario') renderInventory();
+  });
+  window.addEventListener('pagehide', () => { clearTimeout(historyTimer); if (saveTimer !== undefined) saveNow(); });
+  window.addEventListener('pageshow', renderHistory);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearTimeout(historyTimer);
+    else renderHistory();
+  });
   window.addEventListener('beforeunload', (event) => {
     if (!window.LimiarPlatform?.unsaved()) return;
     event.preventDefault();

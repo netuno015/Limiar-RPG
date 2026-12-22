@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="assent/style.css">
   <link rel="stylesheet" href="assent/plataforma.css">
   <link rel="stylesheet" href="assent/personalizacao.css">
-  <link rel="stylesheet" href="assent/ficha-editor.css">
+  <link rel="stylesheet" href="assent/ficha-editor.css?v=paineis-1">
   <link rel="stylesheet" href="assent/bestiario.css">
   <script src="assent/progressao.js" defer></script>
   <script src="assent/mecanicas.js" defer></script>
@@ -21,7 +21,8 @@
   <script src="assent/criacao.js" defer></script>
   <script src="assent/armas.js" defer></script>
   <script src="assent/ficha-editor.js" defer></script>
-  <script src="assent/function.js?v=exemplo-1" defer></script>
+  <script src="assent/ficha-paineis.js?v=1" defer></script>
+  <script src="assent/function.js?v=paineis-1" defer></script>
   <script src="assent/temas.js" defer></script>
   <script src="assent/personalizacao.js" defer></script>
   <script src="assent/bestiario.js" defer></script>
@@ -107,8 +108,8 @@
 
         <div class="sheet-column skills-column" id="skills-column">
           <section class="panel skills-panel" aria-labelledby="skills-heading">
-            <div class="panel-title skills-title"><h2 id="skills-heading"><span data-icon="list"></span>Perícias</h2><button type="button" class="small-icon" id="skill-filter" data-action="skill-filter" aria-pressed="false" title="Mostrar apenas perícias treinadas" aria-label="Mostrar apenas perícias treinadas"><span data-icon="filter"></span></button></div>
-            <div class="filter-bar sheet-skill-filters"><input class="text-input" id="sheet-skill-search" type="search" placeholder="Pesquisar perícias" aria-label="Pesquisar perícias"><select class="text-input" id="sheet-skill-attr" aria-label="Filtrar por atributo"><option value="">Atributos</option><option>AGI</option><option>FOR</option><option>INT</option><option>PRE</option><option>VIG</option></select><button class="button" type="button" data-action="skill-favorites" aria-pressed="false" title="Mostrar favoritas">★</button><select class="text-input" id="sheet-skill-rank" aria-label="Filtrar por graduação"><option value="">Graduações</option><option value="0">Destreinado</option><option value="5">Treinado</option><option value="10">Veterano</option><option value="15">Expert</option></select><select class="text-input" id="sheet-skill-order" aria-label="Ordenar perícias"><option value="name">Por nome</option><option value="rank">Mais treinadas</option></select></div>
+            <div class="panel-title skills-title"><h2 id="skills-heading"><span data-icon="list"></span>Perícias</h2><div class="panel-tools"><button type="button" class="small-icon" id="skill-sort" data-action="skill-sort" title="Organizar perícias" aria-label="Organizar perícias" aria-haspopup="dialog"><span data-icon="sort"></span></button><button type="button" class="small-icon" id="skill-filter" data-action="skill-filter" aria-pressed="false" title="Mostrar apenas perícias treinadas" aria-label="Mostrar apenas perícias treinadas"><span data-icon="filter"></span></button></div></div>
+            <div class="filter-bar sheet-skill-filters"><input class="text-input" id="sheet-skill-search" type="search" placeholder="Pesquisar perícias" aria-label="Pesquisar perícias"><select class="text-input" id="sheet-skill-attr" aria-label="Filtrar por atributo"><option value="">Atributos</option><option>AGI</option><option>FOR</option><option>INT</option><option>PRE</option><option>VIG</option></select><button class="button" type="button" data-action="skill-favorites" aria-pressed="false" title="Mostrar favoritas">★</button><select class="text-input" id="sheet-skill-rank" aria-label="Filtrar por graduação"><option value="">Graduações</option><option value="0">Destreinado</option><option value="5">Treinado</option><option value="10">Veterano</option><option value="15">Expert</option></select></div>
             <datalist id="skill-training-options"><option value="0" label="Destreinado"><option value="5" label="Treinado"><option value="10" label="Veterano"><option value="15" label="Expert"></datalist>
             <table class="skills-table">
               <thead><tr><th scope="col" class="roll-cell"><span class="sr-only">Rolar</span></th><th scope="col">Perícia</th><th scope="col">Dados</th><th scope="col">Bônus</th><th scope="col">Treino</th><th scope="col">Outros</th></tr></thead>
@@ -131,7 +132,12 @@
           </button>
 
           <section class="panel history-panel" id="history" aria-labelledby="history-heading">
-            <div class="panel-title"><h2 id="history-heading"><span data-icon="history"></span>Rolagens recentes</h2><button type="button" class="small-icon" data-action="history" title="Ver histórico de rolagens" aria-label="Ver histórico de rolagens"><span data-icon="arrow-up-right"></span></button></div>
+            <div class="panel-title"><h2 id="history-heading"><span data-icon="history"></span>Rolagens recentes</h2>
+            <div class="panel-tools">
+              <button type="button" class="small-icon" data-action="roll-options" title="Configurar rolagens" aria-label="Configurar rolagens" aria-haspopup="dialog"><span data-icon="settings"></span></button>
+              <button type="button" class="small-icon" data-action="roll-clear" title="Limpar rolagens" aria-label="Limpar rolagens"><span data-icon="trash"></span></button>
+              <button type="button" class="small-icon" data-action="history" title="Ver histórico de rolagens" aria-label="Ver histórico de rolagens"><span data-icon="arrow-up-right"></span></button></div></div>
+            <div class="roll-timer" id="roll-timer"></div>
             <div id="history-content" aria-live="polite"></div>
           </section>
           <div id="save-status" class="save-status" role="status"><span data-icon="check-circle"></span>Salvo neste dispositivo</div>

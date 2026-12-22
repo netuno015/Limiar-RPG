@@ -373,6 +373,7 @@ test('atualiza a carga por Força e apresenta dois danos com graduações indepe
     await page.getByRole('combobox', { name: 'Tipo do componente', exact: true }).selectOption('energia');
     await page.getByLabel('Dados do componente', { exact: true }).fill('3');
     await save();
+    await page.locator('.inventory-card summary').filter({ hasText: 'Espada espectral' }).click();
     await page.getByRole('button', { name: 'Dano', exact: true }).click();
     const last = page.locator('#history-content .history-list > li').first();
     await last.getByText('Dano total', { exact: true }).waitFor();
@@ -480,7 +481,7 @@ test('aplica e remove uma habilidade e o bônus de um item IV com carga inteira'
     await page.getByLabel(/Limite do bônus/).fill('5');
     await page.getByRole('checkbox', { name: 'Permitir acúmulo' }).check();
     await save();
-    await page.getByText('IV · 3 × 1 de carga', { exact: true }).waitFor();
+    await page.getByText('IV · 3 unidades · 3 espaços', { exact: true }).click();
     await page.getByRole('button', { name: 'Equipar', exact: true }).click();
     await page.getByRole('button', { name: 'Rolar Força, valor 6', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Desequipar', exact: true }).click();
@@ -585,6 +586,7 @@ test('abre a ficha, aplica regras, edita, rola dados e reabre alterações', asy
     await page.getByLabel('Perícia do teste').selectOption('luta');
     await page.getByLabel('Fórmula do dano').fill('1d8+2');
     await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await page.locator('.inventory-card summary').filter({ hasText: 'Ataque de teste' }).click();
     await page.getByRole('button', { name: 'Dano', exact: true }).click();
     await page.locator('#history-content').getByText('Ataque de teste · dano').waitFor();
 
@@ -734,6 +736,7 @@ test('controla o encontro no navegador e renova o turno do agente conectado', as
     await player.getByLabel('Perícia do teste').selectOption('luta');
     await player.getByLabel('Fórmula do dano', { exact: true }).fill('5');
     await player.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await player.locator('.inventory-card summary').filter({ hasText: 'Ataque de integração' }).click();
     await player.getByRole('button', { name: 'Resolver ataque' }).click();
     await player.getByRole('button', { name: 'Resolver', exact: true }).click();
     await player.getByRole('button', { name: 'Concluir', exact: true }).click();
@@ -764,6 +767,7 @@ test('consome um item e atualiza estoque, carga e Vida no modo local', async () 
     await page.getByLabel('Vida que recupera').fill('3');
     await page.getByRole('button', { name: 'Salvar', exact: true }).click();
     await page.getByText('Carga 2 / 5').waitFor();
+    await page.locator('.inventory-card summary').filter({ hasText: 'Kit médico' }).click();
     await page.getByRole('button', { name: 'Usar', exact: true }).click();
     await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
     await page.getByText('Carga 0 / 5').waitFor();

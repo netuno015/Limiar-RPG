@@ -23,6 +23,7 @@ const staticFiles = new Map(Object.entries({
   '/assent/motor.js': ['assent/motor.js', 'text/javascript; charset=utf-8'],
   '/assent/rituais.js': ['assent/rituais.js', 'text/javascript; charset=utf-8'],
   '/assent/ficha-editor.js': ['assent/ficha-editor.js', 'text/javascript; charset=utf-8'],
+  '/assent/ficha-paineis.js': ['assent/ficha-paineis.js', 'text/javascript; charset=utf-8'],
   '/assent/ficha-editor.css': ['assent/ficha-editor.css', 'text/css; charset=utf-8'],
   '/assent/armas.js': ['assent/armas.js', 'text/javascript; charset=utf-8'],
   '/assent/temas.js': ['assent/temas.js', 'text/javascript; charset=utf-8'],

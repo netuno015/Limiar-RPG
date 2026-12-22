@@ -10,7 +10,7 @@
     "perf": "node tests/desempenho.cjs",
     "perf:lighthouse": "node tests/lighthouse.cjs",
     "test": "node --test tests/regras.test.cjs tests/mesa.test.cjs tests/plataforma.test.cjs tests/infraestrutura.test.cjs",
-    "test:browser": "node --test tests/ficha.test.cjs"
+    "test:browser": "node --test tests/ficha.test.cjs tests/paineis.test.cjs"
   },
   "dependencies": { "qrcode": "1.5.4" },
   "optionalDependencies": { "faye-websocket": "0.11.4" },
