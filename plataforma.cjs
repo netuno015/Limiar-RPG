@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { crc32, inflateSync } = require('node:zlib');
 const { newToken, digest, TOKEN, profileView } = require('./contas.cjs');
 const rules = require('./assent/regras.js');
+const classes = require('./assent/classes.js');
 const mechanics = rules.mechanics;
 const { motor, rituals } = rules;
 const themes = require('./assent/temas.js');
@@ -115,6 +116,7 @@ function cleanCharacter(raw, previous = {}) {
   return { ...core, ...simple(['description', 'appearance', 'notes', 'personality'], raw), ...sets, attacks, skills: mechanics.skillTraining(skills, core.identity.class, rules.trainingIntellect(core), core.trainingPlan),
     identity: { ...core.identity, ...simple(['origin', 'player', 'age'], raw.identity), avatar: image(raw.identity.avatar) },
     progress: { ...core.progress, m: Number(raw.progress?.m) || 9, q: Number(raw.progress?.q) || 6 },
+    classChoices: classes.normalizeChoices(Object.hasOwn(raw, 'classChoices') ? raw.classChoices : previous.classChoices, true),
     defense: { equipment: Number(raw.defense?.equipment) || 0, others: Number(raw.defense?.others) || 0 },
     text: simple(['protection', 'resistances', 'proficiencies'], raw.text), accent: string(raw.accent, 20),
     skillFavorites: Array.isArray(raw.skillFavorites) ? raw.skillFavorites.filter((key) => /^[a-z]{1,30}$/.test(key)).slice(0, 40) : [],

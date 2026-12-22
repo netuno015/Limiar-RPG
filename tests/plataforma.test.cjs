@@ -41,6 +41,37 @@ async function setup(t, filename, options = {}) {
   return { api, register, login, confirm, user, mail, origin, advance(ms) { now += ms; } };
 }
 
+test('guia sem mesa serve os arquivos, valida escolhas e respeita a propriedade da ficha e versões antigas', async (t) => {
+  const env = await setup(t, undefined, { multiplayer: false });
+  for (const asset of ['classes.js', 'guia.js', 'guia.css']) {
+    const res = await fetch(env.origin + '/assent/' + asset + '?v=1');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), asset.endsWith('css') ? /css/ : /javascript/);
+  }
+  const owner = await env.user('dona@example.test');
+  const other = await env.user('outra@example.test');
+  const classChoices = { 'especialista:10:trail': 'Investigação' };
+  const created = await owner.call('characters', { method: 'POST', data: { data: { ...sheet, progress: { level: 2 }, classChoices } } });
+  assert.equal(created.status, 201);
+  const { id, version, data } = created.body;
+  const path = 'characters/' + id;
+  const patch = (content) => ({ method: 'PATCH', data: { version, data: content } });
+  assert.deepEqual(data.classChoices, classChoices);
+  assert.equal((await other.call(path, patch({ ...data, classChoices: {} }))).status, 404);
+  for (const bad of [{ 'especialista:5:attack': '+50' }, { 'especialista:10:trail': { value: 3 } }, null]) {
+    assert.equal((await owner.call(path, patch({ ...data, classChoices: bad }))).status, 422);
+  }
+  assert.deepEqual((await owner.call(path)).body.data.classChoices, classChoices);
+  const legacy = { ...data, progress: { ...data.progress, level: 1 } };
+  delete legacy.classChoices;
+  const updated = await owner.call(path, patch(legacy));
+  assert.equal(updated.status, 200);
+  assert.deepEqual(updated.body.data.classChoices, classChoices);
+  assert.equal((await owner.call(path, patch({ ...data, classChoices: {} }))).status, 409);
+  const clear = await owner.call(path, { method: 'PATCH', data: { version: updated.body.version, data: { ...legacy, classChoices: {} } } });
+  assert.deepEqual(clear.body.data.classChoices, {});
+});
+
 test('sem mesa, valida cadastro, confirma por token único e invalida sessões na recuperação', async (t) => {
   const env = await setup(t, undefined, { multiplayer: false });
   assert.equal((await env.register('sem-arroba')).status, 422);

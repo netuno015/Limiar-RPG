@@ -4,6 +4,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const rules = window.LimiarRules;
+  const classes = window.LimiarClasses;
   const { motor, rituals } = rules;
   const catalog = window.LimiarFichaEditor;
   const panels = window.LimiarPaineis;
@@ -12,6 +13,8 @@
   const exampleId = 'ficha-de-exemplo';
   const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
+    book: '<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
+    compare: '<path d="M3 7h17l-4-4m5 14H4l4 4"/>',
     sort: '<path d="M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4"/>',
     pin: '<path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4zM8 16l-5 5"/>',
     copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v12h2"/>',
@@ -103,6 +106,7 @@
   const dialog = $('#dialog');
   const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId, pointsLabel: () => character.pointsLabel || 'PD' };
   const tabScroll = new Map();
+  const guide = window.LimiarGuia.create({ agent: () => character, nex: rules.effectiveNex, esc: escapeHtml, icon, save: saveNow });
 
   function icon(name, extra = '') {
     return `<svg class="icon ${extra}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name] || ''}</svg>`;
@@ -129,6 +133,7 @@
       identity: { name: 'Ficha de exemplo', player: '', origin: '', class: 'Ocultista', avatar: '' },
       attributes: Object.fromEntries(Object.keys(abilities).map((key) => [key, 1])),
       progress: { level: 1, m: 9, q: 6 },
+      classChoices: {},
       bonuses: { hp: 0, determination: 0 }, resourceRules: {}, resourceEvents: [], resourceArchive: [],
       defense: { equipment: 0, others: 0 },
       skills: Object.fromEntries(skills.map(({ key }) => [key, { training: 0, others: 0 }])),
@@ -175,6 +180,7 @@
       if (typeof raw.identity?.[key] === 'string') base.identity[key] = asText(raw.identity[key], 120);
     }
     base.identity.name ||= 'Agente sem nome';
+    base.classChoices = classes.normalizeChoices(raw.classChoices);
     base.identity.age = asText(raw.identity?.age, 40);
     const normalizedImage = imageSource(raw.identity?.avatar);
     base.identity.avatar = normalizedImage === portrait ? '' : normalizedImage;
@@ -278,8 +284,10 @@
       if (pending) $('#save-status').textContent = `${pending} ${pending === 1 ? 'alteração' : 'alterações'} aguardando a mesa`;
       else if (character.cloud) window.LimiarPlatform?.saveAgent(character);
       else $('#save-status').innerHTML = `${icon('check-circle')} Salvo neste dispositivo`;
+      return true;
     } catch {
       $('#save-status').textContent = 'O navegador não conseguiu salvar os dados locais.';
+      return false;
     }
   }
 
@@ -512,6 +520,7 @@
     $('#progress-content').innerHTML = Object.entries(summary).map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
     const benefits = character.progress.benefits || [];
     if (benefits.length) $('#progress-content').insertAdjacentHTML('beforeend', `<div class="wide"><dt>Benefícios</dt><dd>${benefits.map(escapeHtml).join(' · ')}</dd></div>`);
+    guide.update();
   }
 
   function renderDefense() {
@@ -1234,6 +1243,7 @@
   }
 
   function openPage(next) {
+    guide.reset();
     if (next !== 'sheet') {
       if (saveTimer !== undefined) saveNow();
       pausePlayer();
@@ -2127,7 +2137,7 @@
     'roll-copy': copyRoll,
     'roll-repeat': repeatRoll,
     history: () => openDialog('Histórico da campanha', campaignRolls().length ? rollList(campaignRolls(), true) : '<p>Nenhuma rolagem registrada.</p>'),
-    rules: () => openDialog('Sobrevivendo ao Horror', '<p>Um teste usa um d20 por ponto de atributo. Use o maior resultado e some o treino e os outros bônus. Com atributo zero, role 2d20 e use o menor resultado.</p><p>Perícias com * exigem treino. Perícias com + sofrem a penalidade quando o limite de carga é ultrapassado.</p><p>Defesa é 10 + AGI + equipamento + outros. Bloqueio usa o bônus de Fortitude. Esquiva soma Defesa e o bônus de Reflexos.</p>'),
+    rules: () => guide.open(),
     'close-dialog': () => dialog.close(),
   };
 
@@ -2253,6 +2263,7 @@
     if (skillRefreshPending) requestAnimationFrame(() => { if (skillRefreshPending) renderSkills(true); });
   });
   window.addEventListener('limiar-account', ({ detail }) => {
+    if (panelOwner !== (detail || 'local')) guide.reset();
     panelOwner = detail || 'local';
     panelPrefs = panels.preferences(panelOwner);
     renderSkills();
@@ -2277,6 +2288,7 @@
     saveLocalThreats: (items) => { state.threats = items; saveNow(); },
     radarPoints: chartPoints,
     forgetCloud(id) {
+      if (character.id === id) guide.reset();
       const session = state.liveSessions[id];
       if (session?.platform) { session.queue.length = 0; persistCloudQueue(session); delete state.liveSessions[id]; }
       state.characters = state.characters.filter((agent) => agent.id !== id || !agent.cloud);
@@ -2312,6 +2324,7 @@
       return agent;
     },
     logout() {
+      guide.reset();
       stopPlayerSocket?.();
       if (masterView?.platform) { stopMasterSocket?.(); masterView = null; }
       if (dialog.open) { dialog.close(); dialog.replaceChildren(); }

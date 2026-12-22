@@ -11,7 +11,10 @@
   <link rel="stylesheet" href="assent/personalizacao.css">
   <link rel="stylesheet" href="assent/ficha-editor.css?v=paineis-1">
   <link rel="stylesheet" href="assent/bestiario.css">
+  <link rel="stylesheet" href="assent/guia.css?v=1">
   <script src="assent/progressao.js" defer></script>
+  <script src="assent/classes.js?v=1" defer></script>
+  <script src="assent/guia.js?v=1" defer></script>
   <script src="assent/mecanicas.js" defer></script>
   <script src="assent/motor.js" defer></script>
   <script src="assent/rituais.js" defer></script>
@@ -22,7 +25,7 @@
   <script src="assent/armas.js" defer></script>
   <script src="assent/ficha-editor.js" defer></script>
   <script src="assent/ficha-paineis.js?v=1" defer></script>
-  <script src="assent/function.js?v=paineis-1" defer></script>
+  <script src="assent/function.js?v=classes-1" defer></script>
   <script src="assent/temas.js" defer></script>
   <script src="assent/personalizacao.js" defer></script>
   <script src="assent/bestiario.js" defer></script>
@@ -126,8 +129,10 @@
             <div id="play-content" role="tabpanel" tabindex="0" aria-labelledby="tab-combate"></div>
           </section>
 
-          <button type="button" class="system-banner" data-action="rules">
-            <span class="banner-content"><span class="banner-kicker">SUPLEMENTO DE REGRAS</span><strong>Sobrevivendo<br>ao Horror</strong></span>
+          <button type="button" class="system-banner" data-action="rules" id="class-guide-card" aria-label="Regras de Classe" aria-describedby="class-guide-progress" aria-haspopup="dialog" aria-controls="class-guide">
+            <span class="banner-content"><span class="banner-kicker"><span data-icon="book"></span> GUIA DE PROGRESSÃO</span><strong>Regras de Classe</strong>
+              <span id="class-guide-progress"></span>
+            </span>
             <span class="banner-arrow" data-icon="arrow-up-right"></span>
           </button>
 
@@ -151,6 +156,8 @@
 
   <button type="button" class="gallery-button" data-action="gallery" title="Abrir galeria do agente" aria-label="Abrir galeria do agente"><span data-icon="image"></span></button>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <dialog id="class-guide" aria-labelledby="guide-title"></dialog>
+  <dialog id="class-evolution" aria-labelledby="evolution-title"></dialog>
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>

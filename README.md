@@ -6,6 +6,8 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supaba
 
 ## Editor local
 
+Em **Regras de Classe**, acima de **Rolagens recentes**, consulte o NEX, compare as três classes e registre suas escolhas. No celular, abra **Ações**. Consulte o [relatório de progressão, persistência e testes](RELATORIO-PROGRESSAO-CLASSES.md).
+
 Use as setas no cabeçalho de **Perícias** para escolher a ordem. Em **Inventário**, abra os cartões com clique, Enter ou Espaço. A engrenagem de **Rolagens recentes** ajusta o tempo de exibição e a lixeira mantém as fixadas. Consulte o [relatório de usabilidade e testes](RELATORIO-PAINEIS.md).
 
 A [ficha de exemplo](https://netuno015.github.io/Limiar-RPG/?local=1) começa no nível 1, como Ocultista, com todos os atributos em 1, Vida e Determinação cheias, sem treinamentos, bônus ou itens. Para repetir o teste, use **Reiniciar teste** e confirme. Se quiser guardar a versão editada, use **Configurações da ficha → Duplicar ficha** antes de reiniciar o exemplo. Fichas vinculadas a uma mesa ficam protegidas contra reinício.
