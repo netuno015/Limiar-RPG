@@ -610,11 +610,87 @@ test('abre a ficha, aplica regras, edita, rola dados e reabre alterações', asy
     await page.getByRole('button', { name: 'Compartilhar' }).click();
     const sharedUrl = await page.getByLabel('Link da ficha').inputValue();
     const receiver = await browser.newPage();
-    await receiver.goto(sharedUrl);
+    assert.equal(new URL(sharedUrl).origin, 'https://netuno015.github.io');
+    await receiver.goto(site + new URL(sharedUrl).hash);
+    await receiver.getByRole('button', { name: 'Abrir cópia' }).click();
     await receiver.getByRole('heading', { name: 'Agente da Névoa' }).waitFor();
     await receiver.close();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
+});
+
+test('compartilha no celular, permite recusar e só salva a cópia confirmada, sem vincular uma campanha', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const options = { viewport: { width: 360, height: 750 }, offline: true };
+  const page = await browser.newPage(options);
+  const receiver = await browser.newPage(options);
+  const errors = [];
+  for (const view of [page, receiver]) {
+    view.setDefaultTimeout(6000);
+    view.on('pageerror', err => errors.push(err.message));
+  }
+  await page.addInitScript(() => {
+    const agent = { id: 'origem', identity: { name: 'Luz <b>da Lua</b>', player: 'Jogador' }, notes: 'Privado', campaignId: 'mesa',
+      combatAttacks: [{ id: 'arco', name: 'Arco', attribute: 'AGI', multiplier: 20,
+        components: [{ type: 'corte', formula: '1d8' }], photo: 'data:image/png;base64,' + 'A'.repeat(90000) }] };
+    localStorage.setItem('limiar-rpg-v1', JSON.stringify({ active: agent.id, characters: [agent], campaigns: [{ id: 'mesa', name: 'Mesa', notes: 'Diário' }] }));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } });
+    Object.defineProperty(navigator, 'share', { value: async data => { window.sent = data; } });
+    Object.defineProperty(navigator, 'canShare', { value: data => Boolean(data.url) });
+  });
+  const button = (view, name) => view.getByRole('button', { name, exact: true });
+  await page.goto(site + '?privado=1');
+  await button(page, 'Compartilhar').click();
+  const url = await page.getByLabel('Link da ficha').inputValue();
+  assert.equal(await page.locator('#dialog').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  await button(page, 'Copiar link').click();
+  assert.equal(await page.evaluate(() => window.copied), url);
+  await button(page, 'Enviar link').click();
+  assert.equal(await page.evaluate(() => window.sent.url), url);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('Bloqueado'); };
+    document.execCommand = () => false;
+  });
+  await button(page, 'Copiar link').click();
+  await page.getByText(/Link selecionado/).waitFor();
+  assert.deepEqual(await page.locator('#share-link').evaluate(el => [el.selectionStart, el.selectionEnd]), [0, url.length]);
+  const personal = page.getByLabel('Incluir nome do jogador e anotações da ficha');
+  await personal.check();
+  const privateUrl = await page.getByLabel('Link da ficha').inputValue();
+  const personalCopy = await require('../assent/compartilhar.js').parseLink(new URL(privateUrl).hash);
+  assert.equal(personalCopy.identity.player, 'Jogador');
+  assert.equal(personalCopy.notes, 'Privado');
+  await personal.uncheck();
+  assert.equal(await page.getByLabel('Link da ficha').inputValue(), url);
+  const download = page.waitForEvent('download');
+  await button(page, 'Baixar JSON').click();
+  const file = JSON.parse(await require('node:fs/promises').readFile(await (await download).path(), 'utf8'));
+  assert.ok(file.character.combatAttacks[0].photo.length > 89000);
+  assert.equal(file.character.notes, undefined);
+  assert.equal(file.campaign, undefined);
+  const destination = site + new URL(url).hash;
+  await receiver.goto(destination);
+  await button(receiver, 'Cancelar').click();
+  const saved = () => receiver.evaluate(() => JSON.parse(localStorage.getItem('limiar-rpg-v1')));
+  assert.ok(!((await saved())?.characters || []).some(entry => entry.identity.name.includes('Lua')));
+  await receiver.goto(destination);
+  await button(receiver, 'Abrir cópia').click();
+  assert.equal(new URL(receiver.url()).hash, '');
+  const state = await saved();
+  const copy = state.characters.find(entry => entry.id === state.active);
+  assert.notEqual(copy.id, 'origem');
+  assert.equal(copy.identity.name, 'Luz <b>da Lua</b>');
+  assert.equal(copy.identity.player, '');
+  assert.equal(copy.notes, '');
+  assert.equal(copy.combatAttacks[0].multiplier, 20);
+  assert.equal(state.campaigns.length, 0);
+  await receiver.reload();
+  assert.equal((await saved()).characters.length, 2);
+  await receiver.goto(site + '#ficha=2g.incompleto');
+  await receiver.getByText(/O link da ficha está inválido/).waitFor();
+  assert.equal((await saved()).characters.length, 2);
+  assert.deepEqual(errors, []);
 });
 
 test('permite alternar a ficha em uma tela estreita', async () => {

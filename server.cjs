@@ -14,6 +14,7 @@ const { monitor } = require('./monitor.cjs');
 
 const staticFiles = new Map(Object.entries({
   '/assent/api.js': ['assent/api.js', 'text/javascript; charset=utf-8'],
+  '/assent/compartilhar.js': ['assent/compartilhar.js', 'text/javascript; charset=utf-8'],
   '/assent/publicacao.js': ['assent/publicacao.js', 'text/javascript; charset=utf-8'],
   '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/assent/style.css': ['assent/style.css', 'text/css; charset=utf-8'], '/assent/regras.js': ['assent/regras.js', 'text/javascript; charset=utf-8'],

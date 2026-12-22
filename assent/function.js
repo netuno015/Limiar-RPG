@@ -1430,11 +1430,10 @@
     });
   }
 
-  function snapshot(forLink = false) {
+  function snapshot() {
     const data = structuredClone(character);
     delete data.resourceEvents;
     delete data.resourceArchive;
-    if (forLink && data.identity.avatar.length > 5000) data.identity.avatar = '';
     return { version: 1, character: data, campaign: campaignFor() || null };
   }
 
@@ -1454,15 +1453,44 @@
     openAgent(agent.id);
   }
 
-  function readSharedLink() {
-    if (location.hash.startsWith('#ficha=') && location.hash.length < 100000) {
-      try {
-        const text = new TextDecoder().decode(Uint8Array.from(atob(location.hash.slice(7)), (letter) => letter.charCodeAt(0)));
-        const data = JSON.parse(text);
-        importAgent(data);
-        history.replaceState(null, '', location.href.split('#')[0]);
-        toast('Ficha compartilhada adicionada aos agentes.');
-      } catch { toast('O link da ficha é inválido.', true); }
+  let shareRead = 0;
+  async function readSharedLink() {
+    const sequence = ++shareRead;
+    const hash = location.hash;
+    if (!hash.startsWith('#ficha=')) return;
+    history.replaceState(history.state, '', location.href.split('#')[0]);
+    openDialog('Ficha compartilhada', '<p data-reading-sheet role="status">Conferindo a ficha…</p>');
+    const pending = $('[data-reading-sheet]', dialog);
+    const active = () => sequence === shareRead && pending.isConnected && dialog.open;
+    try {
+      const raw = await window.LimiarCompartilhar.parseLink(hash);
+      if (!active()) return;
+      const copy = normalizeAgent(raw);
+      copy.id = makeId();
+      copy.campaignId = '';
+      const name = escapeHtml(copy.identity.name);
+      const details = [copy.identity.class, `Nível ${copy.progress.level}`].filter(Boolean).map(escapeHtml).join(' · ');
+      openDialog('Ficha compartilhada', `<form><h3>${name}</h3><p>${details}</p>
+        <p>Ao abrir, você salva uma cópia independente neste navegador. Suas fichas atuais serão mantidas.</p>
+        <p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}
+        <button type="submit" class="button primary">Abrir cópia</button></div></form>`, () => {
+        if (state.characters.some((entry) => entry.id === copy.id)) return;
+        state.characters.push(copy);
+        if (!saveNow()) {
+          state.characters.pop();
+          throw new Error('Sem espaço para a cópia neste navegador. Faça um backup antes de liberar espaço.');
+        }
+        dialog.close();
+        openAgent(copy.id);
+        saveNow();
+        toast('Cópia adicionada aos agentes deste navegador.');
+      });
+    } catch {
+      if (!active()) return;
+      const message = hash.startsWith('#ficha=2g.') && typeof DecompressionStream !== 'function'
+        ? 'Abra este link em um navegador atualizado ou peça a ficha em JSON.'
+        : 'O link da ficha está inválido ou incompleto. Peça um novo link ou o arquivo JSON.';
+      openDialog('Não foi possível abrir a ficha', `<p role="alert">${message}</p><div class="form-actions">${makeButton('Entendi', 'close-dialog')}</div>`);
     }
   }
 
@@ -1874,34 +1902,105 @@
   }
 
   function exportAgent() {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }));
+    downloadSheet(new Blob([JSON.stringify(snapshot(), null, 2)], { type: 'application/json' }), character.identity.name);
+  }
+
+  function downloadSheet(file, name) {
+    const url = URL.createObjectURL(file);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${character.identity.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-').toLowerCase() || 'agente'}.json`;
+    anchor.download = `${name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-').toLowerCase() || 'agente'}.json`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function shareAgent() {
-    const bytes = new TextEncoder().encode(JSON.stringify(snapshot(true)));
-    const encoded = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
-    const link = `${location.href.split('#')[0]}#ficha=${encoded}`;
-    let notes = 'O link abre uma cópia da ficha no navegador de quem receber.';
-    if (location.protocol === 'file:') notes = 'O link funciona em uma versão hospedada do site. Para compartilhar esta ficha local, exporte o arquivo JSON.';
-    if (character.identity.avatar.length > 5000) notes += ' O retrato personalizado está incluído no JSON.';
-    const tooLarge = link.length >= 100000;
-    if (tooLarge) notes = 'A ficha é grande demais para um link. Exporte o arquivo JSON para compartilhar.';
-    openDialog('Compartilhar ficha', `<p>${notes}</p>${tooLarge ? '' : `<label class="field"><span>Link da ficha</span><input id="share-link" class="text-input" readonly value="${escapeHtml(link)}"></label>`}<div class="form-actions">${makeButton('Exportar JSON', 'export')}${tooLarge ? '' : makeButton('Copiar link', 'copy', '', 'share', 'primary')}</div>`);
+    const agent = character;
+    const share = window.LimiarCompartilhar;
+    openDialog('Compartilhar ficha', `<section class="sheet-sharing">
+      <p><strong>${escapeHtml(agent.identity.name)}</strong></p>
+      <p>Qualquer pessoa com o link ou o arquivo pode salvar uma cópia independente. A campanha e o histórico ficam de fora.</p>
+      <label class="checkline"><input type="checkbox" data-personal> Incluir nome do jogador e anotações da ficha</label>
+      <div data-link-area></div><p role="status" data-share-status></p><output aria-live="polite"></output>
+      <div class="form-actions"><button type="button" class="button" data-download>Baixar JSON</button>
+      <button type="button" class="button" data-send hidden>Compartilhar…</button>
+      <button type="button" class="button primary" data-copy hidden>${icon('copy')}Copiar link</button></div>
+    </section>`);
+    const root = $('.sheet-sharing', dialog);
+    const personal = $('[data-personal]', root);
+    const area = $('[data-link-area]', root);
+    const status = $('[data-share-status]', root);
+    const feedback = $('output', root);
+    const download = $('[data-download]', root);
+    const send = $('[data-send]', root);
+    const copy = $('[data-copy]', root);
+    let revision = 0;
+    let file;
+    let payload;
+    async function refresh() {
+      const current = ++revision;
+      copy.hidden = send.hidden = true;
+      area.replaceChildren();
+      feedback.textContent = '';
+      status.textContent = 'Preparando a cópia…';
+      const snapshot = share.snapshot(agent, personal.checked);
+      file = new File([JSON.stringify(snapshot)], 'ficha-limiar.json', { type: 'application/json' });
+      download.disabled = file.size > 6000000;
+      let result;
+      try { result = await share.makeLink(snapshot, location); }
+      catch { result = { link: '' }; }
+      if (revision !== current || !root.isConnected || !dialog.open) return;
+      const notes = [];
+      if (result.link) {
+        area.innerHTML = '<label class="field"><span>Link da ficha</span><input id="share-link" class="text-input" readonly spellcheck="false"></label>';
+        const input = $('#share-link', area);
+        input.value = result.link;
+        input.addEventListener('click', () => input.select());
+        copy.hidden = false;
+        if (result.omitted) notes.push(download.disabled ? 'O link não inclui imagens.' : 'As imagens estão apenas no arquivo JSON.');
+        if (result.link.length > 2000 && !download.disabled) notes.push('Se o aplicativo cortar o link, envie o JSON.');
+      } else notes.push('Não foi possível gerar um link para esta ficha.');
+      if (download.disabled) notes.push('O arquivo excede 6 MB. Reduza as imagens para exportar.');
+      else if (!result.link || result.omitted || result.link.length > 2000) notes.push('Para abrir o arquivo, use Configurações da ficha → Importar JSON.');
+      status.textContent = notes.join(' ');
+      if (typeof navigator.share === 'function') {
+        const files = { files: [file] };
+        const supported = (data) => {
+          try { return typeof navigator.canShare === 'function' ? navigator.canShare(data) : Boolean(data.url); }
+          catch { return false; }
+        };
+        const useFile = (!result.link || result.omitted || result.link.length > 2000) && !download.disabled && supported(files);
+        payload = useFile ? files : { url: result.link };
+        send.textContent = useFile ? 'Enviar JSON' : 'Enviar link';
+        send.hidden = !useFile && (!result.link || !supported(payload));
+      }
+    }
+    personal.addEventListener('change', refresh);
+    download.addEventListener('click', () => downloadSheet(file, agent.identity.name));
+    copy.addEventListener('click', async () => {
+      const input = $('#share-link', area);
+      const message = await copyLink(input);
+      if (input?.isConnected) feedback.textContent = message;
+    });
+    send.addEventListener('click', async () => {
+      try { await navigator.share(payload); }
+      catch (error) { if (error.name !== 'AbortError') feedback.textContent = 'Não foi possível enviar. Use as outras opções de compartilhamento.'; }
+    });
+    refresh();
   }
 
-  async function copyLink() {
-    const input = $('#share-link');
+  async function copyLink(input) {
+    if (!input?.value) return;
     try { await navigator.clipboard.writeText(input.value); }
     catch {
+      if (!input.isConnected) return;
+      input.focus();
       input.select();
-      if (!document.execCommand('copy')) return toast('Link selecionado. Pressione Ctrl+C para copiar.', true);
+      input.setSelectionRange(0, input.value.length);
+      try { if (document.execCommand('copy')) return 'Link copiado.'; } catch { /* Permite cópia manual. */ }
+      return 'Link selecionado. Use Copiar no menu ou Ctrl+C.';
     }
-    toast('Link copiado.');
+    return 'Link copiado.';
   }
 
   async function updateAvatar(file) {
@@ -2078,7 +2177,6 @@
     }),
     theme: () => window.LimiarPersonalizacao.open(),
     share: shareAgent,
-    copy: copyLink,
     export: exportAgent,
     print: () => { dialog.close(); window.print(); },
     settings: () => openDialog('Configurações da ficha', `<div class="action-list">${makeButton('Exportar JSON', 'export')}${makeButton('Importar JSON', 'show-import')}${makeButton('Imprimir / PDF', 'print')}${makeButton('Duplicar ficha', 'duplicate')}${makeButton('Excluir ficha', 'delete-agent', '', 'trash', 'danger')}</div>`),

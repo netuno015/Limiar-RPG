@@ -6,6 +6,10 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supaba
 
 ## Editor local
 
+Use **Compartilhar → Copiar link** para enviar uma cópia da ficha. Quem receber escolhe **Abrir cópia** para salvá-la no próprio navegador. O link contém os dados da cópia, pode ser repassado e não pode ser revogado. Alterações posteriores ficam em cada cópia. A campanha e o histórico ficam de fora. O nome do jogador e as anotações só entram se você marcar essa opção.
+
+Se as imagens não couberem no link ou o aplicativo de mensagens cortar o endereço, use **Compartilhar → Baixar JSON**. Quem receber o arquivo pode abri-lo em **Configurações da ficha → Importar JSON**. O arquivo de compartilhamento segue a mesma escolha de privacidade e mantém as imagens. Para um backup pessoal com os dados da campanha, use **Configurações da ficha → Exportar JSON**.
+
 Em **Inventário → Novo item → Bônus de perícias**, escolha a perícia, o valor com sinal e a condição. **Equipar** aplica os bônus automáticos. **Ativar bônus** e **Desativar bônus** controlam os manuais, mesmo com o item guardado. **Desequipar** encerra ambos. Com acumulação, cada unidade disponível conta até o limite configurado. Sem acumulação, o modificador vale uma vez. A ficha aceita até 16 efeitos por item, somando os de atributo e os de perícia.
 
 Na tabela de perícias, passe o cursor sobre a mochila para ver os equipamentos ou toque nela para abrir o cálculo completo. Treino e Outros permanecem separados. Em **Habilidades → Efeitos na ficha**, as novas operações são **Adicionar**, **Subtrair** e **Multiplicar**. Os limites de habilidades antigas continuam em vigor e aparecem como efeitos preservados no editor.
