@@ -37,6 +37,53 @@ async function open(t, extra = {}, width = 1300) {
   return page;
 }
 
+test('Novo Ataque tem os campos compactos e aplica o atributo de dano separado do teste', async (t) => {
+  const page = await open(t, { attributes: { FOR: 4, AGI: 2 } });
+  const form = dlg(page);
+  await btn(page, '+ Novo ataque').click();
+  assert.equal(await form.locator('h2').innerText(), 'Novo Ataque');
+  const basics = form.locator('.attack-basics');
+  const fields = await basics.locator('.field').evaluateAll((labels) => labels.map((label) => {
+    const input = label.querySelector('input, select');
+    return [label.querySelector('span').textContent, input.value, input.required];
+  }));
+  assert.deepEqual(fields, [
+    ['Nome', 'Novo Ataque', true], ['Dano', '1d4', true], ['Crítico', '20', true], ['Multiplicador', '2', true],
+    ['Ataque Bônus', '0', false], ['Tipo de Dano', 'balistico', false], ['Alcance', '', false],
+    ['Perícia', 'luta', false], ['Atributo Dano', 'FOR', false],
+  ]);
+  for (const width of [1300, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.equal(await form.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    assert.equal(await basics.locator('.attack-line').evaluateAll((lines) => lines.every((line) => {
+      const labels = [...line.querySelectorAll('.field > span')].map((span) => span.getBoundingClientRect());
+      return labels.every((rect, index) => rect.top === labels[0].top && (!index || rect.left > labels[index - 1].right));
+    })), true);
+    const add = await btn(form, 'Adicionar').boundingBox();
+    const image = await form.locator('.weapon-media').boundingBox();
+    assert.ok(add.x > image.x + image.width / 2 && add.y + add.height <= image.y);
+  }
+  await form.getByLabel('Atributo do teste').selectOption('AGI');
+  assert.match(await form.locator('.attack-preview').innerText(), /2d20 \+10/);
+  assert.match(await form.locator('.attack-preview').innerText(), /1d4 \+ 4/);
+  await save(page);
+  const saved = (await character(page)).combatAttacks[0];
+  assert.equal(saved.attribute, 'AGI');
+  assert.equal(saved.components[0].attribute, 'FOR');
+  assert.equal(saved.components[0].type, 'balistico');
+  await page.locator('#mobile-play').click();
+  await btn(cards(page).first(), 'Editar').click();
+  assert.equal(await form.getByLabel('Atributo Dano').inputValue(), 'FOR');
+  assert.equal(await form.getByLabel('Atributo do teste').inputValue(), 'AGI');
+  await form.getByRole('combobox', { name: 'Perícia', exact: true }).selectOption({ label: 'Sobrevivência' });
+  await form.getByLabel('Alcance').selectOption('melee');
+  await btn(form, 'Adicionar').click();
+  assert.equal(await form.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+  assert.equal(await form.locator('.weapon-component [name=criticalPart]').isChecked(), false);
+  await btn(form, 'Remover componente').click();
+  assert.equal(await form.locator('.weapon-component').count(), 0);
+});
+
 test('ataque personalizado offline tem prévia, crítico, dano separado, edição de perícia e persistência', async (t) => {
   const page = await open(t);
   const form = dlg(page);
@@ -44,13 +91,15 @@ test('ataque personalizado offline tem prévia, crítico, dano separado, ediçã
   assert.equal(await form.locator('[name=check] option').count(), 29);
   assert.equal(await form.locator('[name=attribute] option').count(), 6);
   assert.equal(await form.locator('[name=range] option').count(), 7);
-  assert.equal(await form.locator('[name=type] option').count(), 15);
-  await form.getByLabel('Nome do ataque').fill('Golpe <b>único</b>');
-  await form.getByLabel('Bônus de ataque', { exact: true }).fill('5');
-  await form.getByLabel('Margem de ameaça').fill('19');
-  await form.getByLabel('Multiplicador de crítico').fill('3');
-  await form.getByLabel('Fórmula do dano').fill('2d8+5');
-  await btn(form, '+ Adicionar dano').click();
+  assert.equal(await form.locator('[name=mainType] option').count(), 15);
+  await form.getByLabel('Nome', { exact: true }).fill('Golpe <b>único</b>');
+  await form.getByLabel('Ataque Bônus').fill('5');
+  await form.getByLabel('Crítico', { exact: true }).fill('19');
+  await form.getByLabel('Multiplicador').fill('3');
+  await form.getByLabel('Dano', { exact: true }).fill('2d8+5');
+  await form.getByLabel('Tipo de Dano').selectOption('corte');
+  await form.getByLabel('Atributo Dano').selectOption('');
+  await btn(form, 'Adicionar').click();
   await form.getByLabel('Tipo do componente').selectOption('sangue');
   await form.getByLabel('Dados do componente').fill('1d6');
   await form.getByRole('textbox', { name: 'Descrição' }).fill('Teste de formatação');
@@ -98,7 +147,8 @@ test('armas vinculadas acompanham a edição, cópias e duplicatas são independ
     await btn(dlg(page), 'Importar').click();
   }
   await btn(cards(page).first(), 'Editar').click();
-  assert.equal(await dlg(page).getByLabel('Bônus de ataque', { exact: true }).isDisabled(), true);
+  assert.equal(await dlg(page).getByLabel('Ataque Bônus').isDisabled(), true);
+  assert.equal(await dlg(page).getByLabel('Atributo Dano').inputValue(), '');
   await save(page);
   await tab(page, 'Inventário');
   await page.locator('.inventory-card summary').first().click();
@@ -133,7 +183,7 @@ test('escolha no formulário preenche os campos e remover a arma mantém o últi
   const page = await open(t, { attacks: [weapon] });
   await btn(page, '+ Novo ataque').click();
   await dlg(page).getByLabel('Arma vinculada').selectOption('espada');
-  assert.equal(await dlg(page).getByLabel('Nome do ataque').inputValue(), 'Espada');
+  assert.equal(await dlg(page).getByLabel('Nome', { exact: true }).inputValue(), 'Espada');
   assert.equal(await dlg(page).getByLabel('Dados do componente').inputValue(), '1d6');
   await dlg(page).locator('.weapon-extras summary').click();
   assert.equal(await dlg(page).locator('textarea[name=modifications]').inputValue(), 'Afiada');

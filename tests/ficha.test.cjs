@@ -750,7 +750,7 @@ test('controla o encontro no navegador e renova o turno do agente conectado', as
     await player.getByRole('button', { name: 'Importar', exact: true }).click();
     const card = player.locator('.strike-card');
     await card.getByRole('button', { name: 'Editar' }).click();
-    await player.getByLabel('Fórmula do dano', { exact: true }).fill('7');
+    await player.getByLabel('Dano', { exact: true }).fill('7');
     await player.getByLabel('Custo em PD', { exact: true }).fill('1');
     await player.getByRole('button', { name: 'Salvar', exact: true }).click();
     await card.getByRole('button', { name: 'Ataque completo' }).click();

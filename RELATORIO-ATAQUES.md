@@ -4,9 +4,10 @@ Na [ficha de exemplo](https://netuno015.github.io/Limiar-RPG/?local=1), abra **C
 
 ## Como jogar
 
-- **+ Novo ataque** abre o editor com prévia do teste, dano normal, crítico e chance de alcançar a margem. Escolha um dos cinco atributos e uma das 28 perícias ou use somente o atributo. As perícias que exigem treino continuam exigindo treino para o teste.
+- **+ Novo ataque** abre o editor com dano de `1d4`, crítico `20/x2`, bônus zero, tipo Balístico, alcance sem definição e perícia Luta. **Atributo Dano** começa em Força e soma o valor uma vez. Escolha **Nenhum** para usar só a fórmula e os demais modificadores. **Atributo do teste** fica abaixo de Imagem e determina quantos d20 rolar.
+- A prévia mostra o teste, o dano normal, o crítico e a chance de alcançar a margem. Escolha um dos cinco atributos e uma das 28 perícias ou use somente o atributo. As perícias que exigem treino continuam exigindo treino para o teste.
 - **Importar arma do inventário** permite acompanhar a arma ou criar uma cópia independente. Para alterar um ataque vinculado, edite a arma ou troque a modalidade para **Independente**. Excluir o ataque preserva a arma. Se excluir a arma no inventário, a ficha conserva as configurações atuais dos ataques como cópias.
-- **+ Adicionar dano** cria outro componente. Marque **Repetir dados no crítico** em cada componente que deve multiplicar seus dados. A prévia padrão mostra os componentes automáticos. A inclusão dos condicionais depende de confirmação.
+- Em **Dano extra**, clique em **Adicionar** para criar outro componente. Marque **Repetir dados no crítico** em cada componente que deve multiplicar seus dados. A prévia padrão mostra os componentes automáticos. A inclusão dos condicionais depende de confirmação.
 - **Atacar**, **Rolar dano** e **Crítico** fazem rolagens avulsas sem gastar pontos. O botão **Crítico** permite rolar o dano manualmente quando o acerto já foi decidido na mesa.
 - **Ataque completo** cobra o custo configurado uma vez ao executar o teste, mesmo em caso de erro. Com CD informada, o total precisa alcançá-la para liberar a rolagem de dano. Sem CD, confirme o acerto manualmente. Fechar a janela depois do teste preserva o gasto. A confirmação do dano registra os componentes e o total. Na mesa, o mestre ainda escolhe o alvo e confirma a alteração de Vida.
 - Para ordenar, arraste o cabeçalho ou use as setas. As estrelas, a ordem e as configurações ficam salvas por ficha. Recolher os cartões preserva os dados. A limpeza de 30 segundos ou 1 minuto controla a exibição recente. O histórico mantém a política de retenção existente.
@@ -25,7 +26,7 @@ O motor calcula o atributo final com seus ajustes e efeitos ativos. Com zero, us
 | Margem 19, quatro d20 e escolha do maior | 1 − (18/20)⁴ = **34,39%** de atingir a margem |
 | Margem 19, dois d20 e escolha do menor | (2/20)² = **1%** de atingir a margem |
 
-A probabilidade de atingir a margem independe dos bônus do teste. O crítico contra uma CD exige também o acerto. Na simulação abaixo, somente os dados de Corte se multiplicam por três. O bônus fixo entra uma vez.
+A probabilidade de atingir a margem independe dos bônus do teste. O crítico contra uma CD exige também o acerto. Na simulação abaixo, **Atributo Dano** está em **Nenhum** e somente os dados de Corte se multiplicam por três. O bônus fixo entra uma vez.
 
 | Rolagem | Corte | Sangue | Mínimo | Média | Máximo |
 | --- | --- | --- | ---: | ---: | ---: |
@@ -43,7 +44,7 @@ A prévia e a execução usam as mesmas fórmulas por componente. A média de um
 
 ## Verificação
 
-No Node 24.22.3 e Chromium 149, a suíte passou nos 115 testes. Para repetir com as dependências instaladas e o Chromium do Playwright disponível, execute na raiz do repositório.
+No Node 24.22.3 e Chromium 149, a suíte passou nos 116 testes, incluindo o formulário compacto nas larguras de 320, 390 e 1.300 pixels. Para repetir com as dependências instaladas e o Chromium do Playwright disponível, execute na raiz do repositório.
 
 ```sh
 node --test tests/*.test.cjs portal/tests/*.test.mjs

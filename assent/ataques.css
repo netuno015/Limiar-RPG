@@ -48,11 +48,89 @@
 .attack-form .rich-field { margin-top: 12px; }
 .weapon-form .form-grid, .attack-source.form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .attack-form .weapon-data:disabled .rich-toolbar { display: none; }
+
+/* O editor compacto fica restrito a Combate. O inventário usa o mesmo diálogo. */
+#dialog:has(.attack-form) {
+  width: min(944px, calc(100% - 24px));
+  max-height: 92dvh;
+  border-radius: 8px;
+  overscroll-behavior: contain;
+}
+:root:not([data-limiar-theme]) #dialog:has(.attack-form) {
+  --line: #353535;
+  --text: #fff;
+  --secondary: #ddd;
+  --page: #121212;
+  background: #202020;
+  border-color: var(--line);
+  font-family: Arial, sans-serif;
+}
+#dialog:has(.attack-form) .dialog-header { border: 0; padding: 14px 20px 0; }
+#dialog:has(.attack-form) .dialog-header h2 { font-size: 1.715rem; line-height: 1.2; }
+#dialog:has(.attack-form) .dialog-body { padding: 20px; }
+.attack-form .field, .attack-form .text-input { min-width: 0; }
+.attack-form .field > span { color: var(--text); font-size: 1.14rem; line-height: 1.25; }
+.attack-form .text-input {
+  font-size: max(16px, 1.14rem);
+  line-height: 1.2;
+  padding: 5px 8px;
+  border-radius: 4px;
+  min-height: 32px;
+}
+:root:not([data-limiar-theme]) .attack-form :is(.text-input, .rich-input) { background: #121212; border-color: #2c2c2c; }
+.attack-form .text-input:enabled:hover { border-color: var(--accent); }
+.attack-form .text-input::selection { background: rgba(var(--accent-rgb), .35); }
+.attack-form :disabled { cursor: default; }
+.attack-basics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.attack-basics > .field { width: min(100%, 320px); }
+.attack-basics .field:has(:required) > span::after { content: "*"; }
+.attack-line { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 9px 24px; }
+.attack-line .field { width: 104px; }
+.attack-line .field:has([name="mainType"], [name="mainAttribute"]) { width: 120px; }
+.attack-line .field:has([name="criticalAt"], [name="multiplier"]) { width: auto; grid-template-columns: max-content; }
+.attack-line :is([name="criticalAt"], [name="multiplier"]) { width: 44px; padding-inline: 2px; text-align: center; }
+.attack-line input[type="number"] { appearance: textfield; }
+.attack-line input[type="number"]::-webkit-inner-spin-button { appearance: none; }
+.attack-line select { appearance: none; cursor: pointer; }
+@supports (field-sizing: content) {
+  .attack-line .field:has(select) { width: auto; min-width: 104px; }
+  .attack-line .field:has([name="mainType"], [name="mainAttribute"]) { min-width: 120px; }
+  .attack-line select { field-sizing: content; width: auto; }
+}
+@media (min-width: 600px) {
+  .attack-form .attack-options { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+  .attack-form .attack-options .checkline { min-height: 32px; }
+}
+.attack-extra { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 24px 0 10px; font-size: 1.285rem; }
+.attack-extra .button { font-size: 1rem; min-height: 36px; border-radius: 2px; padding: 5px 4px; font-weight: bold; }
+:root:not([data-limiar-theme]) .attack-form .button.primary { background: #9742ed; color: white; border-color: transparent; }
+:root:not([data-limiar-theme]) .attack-form .button.primary:enabled:hover { background: #8430d5; }
+.attack-form .weapon-parts:empty { display: none; }
+.attack-form .weapon-media { margin: 0 0 16px; }
+.attack-form .weapon-media input { width: 100%; min-width: 0; color: var(--secondary); }
+.attack-form input::file-selector-button { padding: 6px 10px; margin-right: 8px; border-radius: 4px; border: 1px solid var(--line); color: var(--text); background: var(--page); cursor: pointer; }
+.attack-form .weapon-extras, .attack-form .attack-source { margin-block: 14px; }
+.attack-form .weapon-extras summary { color: var(--text); }
+.attack-form .attack-preview + output { display: block; margin-top: 8px; }
+.attack-form .form-actions { position: sticky; bottom: -1px; padding-block: 12px; margin-bottom: -12px; background: var(--theme-card, #202020); border-top: 1px solid var(--line); }
+.attack-form :is(input, select, textarea, .rich-input) { scroll-margin-bottom: 72px; }
 @media (min-width: 600px) {
   .attack-source .field.wide, .attack-form .weapon-data .form-grid select:only-of-type { min-width: 0; }
   .attack-source .field.wide, .attack-form .weapon-data .form-grid > .field:has(>select) { grid-column: auto; }
 }
 @media (max-width: 599px) {
+  #dialog:has(.attack-form) .dialog-header { padding: 12px 12px 0; }
+  #dialog:has(.attack-form) .dialog-body { padding: 14px 12px; }
+  .attack-line { column-gap: 10px; }
+  .attack-line .field:has([name="mainFormula"]) { width: min(104px, 32%); }
+  .attack-line .field:has([name="range"], [name="check"]) { min-width: min(104px, 28%); width: auto; }
+  .attack-line .field:has([name="mainAttribute"]) { min-width: clamp(90px, 34%, 120px); width: auto; }
+  .attack-line .field > span { font-size: 1rem; }
+  .attack-line .text-input { padding-inline: 5px; }
+  .attack-form .text-input { min-height: 38px; }
+  .attack-form .weapon-media .field { width: 100%; }
+  .attack-form .form-actions { margin-bottom: -10px; }
+  .attack-extra { margin-top: 18px; }
   .weapon-form .form-grid, .attack-source.form-grid { grid-template-columns: minmax(0,1fr); }
   .weapon-form .field, .weapon-form .text-input { min-width: 0; max-width: 100%; }
   .attack-form .rich-toolbar { flex-wrap: wrap; }
