@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { before, after, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { createHash, randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
 
@@ -11,11 +12,21 @@ const root = origin + base
 const code = randomUUID()
 const inviteCallback = root + '/auth/callback/convite/' + code
 const campaignId = randomUUID()
-const user = { id: randomUUID(), aud: 'authenticated', role: 'authenticated', email: 'teste@example.invalid', user_metadata: {display_name:'Agente'} }
+const user = {
+  id: randomUUID(),
+  aud: 'authenticated',
+  role: 'authenticated',
+  email: 'teste@example.invalid',
+  user_metadata: { display_name: 'Agente' },
+}
 const campaign = { id: campaignId, name: 'Ecos do Limiar', description: 'Uma investigação', gm_id: randomUUID() }
 let browser
-before(async () => { browser = await chromium.launch() })
-after(async () => { await browser?.close() })
+before(async () => {
+  browser = await chromium.launch()
+})
+after(async () => {
+  await browser?.close()
+})
 
 test('o HTML do Pages referencia a versão compilada do portal e restringe conexões em produção', async () => {
   const html = await readFile(new URL('../../conta/index.html', import.meta.url), 'utf8')
@@ -27,8 +38,10 @@ test('o HTML do Pages referencia a versão compilada do portal e restringe conex
   assert.ok(html.includes(base + '/assets/index.css?v=' + styleVersion + '"'))
   for (const icon of ['favicon.ico', 'limiar-aba.svg']) {
     assert.ok(html.includes(`rel="icon" href="${base}/${icon}"`))
-    assert.deepEqual(await readFile(new URL('../../conta/' + icon, import.meta.url)),
-      await readFile(new URL('../../assent/aba/' + icon, import.meta.url)))
+    assert.deepEqual(
+      await readFile(new URL('../../conta/' + icon, import.meta.url)),
+      await readFile(new URL('../../assent/aba/' + icon, import.meta.url)),
+    )
   }
   assert.doesNotMatch(html, /localhost|127\.0\.0\.1/)
 })
@@ -36,46 +49,96 @@ test('o HTML do Pages referencia a versão compilada do portal e restringe conex
 async function session(t, options = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   page.setDefaultTimeout(5000)
-  const calls = [], errors = [], unexpected = [], redirects = []
+  const calls = [],
+    errors = [],
+    unexpected = [],
+    redirects = []
   let invite = code
-  const group = { ...campaign, gm_id: options.master ? user.id : campaign.gm_id }
-  const roster = [{ user_id: user.id, role: options.master ? 'gm' : 'player', joined_at:new Date().toISOString() }]
-  if (options.master) roster.push({ user_id: campaign.gm_id, role: 'player', joined_at:new Date().toISOString() })
-  page.on('pageerror', err => errors.push(err.message))
+  const group = {
+    ...campaign,
+    gm_id: options.master ? user.id : campaign.gm_id,
+    gm_name: 'Júlia',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    settings: {},
+    agents: [],
+    requests: [],
+    threats: [],
+    count: 0,
+    participants: 2,
+  }
+  const sheets = options.sheets || []
+  let draft = null
+  let characterDraft = null
+  const roster = [
+    { user_id: user.id, role: options.master ? 'gm' : 'player', joined_at: new Date().toISOString() },
+  ]
+  if (options.master) roster.push({ user_id: campaign.gm_id, role: 'player', joined_at: new Date().toISOString() })
+  page.on('pageerror', (err) => errors.push(err.message))
   t.after(async () => {
     await page.close()
     assert.deepEqual(errors, [])
     assert.deepEqual(unexpected, [])
   })
-  const b64 = obj => Buffer.from(JSON.stringify(obj)).toString('base64url')
-  const exp = Math.floor(Date.now()/1000) + 3600
-  const token = b64({alg:'HS256',typ:'JWT'}) + '.' + b64({sub:user.id, role:'authenticated',exp}) + '.dGVzdA'
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url')
+  const exp = Math.floor(Date.now() / 1000) + 3600
+  const token =
+    b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: user.id, role: 'authenticated', exp }) + '.dGVzdA'
   let joined = options.member || false
-  await page.route('**/*', async route => {
+  await page.route('**/*', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
     if (url.origin === origin) {
       const path = url.pathname.slice(base.length)
       const files = {
-        '/':'conta/index.html', '/favicon.ico':'conta/favicon.ico', '/limiar-aba.svg':'conta/limiar-aba.svg',
-        '/assets/portal.js':'conta/assets/portal.js', '/assets/index.css':'conta/assets/index.css',
-        '/assets/limiar.webp':'conta/assets/limiar.webp', '/assets/limiar.svg':'conta/assets/limiar.svg'
+        '/': 'conta/index.html',
+        '/favicon.ico': 'conta/favicon.ico',
+        '/limiar-aba.svg': 'conta/limiar-aba.svg',
+        '/assets/portal.js': 'conta/assets/portal.js',
+        '/assets/index.css': 'conta/assets/index.css',
+        '/assets/limiar.webp': 'conta/assets/limiar.webp',
+        '/assets/limiar.svg': 'conta/assets/limiar.svg',
       }
-      const types = { js:'text/javascript', css:'text/css', webp:'image/webp', svg:'image/svg+xml', ico:'image/x-icon' }
-      const file = files[path]
-      if (!file && !url.pathname.startsWith(base + '/')) { unexpected.push(url.pathname); return route.abort() }
+      const types = {
+        js: 'text/javascript',
+        css: 'text/css',
+        webp: 'image/webp',
+        svg: 'image/svg+xml',
+        ico: 'image/x-icon',
+        jpg: 'image/jpeg',
+        png: 'image/png',
+      }
+      files['/assets/horror.jpg'] = 'conta/assets/horror.jpg'
+      const file =
+        files[path] ||
+        (url.pathname === '/Limiar-RPG/'
+          ? 'index.html'
+          : /^\/Limiar-RPG\/assent\/(?:aba\/)?[\w.-]+\.(?:css|js|webp|jpg|svg|ico|png)$/.test(url.pathname)
+            ? url.pathname.slice('/Limiar-RPG/'.length)
+            : null)
+      if (!file && !url.pathname.startsWith(base + '/')) {
+        unexpected.push(url.pathname)
+        return route.abort()
+      }
       return route.fulfill({
         status: file ? 200 : 404,
         contentType: types[file?.split('.').at(-1)] || 'text/html',
-        body: await readFile(new URL('../../' + (file || '404.html'), import.meta.url))
+        body: await readFile(new URL('../../' + (file || '404.html'), import.meta.url)),
       })
     }
-    if (!url.hostname.endsWith('.supabase.co')) { unexpected.push(url.origin); return route.abort() }
-    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-headers':'*', 'access-control-allow-methods':'GET,POST,OPTIONS' }
-    if (req.method() === 'OPTIONS') return route.fulfill({status:204, headers})
+    if (!url.hostname.endsWith('.supabase.co')) {
+      unexpected.push(url.origin)
+      return route.abort()
+    }
+    const headers = {
+      'access-control-allow-origin': origin,
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+    }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const path = url.pathname
     calls.push(path)
-    const respond = (json, status = 200) => route.fulfill({status, headers, json})
+    const respond = (json, status = 200) => route.fulfill({ status, headers, json })
     if (path === '/auth/v1/signup' || path === '/auth/v1/resend') {
       const body = req.postDataJSON()
       redirects.push(url.searchParams.get('redirect_to'))
@@ -92,212 +155,412 @@ async function session(t, options = {}) {
         if (body.type !== 'email' || body.token_hash !== 'pkce_verificacao') unexpected.push('OTP')
       }
       if (options.unconfirmed && url.searchParams.get('grant_type') === 'password') {
-        return respond({error_code:'email_not_confirmed', msg:'Email not confirmed'},400)
+        return respond({ error_code: 'email_not_confirmed', msg: 'Email not confirmed' }, 400)
       }
-      if (url.searchParams.get('grant_type') === 'pkce' && !req.postDataJSON().code_verifier) unexpected.push('verifier')
-      return respond({ access_token:token,refresh_token:'local-test',expires_in:3600,token_type:'bearer',user })
+      if (url.searchParams.get('grant_type') === 'pkce' && !req.postDataJSON().code_verifier)
+        unexpected.push('verifier')
+      return respond({
+        access_token: token,
+        refresh_token: 'local-test',
+        expires_in: 3600,
+        token_type: 'bearer',
+        user,
+      })
     }
     if (path === '/auth/v1/user') return respond(user)
-    if (path === '/auth/v1/logout') return route.fulfill({status:204, headers})
+    if (path === '/auth/v1/logout') return route.fulfill({ status: 204, headers })
     if (req.headers().authorization !== 'Bearer ' + token) unexpected.push('sem sessão')
+    if (path === '/rest/v1/character_drafts') {
+      if (req.method() === 'POST') {
+        characterDraft = req.postDataJSON().content
+        return route.fulfill({ status: 201, headers })
+      }
+      if (req.method() === 'DELETE') {
+        characterDraft = null
+        return route.fulfill({ status: 204, headers })
+      }
+      return respond(characterDraft ? [{ content: characterDraft }] : [])
+    }
+    if (path === '/rest/v1/campaign_drafts') {
+      if (req.method() === 'POST') {
+        draft = req.postDataJSON().content
+        return route.fulfill({ status: 201, headers })
+      }
+      return respond(draft ? [{ content: draft }] : [])
+    }
+    if (path === '/rest/v1/rpc/save_campaign') {
+      Object.assign(group, req.postDataJSON().p_doc)
+      draft = null
+      return respond(group.id)
+    }
+    if (path === '/rest/v1/rpc/campaign_overview') {
+      return respond([
+        { ...group, count: group.agents.length, members: roster.map((m) => ({ ...m, name: 'Jogador' })) },
+      ])
+    }
+    if (path === '/rest/v1/rpc/campaign_action') {
+      const { p_action, p_target } = req.postDataJSON()
+      if (p_action === 'link') group.agents.push({ ...sheets.find((s) => s.id === p_target), user_id: user.id })
+      else if (p_action === 'unlink') group.agents = group.agents.filter((a) => a.id !== p_target)
+      else unexpected.push(p_action)
+      return route.fulfill({ status: 204, headers })
+    }
     if (path === '/rest/v1/rpc/create_campaign') return respond(group.id)
     if (path === '/rest/v1/rpc/remove_member') {
       roster.pop()
-      return route.fulfill({status:204, headers})
+      return route.fulfill({ status: 204, headers })
     }
-    if (['/rest/v1/rpc/get_invite','/rest/v1/rpc/regenerate_invite'].includes(path)) {
+    if (['/rest/v1/rpc/get_invite', '/rest/v1/rpc/regenerate_invite'].includes(path)) {
       if (!options.master) unexpected.push('acesso de jogador ao convite')
       if (path.endsWith('/regenerate_invite')) invite = randomUUID()
-      return respond([{invite_code:invite, expires_at:new Date(Date.now()+3600000).toISOString()}])
+      return respond([{ invite_code: invite, expires_at: new Date(Date.now() + 3600000).toISOString() }])
     }
     if (path === '/rest/v1/rpc/preview_invite') {
-      if (req.postDataJSON().p_code !== code) return respond({message:'INVITE_UNAVAILABLE'},400)
-      return respond([{name: campaign.name, description: campaign.description, gm_name:'Helena'}])
+      if (req.postDataJSON().p_code !== code) return respond({ message: 'INVITE_UNAVAILABLE' }, 400)
+      return respond([{ name: campaign.name, description: campaign.description, gm_name: 'Helena' }])
     }
     if (path === '/rest/v1/rpc/accept_invite') {
-      if (options.revoked) return respond({message:'INVITE_UNAVAILABLE'},400)
+      if (options.revoked) return respond({ message: 'INVITE_UNAVAILABLE' }, 400)
       const previous = joined
       joined = true
-      return respond([{campaign_id:campaign.id,already_member:previous}])
+      return respond([{ campaign_id: campaign.id, already_member: previous }])
     }
     if (path === '/rest/v1/campaigns') {
       if (url.searchParams.get('select')?.includes('invite_code')) unexpected.push('invite_code')
       return respond(url.searchParams.has('id') && req.headers().accept?.includes('object') ? group : [group])
     }
     if (path === '/rest/v1/campaign_members') return respond(roster)
-    if (path === '/rest/v1/users') return respond([{id:user.id,display_name:'Júlia'}])
-    if (path === '/rest/v1/characters') return respond([])
+    if (path === '/rest/v1/users') return respond([{ id: user.id, display_name: 'Júlia' }])
+    if (path === '/rest/v1/characters') {
+      const id = url.searchParams.get('id')?.slice(3)
+      if (req.method() === 'GET') {
+        if (!id && url.searchParams.get('owner_id') !== 'eq.' + user.id)
+          unexpected.push('sem filtro de proprietário')
+        return respond(
+          sheets.filter((s) =>
+            !id ? s.owner_id === user.id : s.id === id && (options.master || s.owner_id === user.id),
+          ),
+        )
+      }
+      const row = id ? sheets.find((s) => s.id === id) : { id: randomUUID(), owner_id: user.id }
+      if (id && url.searchParams.get('updated_at') !== 'eq.' + row.updated_at)
+        unexpected.push('sem controle de versão')
+      Object.assign(row, req.postDataJSON(), { updated_at: new Date().toISOString() })
+      if (!id) sheets.push(row)
+      return respond(row)
+    }
     unexpected.push(path)
     return route.abort()
   })
-  return { page, calls, redirects }
+  return { page, calls, redirects, group, sheets }
 }
 
-test('a marca do portal carrega em tela estreita, sem fundo opaco ou recursos externos', async t => {
+test('a marca do portal carrega em tela estreita, sem fundo opaco ou recursos externos', async (t) => {
   const { page } = await session(t)
   await page.setViewportSize({ width: 320, height: 700 })
   await page.goto(root + '/')
   const brand = page.getByRole('link', { name: 'Limiar RPG', exact: true })
-  const images = await brand.locator('img').evaluateAll(async nodes => {
-    await Promise.all(nodes.map(node => node.decode()))
-    return nodes.map(node => [node.alt, node.naturalWidth > 0])
+  const images = await brand.locator('img').evaluateAll(async (nodes) => {
+    await Promise.all(nodes.map((node) => node.decode()))
+    return nodes.map((node) => [node.alt, node.naturalWidth > 0])
   })
-  assert.deepEqual(images, [['', true], ['LIMIAR', true]])
-  assert.equal(await brand.evaluate(node => node.getBoundingClientRect().right <= innerWidth), true)
-  assert.equal(await brand.locator('.brand-mark').evaluate(node => {
-    const ctx = document.createElement('canvas').getContext('2d')
-    ctx.drawImage(node, 0, 0)
-    return ctx.getImageData(0, 0, 1, 1).data[3]
-  }), 0)
+  assert.deepEqual(images, [
+    ['', true],
+    ['LIMIAR', true],
+  ])
+  assert.equal(await brand.evaluate((node) => node.getBoundingClientRect().right <= innerWidth), true)
+  assert.equal(
+    await brand.locator('.brand-mark').evaluate((node) => {
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.drawImage(node, 0, 0)
+      return ctx.getImageData(0, 0, 1, 1).data[3]
+    }),
+    0,
+  )
 })
 
 async function login(page) {
   await page.getByLabel('E-mail').fill(user.email)
   await page.getByLabel('Senha').fill('credencial local de ensaio')
-  await page.getByRole('button',{name:'Entrar',exact:true}).click()
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
 }
-test('convite protegido, sessão recarregada, aceite, retorno amigável e saída', async t => {
+test('convite protegido, sessão recarregada, aceite, retorno amigável e saída', async (t) => {
   const { page, calls } = await session(t)
   await page.goto(root + '/convite/' + code)
   await page.getByText('Seu convite será aberto após o acesso.').waitFor()
   assert.equal(page.url(), root + '/login?redirect=/convite/' + code)
   assert.deepEqual(calls, [])
   await login(page)
-  const accept = page.getByRole('button',{name:'Aceitar Convite'})
+  const accept = page.getByRole('button', { name: 'Aceitar Convite' })
   await accept.waitFor()
-  assert.equal(page.url(),root + '/convite/' + code)
+  assert.equal(page.url(), root + '/convite/' + code)
   await page.reload()
   await accept.click()
   await page.getByText(/Convite aceito/).waitFor()
-  assert.equal(page.url(),root + '/campanhas/' + campaign.id)
-  assert.equal(await page.getByText('Regenerar convite').count(),0)
+  assert.equal(page.url(), root + '/campanhas/' + campaign.id)
+  assert.equal(await page.getByText('Regenerar convite').count(), 0)
   await page.goto(root + '/convite/' + code)
   await accept.click()
   await page.getByText(/já faz parte/).waitFor()
-  await page.getByRole('button',{name:'Sair'}).click()
-  await page.getByRole('heading',{name:'Entrar no Limiar'}).waitFor()
+  await page.getByRole('button', { name: 'Sair' }).click()
+  await page.getByRole('heading', { name: 'Entrar no Limiar' }).waitFor()
   assert.ok(calls.includes('/auth/v1/logout'))
   assert.ok(calls.includes('/auth/v1/user'))
 })
 async function register(page, path) {
   await page.goto(root + path)
-  await page.getByRole('button',{name:'Criar conta'}).click()
+  await page.getByRole('button', { name: 'Criar conta' }).click()
   await page.getByLabel('Nome de jogador').fill('Júlia')
   await page.getByLabel('E-mail').fill(user.email)
   await page.getByLabel('Senha').fill('senha fictícia para teste')
-  await page.getByRole('button',{name:'Cadastrar'}).click()
+  await page.getByRole('button', { name: 'Cadastrar' }).click()
   await page.getByText(/Verifique seu e-mail/).waitFor()
 }
-test('cadastro com PKCE retoma convite e trata revogação no aceite', async t => {
-  const { page, redirects } = await session(t,{revoked:true})
+test('cadastro com PKCE retoma convite e trata revogação no aceite', async (t) => {
+  const { page, redirects } = await session(t, { revoked: true })
   await register(page, '/convite/' + code)
   assert.deepEqual(redirects, [inviteCallback])
   await page.goto(redirects[0] + '?code=test-confirmation')
-  await page.getByRole('button',{name:'Aceitar Convite'}).click()
+  await page.getByRole('button', { name: 'Aceitar Convite' }).click()
   await page.getByText(/inválido, expirou ou foi revogado/).waitFor()
-  assert.equal(page.url(),root + '/convite/' + code)
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false)
+  assert.equal(page.url(), root + '/convite/' + code)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
 })
-test('cadastro sem convite usa callback exato e recebe PKCE na Site URL', async t => {
+test('cadastro sem convite usa callback exato e recebe PKCE na Site URL', async (t) => {
   const { page, calls, redirects } = await session(t)
   await register(page, '/fichas')
   assert.deepEqual(redirects, [root + '/auth/callback'])
   await page.goto(root + '/?code=test-confirmation')
-  await page.waitForURL(root + '/fichas')
-  assert.equal(calls.filter(p => p === '/auth/v1/token').length, 1)
+  await page.waitForURL(root + '/agentes')
+  assert.equal(calls.filter((p) => p === '/auth/v1/token').length, 1)
 })
-test('modelo do Supabase confirma em outro navegador e mantém o convite sem armazenamento anterior', async t => {
+test('modelo do Supabase confirma em outro navegador e mantém o convite sem armazenamento anterior', async (t) => {
   const original = await session(t)
   await register(original.page, '/convite/' + code)
   const template = await readFile(new URL('../../supabase/templates/confirmation.html', import.meta.url), 'utf8')
-  const link = template.match(/href="([^"]+)"/)[1]
-    .replace('{{ if .RedirectTo }}{{ .RedirectTo }}{{ else }}{{ .SiteURL }}{{ end }}',original.redirects[0])
-    .replace('{{ .TokenHash }}','pkce_verificacao').replace('&amp;','&')
+  const link = template
+    .match(/href="([^"]+)"/)[1]
+    .replace('{{ if .RedirectTo }}{{ .RedirectTo }}{{ else }}{{ .SiteURL }}{{ end }}', original.redirects[0])
+    .replace('{{ .TokenHash }}', 'pkce_verificacao')
+    .replace('&amp;', '&')
   const { page, calls } = await session(t)
   await page.goto(link)
-  const button = page.getByRole('button',{name:'Confirmar e-mail'})
+  const button = page.getByRole('button', { name: 'Confirmar e-mail' })
   await button.waitFor()
   assert.equal(page.url(), inviteCallback)
   assert.deepEqual(calls, [])
   await button.click()
-  await page.getByRole('button',{name:'Aceitar Convite'}).waitFor()
+  await page.getByRole('button', { name: 'Aceitar Convite' }).waitFor()
   assert.equal(page.url(), root + '/convite/' + code)
-  assert.equal(calls.filter(p => p === '/auth/v1/verify').length, 1)
+  assert.equal(calls.filter((p) => p === '/auth/v1/verify').length, 1)
   assert.ok(!calls.includes('/rest/v1/rpc/accept_invite'))
 })
-test('um segundo link na mesma aba substitui a confirmação anterior, mesmo quando muda só o fragmento', async t => {
+test('um segundo link na mesma aba substitui a confirmação anterior, mesmo quando muda só o fragmento', async (t) => {
   const { page, calls } = await session(t)
   await page.goto(inviteCallback + '#token_hash=anterior&type=email')
-  await page.getByRole('button',{name:'Confirmar e-mail'}).waitFor()
+  await page.getByRole('button', { name: 'Confirmar e-mail' }).waitFor()
   await page.goto(inviteCallback + '#error=access_denied&error_code=otp_expired')
   await page.getByRole('alert').waitFor()
   assert.equal(page.url(), inviteCallback)
   assert.deepEqual(calls, [])
   await page.goto(inviteCallback + '#token_hash=pkce_verificacao&type=email')
-  await page.getByRole('button',{name:'Confirmar e-mail'}).click()
+  await page.getByRole('button', { name: 'Confirmar e-mail' }).click()
   await page.waitForURL(root + '/convite/' + code)
-  assert.equal(calls.filter(p => p === '/auth/v1/verify').length, 1)
+  assert.equal(calls.filter((p) => p === '/auth/v1/verify').length, 1)
 })
-test('PKCE em navegador sem verificador permite continuar com senha e voltar ao convite', async t => {
+test('PKCE em navegador sem verificador permite continuar com senha e voltar ao convite', async (t) => {
   const { page } = await session(t)
   await page.goto(inviteCallback + '?code=outro-navegador')
   await page.getByRole('alert').waitFor()
   assert.equal(page.url(), inviteCallback)
-  await page.getByRole('link',{name:'Ir para o login'}).click()
+  await page.getByRole('link', { name: 'Ir para o login' }).click()
   await login(page)
   await page.waitForURL(root + '/convite/' + code)
 })
-test('erro no fragmento é removido e login por senha mantém o convite', async t => {
+test('erro no fragmento é removido e login por senha mantém o convite', async (t) => {
   const { page, calls } = await session(t)
   await page.goto(inviteCallback + '#error=access_denied&error_code=otp_expired&error_description=privado')
   await page.getByRole('alert').waitFor()
   assert.equal(page.url(), inviteCallback)
   assert.deepEqual(calls, [])
-  await page.getByRole('link',{name:'Ir para o login'}).click()
+  await page.getByRole('link', { name: 'Ir para o login' }).click()
   await login(page)
-  await page.getByRole('button',{name:'Aceitar Convite'}).waitFor()
-  assert.equal(page.url(),root + '/convite/' + code)
+  await page.getByRole('button', { name: 'Aceitar Convite' }).waitFor()
+  assert.equal(page.url(), root + '/convite/' + code)
 })
-test('conta pendente recebe opção de reenvio com o mesmo destino permitido', async t => {
-  const { page, redirects } = await session(t,{unconfirmed:true})
+test('conta pendente recebe opção de reenvio com o mesmo destino permitido', async (t) => {
+  const { page, redirects } = await session(t, { unconfirmed: true })
   await page.goto(root + '/convite/' + code)
   await login(page)
-  await page.getByRole('button',{name:'Reenviar confirmação'}).click()
+  await page.getByRole('button', { name: 'Reenviar confirmação' }).click()
   await page.getByText(/link mais recente/).waitFor()
   assert.deepEqual(redirects, [inviteCallback])
 })
-test('guardas não expõem fichas e recusam redirecionamento externo', async t => {
+test('guardas não expõem fichas e recusam redirecionamento externo', async (t) => {
   const { page, calls } = await session(t)
-  for (const path of ['/fichas','/fichas/'+randomUUID(),'/campanhas/nova','/dashboard']) {
+  for (const path of ['/fichas', '/fichas/' + randomUUID(), '/campanhas/nova', '/dashboard']) {
     await page.goto(root + path)
-    await page.getByRole('heading',{name:'Entrar no Limiar'}).waitFor()
-    assert.equal(page.url(),root + '/login?redirect=' + path)
+    await page.getByRole('heading', { name: 'Entrar no Limiar' }).waitFor()
+    assert.equal(page.url(), root + '/login?redirect=' + path)
   }
   assert.deepEqual(calls, [])
   await page.goto(root + '/login?redirect=https://outro.invalid')
   await login(page)
-  await page.getByRole('heading',{name:'Campanhas',exact:true}).waitFor()
-  assert.equal(page.url(), root + '/dashboard')
+  await page.getByRole('heading', { name: 'Agentes', exact: true }).waitFor()
+  assert.equal(page.url(), root + '/agentes')
   await page.goto(root + '/convite/' + randomUUID())
   await page.getByText(/inválido, expirou ou foi revogado/).waitFor()
   await page.goto(root + '/convite/bad')
   await page.getByText(/inválido, expirou ou foi revogado/).waitFor()
-  assert.equal(calls.filter(p => p.endsWith('preview_invite')).length, 1)
+  assert.equal(calls.filter((p) => p.endsWith('preview_invite')).length, 1)
 })
 
-test('mestre cria campanha, renova link e remove jogador', async t => {
-  const { page, calls } = await session(t, {master:true})
-  page.on('dialog', dialog => dialog.accept())
+test('mestre cria campanha, renova link e remove jogador', async (t) => {
+  const { page, calls } = await session(t, { master: true })
+  page.on('dialog', (dialog) => dialog.accept())
   await page.goto(root + '/campanhas/nova')
   await login(page)
-  await page.getByLabel('Nome').fill(campaign.name)
-  await page.getByRole('button',{name:'Criar campanha'}).click()
+  await page.getByLabel('Nome da campanha').fill(campaign.name)
+  await page.getByLabel('Sinopse').fill('Rastros na mata')
+  await page
+    .getByLabel('Capa', { exact: true })
+    .setInputFiles(fileURLToPath(new URL('../../assent/horror.jpg', import.meta.url)))
+  await page.getByRole('button', { name: 'Remover', exact: true }).waitFor()
+  await capture(page, 'wizard-mobile')
+  await page.getByRole('button', { name: 'Salvar rascunho' }).click()
+  await page.getByText('Rascunho salvo na conta').waitFor()
+  await page.reload()
+  assert.equal(await page.getByLabel('Nome da campanha').inputValue(), campaign.name)
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await page.getByRole('button', { name: 'Sangue' }).click()
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await capture(page, 'wizard')
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await page.getByLabel('Permitir múltiplos personagens').check()
+  await page.getByLabel('Agentes por jogador').fill('2')
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await page.getByRole('button', { name: 'Criar campanha' }).click()
+  await page.getByRole('heading', { name: campaign.name, level: 1 }).waitFor()
+  await page.reload()
+  await page.getByText('Rastros na mata').waitFor()
+  assert.equal(await page.locator('.campaign').evaluate((el) => el.style.getPropertyValue('--tint')), '#ff777b')
+  assert.match(await page.locator('.banner .art img').getAttribute('src'), /^data:image\/webp/)
+  await page.getByRole('button', { name: 'Configurações', exact: true }).click()
+  await page.getByRole('link', { name: 'Editar campanha' }).click()
+  await page.getByLabel('Subtítulo').fill('Novo capítulo')
+  await page.getByRole('button', { name: /04.*Revisão/ }).click()
+  await page.getByRole('button', { name: 'Salvar alterações' }).click()
+  await page.getByText('Configurações salvas.').waitFor()
+  await page.reload()
+  await page.getByText('Novo capítulo').waitFor()
+  await page.getByRole('button', { name: 'Convidar jogador' }).click()
   const link = page.getByLabel('Link de convite')
-  assert.equal(await link.inputValue(),root + '/convite/' + code)
-  await page.getByRole('button',{name:'Regenerar convite'}).click()
+  assert.equal(await link.inputValue(), root + '/convite/' + code)
+  await page.getByRole('button', { name: 'Regenerar convite' }).click()
   await page.getByText(/Novo convite gerado/).waitFor()
   assert.notEqual(await link.inputValue(), root + '/convite/' + code)
-  await page.getByRole('button',{name:'Remover',exact:true}).click()
+  await page.getByRole('button', { name: 'Jogadores', exact: true }).click()
+  await page.getByRole('button', { name: 'Remover', exact: true }).click()
   await page.getByText(/Participante removido/).waitFor()
   assert.ok(calls.includes('/rest/v1/rpc/remove_member'))
+})
+
+async function capture(page, name) {
+  if (process.env.LIMIAR_CAPTURE)
+    await page.screenshot({ path: '.limiar/portal-' + name + '.png', fullPage: true, animations: 'disabled' })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name)
+}
+test('login, sessão restaurada, criação dentro da campanha, confirmação, edição e desvinculação sem excluir', async (t) => {
+  const { page, calls, sheets } = await session(t, { master: true })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto(root + '/')
+  await login(page)
+  await page.waitForURL(root + '/agentes')
+  await page.getByText('Sua jornada começa aqui').waitFor()
+  await capture(page, 'inicio')
+  await page.reload()
+  await page.getByText('Sua jornada começa aqui').waitFor()
+  await page.getByRole('link', { name: 'Campanhas', exact: true }).click()
+  await page.getByRole('link', { name: 'Acessar', exact: true }).click()
+  await button('Adicionar agente').waitFor()
+  await capture(page, 'campanha')
+  await button('Adicionar agente').click()
+  await button('Criar novo agente').click()
+  const editor = page.frameLocator('iframe')
+  await editor.getByLabel('Nome do personagem').fill('Iara da Ponte')
+  await editor.locator('[data-wizard=save]').click()
+  await page.getByText('Rascunho salvo na conta').waitFor()
+  await page.reload()
+  assert.equal(await editor.getByLabel('Nome do personagem').inputValue(), 'Iara da Ponte')
+  await editor.locator('[data-wizard=next]').click()
+  await editor.locator('[data-wizard=class][data-option=Combatente]').click()
+  await editor.locator('[data-wizard=next]').click()
+  await editor.locator('[data-wizard=suggest]').click()
+  await editor.locator('[data-wizard=next]').click()
+  await editor.locator('[data-wizard=next]').click()
+  await editor.locator('[data-wizard=create]').click()
+  await button('Confirmar vinculação').waitFor()
+  assert.equal(page.url(), root + '/campanhas/' + campaign.id)
+  assert.equal(sheets.length, 1)
+  assert.equal(sheets[0].data.resources.hp.max, 23)
+  await button('Cancelar').click()
+  await page.locator('.choice[aria-pressed=true]').waitFor()
+  await capture(page, 'selecao')
+  await page.setViewportSize({ width: 1350, height: 900 })
+  await capture(page, 'painel')
+  await button('Vincular agente').click()
+  await button('Confirmar vinculação').click()
+  await page.getByText('Agente vinculado à campanha.').waitFor()
+  await button('Adicionar agente').click()
+  assert.ok(await page.locator('.choice').isDisabled())
+  await button('Fechar').click()
+  assert.equal(calls.filter((p) => p.endsWith('/campaign_action')).length, 1)
+  page.on('dialog', (d) => d.accept())
+  await button('Desvincular').click()
+  await page.getByText('Vínculo removido. A ficha foi mantida.').waitFor()
+  await page.getByRole('link', { name: 'Agentes', exact: true }).click()
+  await page.getByRole('heading', { name: 'Iara da Ponte' }).waitFor()
+  await capture(page, 'agentes')
+  await page.getByRole('link', { name: 'Acessar ficha' }).click()
+  await editor.locator('#character-title').getByText('Iara da Ponte').waitFor()
+  await editor.locator('[data-free=protection]').fill('Colete')
+  await page.getByText('Salvo na conta').waitFor()
+  assert.equal(sheets[0].data.text.protection, 'Colete')
+  await page.reload()
+  await editor.locator('[data-free=protection]').waitFor()
+  assert.equal(await editor.locator('[data-free=protection]').inputValue(), 'Colete')
+})
+
+test('ficha básica mantém notas longas ao editar, mestre só lê e jogador alheio é bloqueado', async (t) => {
+  const item = {
+    id: randomUUID(),
+    name: 'Agente antiga',
+    owner_id: user.id,
+    updated_at: new Date().toISOString(),
+    data: { notes: 'a'.repeat(14000) },
+  }
+  const own = await session(t, { sheets: [item] })
+  const path = root + '/fichas/' + item.id
+  await own.page.goto(path)
+  await login(own.page)
+  const editor = own.page.frameLocator('iframe')
+  await editor.locator('#character-title').getByText(item.name).waitFor()
+  await editor.locator('[data-free=protection]').fill('Leve')
+  await own.page.getByText('Salvo na conta').waitFor()
+  assert.equal(item.data.notes.length, 14000)
+  const other = { ...item, owner_id: randomUUID() }
+  const master = await session(t, { master: true, sheets: [other] })
+  await master.page.goto(path + '?campanha=' + campaign.id)
+  await login(master.page)
+  await master.page.getByText('Ficha vinculada · Somente leitura').waitFor()
+  assert.equal(await master.page.locator('iframe').count(), 0)
+  const player = await session(t, { sheets: [other] })
+  await player.page.goto(path)
+  await login(player.page)
+  await player.page.getByText('Selecione uma ficha da sua conta.').waitFor()
+  assert.equal(await player.page.getByText(item.name).count(), 0)
+  await player.page.getByRole('button', { name: 'Sair' }).click()
+  await login(player.page)
+  await player.page.waitForURL(root + '/agentes')
+  await player.page.getByText('Sua jornada começa aqui').waitFor()
 })

@@ -7,6 +7,7 @@ import type { AuthReturn } from './return'
 
 type SessionState = { state: 'loading' | 'guest' | 'error' } | { state: 'ready'; user: User }
 const Session = createContext<SessionState>({ state: 'loading' })
+let explicitLogout = false
 export function useUser() {
   const current = useContext(Session)
   if (current.state !== 'ready') throw new Error('AUTH_REQUIRED')
@@ -19,6 +20,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const { auth } = supabase()
     let generation = 0
     let timer: ReturnType<typeof setTimeout>
+    const watchdog = setTimeout(() => setSession(old => old.state === 'loading' ? { state: 'error' } : old), 25000)
     const { data } = auth.onAuthStateChange((event, candidate) => {
       const ticket = ++generation
       clearTimeout(timer)
@@ -38,7 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         } catch { if (ticket === generation) setSession({ state: 'error' }) }
       }, 0)
     })
-    return () => { ++generation; clearTimeout(timer); data.subscription.unsubscribe() }
+    return () => { ++generation; clearTimeout(timer); clearTimeout(watchdog); data.subscription.unsubscribe() }
   }, [])
   return <Session.Provider value={session}>{children}</Session.Provider>
 }
@@ -53,14 +55,14 @@ function SessionCheck() {
 }
 
 function SignInRedirect({ path }: { path: string }) {
-  useEffect(() => { remember(path) }, [path])
+  useEffect(() => { explicitLogout = false; remember(path) }, [path])
   return <Navigate replace to={loginUrl(path)} />
 }
 
 export function Guard() {
   const session = useContext(Session)
   const { pathname } = useLocation()
-  if (session.state === 'guest') return <SignInRedirect path={pathname} />
+  if (session.state === 'guest') return <SignInRedirect path={explicitLogout ? '/agentes' : pathname} />
   if (session.state !== 'ready') return <SessionCheck />
   return <Outlet key={session.user.id} />
 }
@@ -73,9 +75,10 @@ export function Logout() {
     setError(false)
     try {
       forget()
+      explicitLogout = true
       const { error } = await supabase().auth.signOut({ scope: 'local' })
       if (error) throw error
-    } catch { setError(true) }
+    } catch { explicitLogout = false; setError(true) }
     finally { setBusy(false) }
   }
   return <><button className="quiet" onClick={logout} disabled={busy}>Sair</button>
@@ -83,7 +86,7 @@ export function Logout() {
 }
 
 function Continue({ to }: { to: string }) {
-  useEffect(forget, [])
+  useEffect(() => { explicitLogout = false; forget() }, [])
   return <Navigate to={to} replace />
 }
 
@@ -103,7 +106,7 @@ function authError(code?: string) {
 export function Login() {
   const [query] = useSearchParams()
   const session = useContext(Session)
-  const [target] = useState(() => destination(query.get('redirect')) || recall() || '/dashboard')
+  const [target] = useState(() => destination(query.get('redirect')) || (recall()?.startsWith('/convite/') && recall()) || '/agentes')
   const [register, setRegister] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -190,7 +193,7 @@ export function Login() {
 export function Confirmation({ result }: { result: AuthReturn }) {
   const session = useContext(Session)
   const { codigo } = useParams()
-  const [target] = useState(() => codigo && isId(codigo) ? '/convite/' + codigo : recall(true) || recall() || '/dashboard')
+  const [target] = useState(() => codigo && isId(codigo) ? '/convite/' + codigo : recall(true) || recall() || '/agentes')
   const [state, setState] = useState<'prompt'|'waiting'|'error'|'verified'>(
     result.kind === 'email' ? 'prompt' : result.kind === 'pkce' ? 'waiting' : 'error'
   )

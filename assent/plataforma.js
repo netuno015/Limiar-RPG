@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  if (document.documentElement.dataset.portal) return;
   const host = window.LimiarHost;
   const apiClient = window.LimiarApi;
   const $ = (query, root = document) => root.querySelector(query);

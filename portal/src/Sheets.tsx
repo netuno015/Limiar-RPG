@@ -1,57 +1,390 @@
-import { useCallback, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useState, type CSSProperties } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useUser } from './auth'
 import { useResource } from './useResource'
 import * as api from './api'
-import type { Character } from './database'
+import type { Campaign, Character } from './database'
+import { attrs, Bars, Icon, Modal, Pentagram, date, person } from './UI'
 
+const classes = ['Combatente', 'Especialista', 'Ocultista']
+export const myLibrary = async (owner: string) => {
+  const [characters, campaigns] = await Promise.all([api.characters(owner), api.campaigns()])
+  return { characters, campaigns }
+}
+type Library = Awaited<ReturnType<typeof myLibrary>>
+function affiliation(c: Character, library: Library) {
+  return (
+    library.campaigns
+      .filter((x) => x.agents.some((a) => a.id === c.id && !a.pending))
+      .map((x) => x.name)
+      .join(', ') || 'Sem campanha'
+  )
+}
+function tone(color: string) {
+  return { '--tone': color } as CSSProperties
+}
 export function Sheets() {
-  const { id } = useUser()
-  const list = useResource(useCallback(() => api.characters(id), [id]))
-  return <>
-    <h1>Minhas fichas</h1>{list.fallback}
-    <div className="grid">{list.value?.map(sheet =>
-      <Link className="card tile" key={sheet.id} to={`/fichas/${sheet.id}`}><h2>{sheet.name}</h2><span>Abrir ficha →</span></Link>
-    )}</div>
-    <Editor />
-  </>
+  const user = useUser()
+  const { value, fallback } = useResource(useCallback(() => myLibrary(user.id), [user.id]))
+  const [query, search] = useState(''),
+    [job, filter] = useState(''),
+    [order, sort] = useState('recentes'),
+    [list, toggle] = useState(false)
+  const [manage, select] = useState<Character | null>(null),
+    [rules, show] = useState(false)
+  const name = user.user_metadata?.display_name
+  if (!value) return fallback
+  const { characters, campaigns } = value
+  const items = characters.filter(
+    (c) =>
+      (!job || person(c).job === job) && c.name.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()),
+  )
+  if (order === 'antigos') items.reverse()
+  if (order === 'nome') items.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  return (
+    <div className="stack entrance">
+      <div className="row heading">
+        <div>
+          <p className="overline">Boas-vindas, {typeof name === 'string' ? name : 'Agente'}</p>
+          <h1>Agentes</h1>
+          <p className="sub">
+            {characters.length} agente{characters.length === 1 ? '' : 's'} · {campaigns.length} campanha
+            {campaigns.length === 1 ? '' : 's'}
+          </p>
+        </div>
+        {!!characters.length && (
+          <Link className="button primary" to="/agentes/novo">
+            <Icon name="plus" /> Novo agente
+          </Link>
+        )}
+      </div>
+      {!characters.length ? (
+        <section className="welcome card">
+          <Icon name="seal" />
+          <h2>Sua jornada começa aqui</h2>
+          <p>Crie seu primeiro agente, desenvolva suas habilidades e prepare-se para enfrentar o paranormal.</p>
+          <div className="actions">
+            <Link className="button primary" to="/agentes/novo">
+              <Icon name="plus" /> Criar primeiro agente
+            </Link>
+            <button onClick={() => show(true)}>Explorar regras de classes</button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <div className="filters">
+            <label className="search">
+              <Icon name="search" />
+              <input
+                type="search"
+                aria-label="Pesquisar agente"
+                placeholder="Pesquisar agente"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
+            <select aria-label="Filtrar classe" value={job} onChange={(e) => filter(e.target.value)}>
+              <option value="">Todas as classes</option>
+              {[...new Set([...classes, ...characters.map((c) => person(c).job)])].map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+            <select aria-label="Ordenar agentes" value={order} onChange={(e) => sort(e.target.value)}>
+              <option value="recentes">Edição mais recente</option>
+              <option value="antigos">Edição mais antiga</option>
+              <option value="nome">Nome</option>
+            </select>
+            <div className="switch">
+              {[false, true].map((v) => (
+                <button
+                  key={String(v)}
+                  aria-pressed={list === v}
+                  aria-label={v ? 'Lista' : 'Grade'}
+                  onClick={() => toggle(v)}
+                >
+                  <Icon name={v ? 'list' : 'grid'} />
+                </button>
+              ))}
+            </div>
+          </div>
+          {!items.length && <p>Nenhum agente encontrado com esses filtros.</p>}
+          <div className={list ? 'agent-list stack' : 'collection'}>
+            {items.map((c) => {
+              const a = person(c)
+              return (
+                <article className="agent-card" key={c.id} style={tone(a.tone)}>
+                  <div className="portrait">
+                    {a.avatar ? <img src={a.avatar} alt="" /> : <Icon name="seal" />}
+                    <div>
+                      <b className="badge">{a.job}</b>
+                      <h2>{a.name}</h2>
+                    </div>
+                  </div>
+                  <div className="stack details">
+                    <small>
+                      {a.origin} · Nível {a.level} · NEX {a.nex}%
+                    </small>
+                    <Bars agent={a} />
+                    <div>
+                      <p>
+                        <Icon name="book" /> {affiliation(c, value)}
+                      </p>
+                      <small>Editado em {date(c.updated_at)}</small>
+                    </div>
+                  </div>
+                  <div className="actions">
+                    <Link className="button primary" to={'/fichas/' + c.id}>
+                      Acessar ficha <Icon name="arrow" />
+                    </Link>
+                    <button aria-label={'Gerenciar ' + a.name} onClick={() => select(c)}>
+                      <Icon name="dots" />
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {manage && (
+        <Modal title={manage.name} close={() => select(null)}>
+          <p>{affiliation(manage, value)}</p>
+          <Link className="button primary" to={'/fichas/' + manage.id}>
+            Editar ficha
+          </Link>
+          <Link className="button" to="/campanhas">
+            Gerenciar vínculos nas campanhas
+          </Link>
+          <button
+            onClick={() => {
+              const url = URL.createObjectURL(
+                new Blob(
+                  [
+                    JSON.stringify({
+                      version: 1,
+                      character: {
+                        ...manage.data,
+                        identity: { ...Object(manage.data.identity), name: manage.name },
+                      },
+                    }),
+                  ],
+                  { type: 'application/json' },
+                ),
+              )
+              const node = document.createElement('a')
+              node.href = url
+              node.download = 'ficha-limiar.json'
+              node.click()
+              setTimeout(() => URL.revokeObjectURL(url), 1500)
+            }}
+          >
+            Baixar backup pessoal
+          </button>
+        </Modal>
+      )}
+      {rules && (
+        <Modal title="Regras de classes" close={() => show(false)}>
+          <p>
+            Na criação, distribua 9 pontos entre os cinco atributos. Cada atributo começa com 1 e pode chegar a 3.
+          </p>
+          <p>
+            <strong>Combatente</strong> · Priorize Força e Vigor para a linha de frente.
+          </p>
+          <p>
+            <strong>Especialista</strong> · Intelecto e Agilidade ampliam as opções em campo.
+          </p>
+          <p>
+            <strong>Ocultista</strong> · Presença e Intelecto apoiam o uso de rituais.
+          </p>
+          <p>
+            O criador calcula Vida, Determinação e perícias a cada escolha. Consulte Regras de Classe na ficha para
+            acompanhar a progressão.
+          </p>
+          <Link className="button primary" to="/agentes/novo">
+            Criar agente
+          </Link>
+        </Modal>
+      )}
+    </div>
+  )
 }
-export function Sheet() {
-  const { id = '' } = useParams()
-  return <LoadSheet key={id} id={id} />
+
+function availability(c: Character, group: Campaign, owner: string) {
+  const link = group.agents.find((a) => a.id === c.id),
+    s = group.settings
+  if (link) return link.pending ? 'Aguardando aprovação' : 'Já vinculado à campanha'
+  if (person(c).nex > s.maxNex) return 'NEX acima de ' + s.maxNex + '%'
+  if (group.agents.filter((a) => a.user_id === owner).length >= (s.multiple ? s.slots : 1))
+    return 'Limite de agentes atingido'
+  return ''
 }
-function LoadSheet({ id }: { id: string }) {
-  const { value, fallback } = useResource(useCallback(() => api.character(id), [id]))
-  return value ? <Editor sheet={value} /> : fallback
-}
-function Editor({ sheet }: { sheet?: Character }) {
-  const owner = useUser()
-  const canEdit = !sheet || sheet.owner_id === owner.id
-  const navigate = useNavigate()
-  const [error, fail] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (!canEdit || busy) return
-    setBusy(true)
+export function Picker({
+  group,
+  initial,
+  close,
+  done,
+}: {
+  group: Campaign
+  initial: string
+  close: () => void
+  done: (msg: string) => void
+}) {
+  const user = useUser(),
+    navigate = useNavigate()
+  const { value, fallback } = useResource(useCallback(() => myLibrary(user.id), [user.id]))
+  const [selected, select] = useState(initial),
+    [confirm, setConfirm] = useState(!!initial)
+  const [busy, wait] = useState(false),
+    [error, fail] = useState('')
+  const sheet = value?.characters.find((c) => c.id === selected),
+    a = sheet && person(sheet)
+  const reason = sheet && availability(sheet, group, user.id)
+  async function link() {
+    if (!sheet || busy || reason) return
+    wait(true)
     fail('')
-    const values = new FormData(e.currentTarget)
     try {
-      const id = await api.saveCharacter(String(values.get('name')), String(values.get('notes')), sheet)
-      if (!sheet) navigate('/fichas/' + id)
-      else setSaved(true)
-    } catch (error) { fail(api.explain(error)) }
-    finally { setBusy(false) }
+      await api.action(group.id, 'link', sheet.id)
+      done(
+        group.settings.manualAgents && group.gm_id !== user.id
+          ? 'Vínculo enviado para aprovação.'
+          : 'Agente vinculado à campanha.',
+      )
+    } catch (e) {
+      fail(api.explain(e))
+      wait(false)
+    }
   }
-  return <section className="card">
-    <h2>{!sheet ? 'Nova ficha' : canEdit ? 'Editar ficha' : 'Ficha vinculada · Somente leitura'}</h2>
-    <form onSubmit={submit} onChange={() => setSaved(false)}>
-      <label>Nome do agente<input name="name" required readOnly={!canEdit} maxLength={100} defaultValue={sheet?.name} /></label>
-      <label>Anotações<textarea name="notes" rows={6} readOnly={!canEdit} maxLength={20000}
-        defaultValue={typeof sheet?.data.notes === 'string' ? sheet.data.notes : ''} /></label>
-      {error && <p role="alert">{error}</p>}{saved && <p role="status">Ficha salva.</p>}
-      {canEdit && <button className="primary" disabled={busy}>Salvar ficha</button>}
-    </form>
-  </section>
+  const confirming = !!(confirm && sheet && !reason)
+  return (
+    <Modal
+      wide={!confirming}
+      title={confirming ? 'Confirmar vinculação' : 'Escolha seu agente'}
+      close={() => {
+        if (!busy) close()
+      }}
+    >
+      {fallback}
+      {value &&
+        (confirming ? (
+          <>
+            <p>
+              Você está prestes a adicionar <strong>{sheet!.name}</strong> à campanha <strong>{group.name}</strong>
+              .
+            </p>
+            <p>
+              O mestre poderá visualizar sua ficha completa, incluindo as anotações. Os demais jogadores terão
+              acesso somente às informações públicas.
+            </p>
+            {group.settings.manualAgents && group.gm_id !== user.id && (
+              <p>O vínculo depende da aprovação do mestre.</p>
+            )}
+            <div className="actions">
+              <button disabled={busy} onClick={() => setConfirm(false)}>
+                Cancelar
+              </button>
+              <button disabled={busy} className="primary" onClick={link}>
+                Confirmar vinculação
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p>Selecione o personagem que participará desta campanha ou crie um novo agente.</p>
+            <div className="picker">
+              <div className="choices">
+                <button className="create-tile" onClick={() => navigate('/agentes/novo?campanha=' + group.id)}>
+                  <Icon name="plus" /> Criar novo agente
+                </button>
+                {value.characters.map((c) => {
+                  const p = person(c),
+                    blocked = availability(c, group, user.id),
+                    chosen = selected === c.id
+                  return (
+                    <button
+                      key={c.id}
+                      className="choice"
+                      style={tone(p.tone)}
+                      aria-pressed={chosen}
+                      disabled={!!blocked}
+                      onClick={() => select(c.id)}
+                    >
+                      <span className="mini">
+                        {p.avatar ? <img src={p.avatar} alt="" /> : <Icon name="seal" />}
+                      </span>
+                      <span>
+                        <strong>{p.name}</strong>
+                        <small>
+                          {p.job} · {p.origin} · Nível {p.level} · NEX {p.nex}%
+                        </small>
+                        <small>
+                          Vida {p.hp.max ? p.hp.current + '/' + p.hp.max : '—'} · {group.settings.resource} {p.pd.max ? p.pd.current + '/' + p.pd.max : '—'}
+                        </small>
+                        <small>{attrs.map((k, i) => k + ' ' + p.attributes[i]).join(' · ')}</small>
+                        <small>{affiliation(c, value)}</small>
+                        <span
+                          className="availability"
+                          data-state={
+                            blocked
+                              ? blocked.startsWith('Já')
+                                ? 'linked'
+                                : blocked.startsWith('Aguardando')
+                                  ? 'pending'
+                                  : 'blocked'
+                              : chosen
+                                ? 'selected'
+                                : ''
+                          }
+                        >
+                          {blocked || (chosen ? 'Selecionado' : 'Disponível · Selecionar agente')}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="dossier stack" style={a ? tone(a.tone) : undefined}>
+                {a ? (
+                  <>
+                    <div className="row">
+                      <div>
+                        <h3>{a.name}</h3>
+                        <small>
+                          {a.job} · {a.origin}
+                        </small>
+                        <p>
+                          Nível {a.level} · NEX {a.nex}%
+                        </p>
+                      </div>
+                      {a.avatar && <img src={a.avatar} alt="" />}
+                    </div>
+                    <Pentagram values={a.attributes} />
+                    <Bars agent={{...a, points: group.settings.resource}} />
+                    <p>
+                      Habilidades · {a.abilities.slice(0, 4).join(', ') || 'Nenhuma'}
+                      <br />
+                      Rituais · {a.rituals.length}
+                      <br />
+                      Equipamentos · {a.gear.slice(0, 4).join(', ') || 'Nenhum'}
+                    </p>
+                    <button className="primary" disabled={!!reason} onClick={() => setConfirm(true)}>
+                      {reason || 'Vincular agente'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Icon name="seal" />
+                    <h3>Prévia do agente</h3>
+                    <p className="sub">
+                      Escolha um agente disponível para conferir atributos, habilidades e equipamentos.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          </>
+        ))}
+      {error && <p role="alert">{error}</p>}
+    </Modal>
+  )
 }

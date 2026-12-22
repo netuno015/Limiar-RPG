@@ -16,7 +16,7 @@ export function confirmationUrl(target: string) {
 // Apenas segmentos conhecidos. Nunca usar URLs externas, barras invertidas ou destinos recursivos.
 export function destination(raw: string | null): string | null {
   if (!raw || raw.length > 96) return null
-  if (['/', '/dashboard', '/fichas', '/campanhas/nova'].includes(raw)) return raw
+  if (['/', '/agentes', '/agentes/novo', '/dashboard', '/fichas', '/campanhas', '/campanhas/nova'].includes(raw)) return raw
   // O componente pode explicar o erro de um código malformado sem chamar o banco.
   if (/^\/convite\/[a-z0-9_-]+$/i.test(raw)) return raw
   const parts = raw.split('/')

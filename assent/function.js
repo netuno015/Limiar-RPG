@@ -77,6 +77,12 @@
   };
 
   const makeId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const embedded = window.parent !== window && new URLSearchParams(location.search).get('editor') === 'conta';
+  let portal;
+  function portalData(agent) {
+    return { ...agent, resources: rules.resourceValues(agent) };
+  }
+  if (embedded) document.documentElement.dataset.portal = 'true';
   const storage = readStorage();
   const state = storage;
   // Preservar credenciais de mesas locais sem reabrir conexões na inicialização.
@@ -206,7 +212,12 @@
     for (const key of ['attacks', 'abilities', 'rituals', 'inventory']) base[key] = normalizeEntries(raw[key], key);
     base.combatAttacks = attackRules.normalizeList(raw.combatAttacks, base.attacks, attackImage);
     mergeResourceSheet(base, rules.normalizeResourceSheet({ ...raw, identity: base.identity, skills: base.skills, attributes: base.attributes, progress: base.progress, abilities: base.abilities, inventory: base.inventory }));
-    for (const key of ['description', 'appearance', 'notes', 'personality']) base[key] = asText(raw[key]);
+    for (const key of ['description', 'appearance', 'notes', 'personality']) base[key] = asText(raw[key], embedded && key === 'notes' ? 20000 : 4000);
+    if (embedded) {
+      for (const key of ['resourceEvents', 'resourceArchive']) {
+        base[key] = Array.isArray(raw[key]) ? raw[key].filter(validResourceEvent).slice(-120) : [];
+      }
+    }
     base.skillFavorites = Array.isArray(raw.skillFavorites) ? raw.skillFavorites.filter((key) => skills.some((skill) => skill.key === key)) : [];
     if (typeof raw.campaignId === 'string') base.campaignId = asText(raw.campaignId, 100);
     base.loadAdjustment = mechanics.loadAdjustment({ ...raw, attributes: base.attributes });
@@ -240,7 +251,7 @@
 
   function readStorage() {
     let saved;
-    try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch { saved = null; }
+    try { saved = embedded ? null : JSON.parse(localStorage.getItem(storageKey)); } catch { saved = null; }
     let migratedExample = false;
     const characters = Array.isArray(saved?.characters) ? saved.characters.filter(Boolean).map((raw) => {
       const { name, player, origin } = raw.identity || {};
@@ -275,6 +286,7 @@
   }
 
   function scheduleSave() {
+    if (embedded) { saveNow(); return; }
     clearTimeout(saveTimer);
     $('#save-status').innerHTML = `${icon('history')} Salvando alterações…`;
     saveTimer = setTimeout(saveNow, 500);
@@ -283,6 +295,10 @@
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = undefined;
+    if (embedded) {
+      if (portal && character.cloud) portal.change(portalData(character));
+      return true;
+    }
     try {
       const local = state.characters.filter((agent) => !agent.cloud);
       const sessions = Object.fromEntries(Object.entries(state.liveSessions).filter(([, item]) => !item.platform));
@@ -740,7 +756,7 @@
     if (tab === 'rituais') { panel.innerHTML = catalog.renderRituals(editorHost, character); return; }
     if (tab === 'descricao') {
       panel.innerHTML = `<div class="play-body"><h3 class="play-section-title">${icon('document')}Descrição do agente</h3><div class="entry-list">
-        ${[['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="4000">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
+        ${[['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="${embedded && key === 'notes' ? 20000 : 4000}">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
       return;
     }
     panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div class="inventory-tools">${makeButton('Expandir todos', 'inventory-expand', 'open', 'plus')}${makeButton('Recolher todos', 'inventory-expand', 'close', 'minus')}</div><div id="inventory-cards"></div></div>`;
@@ -790,6 +806,7 @@
   }
 
   function saveRollView() {
+    if (embedded) return;
     // Limpar ou fixar no navegador não deve provocar uma gravação da ficha na mesa.
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey)) || {};
@@ -1414,7 +1431,9 @@
     const root = $('#module');
     root.hidden = false;
     closeWizard?.();
-    closeWizard = window.LimiarCriacao.open(root, { esc: escapeHtml, icon, fields: field, skills, toast, draftOwner: window.LimiarPlatform?.user?.id, player: () => window.LimiarPlatform?.user?.name || state.profile, exit: () => typeof onExit === 'function' ? onExit() : openPage('agentes') }, async (values) => {
+    closeWizard = window.LimiarCriacao.open(root, { esc: escapeHtml, icon, fields: field, skills, toast, portal,
+      draftOwner: portal?.owner || window.LimiarPlatform?.user?.id, player: () => portal?.name || window.LimiarPlatform?.user?.name || state.profile,
+      exit: () => typeof onExit === 'function' ? onExit() : openPage('agentes') }, async (values) => {
       const fresh = initialAgent();
       fresh.id = makeId();
       fresh.identity = { name: values.name.trim(), player: values.player.trim(), age: values.age, origin: values.origin, class: values.className, avatar: values.avatar };
@@ -1425,7 +1444,8 @@
       if (values.chosenAbility) fresh.abilities = [motor.ability({ id: makeId(), ...values.chosenAbility }, rituals.rich, rituals.fromPlain)];
       mergeResourceSheet(fresh, rules.normalizeResourceSheet(fresh));
       fresh.campaignId = '';
-      if (window.LimiarPlatform?.user) await window.LimiarPlatform.createAgent(fresh);
+      if (portal) await portal.create(portalData(fresh));
+      else if (window.LimiarPlatform?.user) await window.LimiarPlatform.createAgent(fresh);
       else { state.characters.push(fresh); openAgent(fresh.id); }
     });
   }
@@ -2031,6 +2051,7 @@
   function editIdentity() {
     const identity = character.identity;
     openForm('Editar identidade', field('name', 'Personagem', identity.name, 'text', { required: true }) + fieldsFrom(identity, [['player', 'Jogador'], ['origin', 'Origem'], ['class', 'Classe']]), (values) => {
+      if (portal && values.name.trim().length > 100) throw new Error('O nome na conta pode ter até 100 caracteres.');
       if (!values.name.trim()) throw new Error('Digite o nome do personagem.');
       return applyTrainingProgress({ name: values.name, className: values.class }, () => {
         Object.assign(identity, { player: values.player, origin: values.origin }); renderIdentity(); scheduleSave();
@@ -2488,6 +2509,13 @@
     event.returnValue = true;
   });
   window.LimiarHost = {
+    mountPortal(adapter, entry) {
+      if (!embedded || portal) throw new Error('Editor indisponível.');
+      portal = adapter;
+      if (!entry) return newAgent(adapter.exit);
+      const agent = this.openCloud(entry);
+      adapter.ready(portalData(agent));
+    },
     esc: escapeHtml, icon, field, selectField, button: makeButton, toast, newAgent, openPage, showMaster,
     damageProfileFields, readDamageProfile,
     localThreats: () => state.threats,
@@ -2568,6 +2596,8 @@
   renderAll();
   updateMobile();
   $('#sheet').removeAttribute('data-loading');
-  readSharedLink();
-  readTableLink();
+  if (!embedded) {
+    readSharedLink();
+    readTableLink();
+  }
 })();

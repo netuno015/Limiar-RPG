@@ -1,13 +1,97 @@
-export type Campaign = { id: string; name: string; description: string; gm_id: string; created_at: string }
+export const defaults = {
+  subtitle: '',
+  synopsis: '',
+  start: '',
+  cover: '',
+  wall: '',
+  icon: '',
+  theme: 'Limiar Original',
+  primary: '#b398ff',
+  secondary: '#51408c',
+  opacity: 78,
+  blur: 0,
+  dark: 45,
+  x: 50,
+  y: 50,
+  zoom: 100,
+  players: 6,
+  slots: 1,
+  multiple: false,
+  nex: 0,
+  level: 1,
+  maxNex: 100,
+  rules: '',
+  manualPlayers: false,
+  manualAgents: false,
+  publicInfo: true,
+  resource: 'PD',
+}
+export type Settings = typeof defaults
+export type CampaignDoc = { key: string; name: string; description: string; settings: Settings }
+export type AgentLink = {
+  id: string
+  user_id: string
+  name: string
+  class: string | null
+  nex: string | null
+  pending: boolean
+}
+export type Threat = { id: string; name: string; details: string }
+export type Campaign = {
+  id: string
+  name: string
+  description: string
+  gm_id: string
+  created_at: string
+  updated_at: string
+  gm_name: string
+  count: number
+  participants: number
+  favorite: boolean
+  archived: boolean
+  activity: string
+  agents: AgentLink[]
+  settings: Settings
+  members: (Member & { name: string })[]
+  requests: { user_id: string; name: string }[]
+  notes: string
+  diary: string
+  threats: Threat[]
+  expires?: string
+  changes: { at: string; title: string }[]
+}
+export type Action =
+  | 'link'
+  | 'unlink'
+  | 'approve_agent'
+  | 'admit'
+  | 'deny'
+  | 'notes'
+  | 'diary'
+  | 'threat'
+  | 'delete_threat'
+  | 'delete'
+  | 'favorite'
+  | 'archive'
 export type Player = { id: string; display_name: string }
 export type Member = {
-  campaign_id: string; user_id: string; role: 'gm' | 'player'
-  character_id: string | null; joined_at: string
+  campaign_id: string
+  user_id: string
+  role: 'gm' | 'player'
+  character_id: string | null
+  joined_at: string
 }
-export type Character = { id: string; owner_id: string; name: string; data: Record<string, unknown>; created_at: string }
+export type Character = {
+  id: string
+  owner_id: string
+  name: string
+  data: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
 export type Invite = { invite_code: string; expires_at: string }
 export type Preview = { name: string; description: string; gm_name: string }
-export type Acceptance = { campaign_id: string; already_member: boolean }
+export type Acceptance = { campaign_id: string | null; already_member: boolean }
 type CampaignArg = { p_campaign_id: string }
 type CodeArg = { p_code: string }
 type Rpc<Args, Returns> = { Args: Args; Returns: Returns }
@@ -17,12 +101,25 @@ export type Database = {
   public: {
     Tables: {
       users: Table<Player & { created_at: string }>
-      campaigns: Table<Campaign & { invite_code: string; invite_expires_at: string }>
+      campaigns: Table<
+        Pick<Campaign, 'id' | 'name' | 'description' | 'gm_id' | 'settings' | 'created_at' | 'updated_at'>
+      >
+      campaign_drafts: Table<
+        { owner_id: string; content: CampaignDoc },
+        { owner_id: string; content: CampaignDoc }
+      >
+      character_drafts: Table<
+        { owner_id: string; content: Record<string, unknown> },
+        { owner_id: string; content: Record<string, unknown> }
+      >
       campaign_members: Table<Member>
-      characters: Table<Character, { name: string; data?: Record<string, unknown> }>
+      characters: Table<Character, { owner_id: string; name: string; data?: Record<string, unknown> }>
     }
     Views: Record<never, never>
     Functions: {
+      campaign_overview: Rpc<{ p_id: string | null }, Campaign[]>
+      save_campaign: Rpc<{ p_id: string | null; p_doc: CampaignDoc }, string>
+      campaign_action: Rpc<{ p_id: string; p_action: Action; p_target: string | null; p_body: string }, undefined>
       create_campaign: Rpc<{ p_name: string; p_description: string }, string>
       get_invite: Rpc<CampaignArg, Invite[]>
       regenerate_invite: Rpc<CampaignArg, Invite[]>

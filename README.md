@@ -2,7 +2,7 @@
 
 ## Contas e convites com React e Supabase
 
-O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supabase e funciona sem o servidor de mesa. Consulte o [fluxo, a configuração e os testes](portal/README.md) e a [migração PostgreSQL](supabase/migrations/202612180001_portal.sql). O cadastro externo depende do remetente de e-mail e das URLs de retorno. A ficha local e a instalação Node descritas abaixo mantêm os próprios dados.
+O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) abre em **Agentes** após o login. As fichas e campanhas da conta ficam no Supabase e funcionam sem o servidor de mesa. Em **Campanhas → Nova campanha**, personalize a capa, as regras e as aprovações. Em **Adicionar agente**, escolha uma ficha ou crie uma e confirme o vínculo. Consulte o [fluxo, a configuração e os testes](portal/README.md). O cadastro externo depende do remetente de e-mail e das URLs de retorno. A ficha local e a instalação Node descritas abaixo mantêm os próprios dados.
 
 ## Editor local
 

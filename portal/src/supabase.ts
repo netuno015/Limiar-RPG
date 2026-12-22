@@ -12,6 +12,9 @@ export function supabase() {
   const url = validatedUrl(endpoint, import.meta.env.DEV)
   if (url.pathname !== '/') throw new Error('Origem inválida.')
   client = createClient<Database>(url.origin, key, {
+    global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.any([
+      AbortSignal.timeout(20000), ...(init?.signal ? [init.signal] : [])
+    ]) }) },
     auth: { flowType: 'pkce', autoRefreshToken: true, persistSession: true, detectSessionInUrl: false }
   })
   return client

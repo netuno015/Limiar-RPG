@@ -14,7 +14,7 @@ export function useResource<T>(load: () => Promise<T>) {
   }, [attempt, load])
   const refresh = () => next(n => n + 1)
   if (state.status === 'ready') return { value: state.value, refresh, fallback: null }
-  const fallback = state.status === 'loading' ? <p role="status">Carregando…</p> : <section className="card">
+  const fallback = state.status === 'loading' ? <div className="skeleton" role="status">Carregando…</div> : <section className="card">
     <p role="alert">{state.message}</p><button onClick={refresh}>Tentar novamente</button>
   </section>
   return { value: undefined, refresh, fallback }

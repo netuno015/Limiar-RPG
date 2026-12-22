@@ -1,9 +1,11 @@
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom'
 import { Guard, Logout, Login, Confirmation, SessionProvider } from './auth'
-import { Dashboard, CampaignPage, CreateCampaign } from './Campaigns'
+import { Dashboard, CampaignPage } from './Campaigns'
+import { CreateCampaign } from './CampaignWizard'
 import { Invitation } from './Invitation'
-import { Sheet, Sheets } from './Sheets'
+import { Sheets } from './Sheets'
+import { Editor } from './Editor'
 import { base, portalUrl } from './paths'
 import { readReturn, isReturnFragment } from './return'
 import { supabase } from './supabase'
@@ -21,8 +23,8 @@ window.addEventListener('hashchange', () => {
 function Frame() {
   return <>
     <nav aria-label="Navegação principal">
-      <NavLink to="/dashboard">Campanhas</NavLink>
-      <NavLink to="/fichas">Fichas</NavLink>
+      <NavLink to="/agentes">Agentes</NavLink>
+      <NavLink to="/campanhas">Campanhas</NavLink>
       <Logout />
     </nav>
     <Outlet />
@@ -40,13 +42,16 @@ function Portal() {
       <Route path="/auth/callback/convite/:codigo" element={<Confirmation result={authReturn} />} />
       <Route element={<Guard />}>
         <Route element={<Frame />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/" element={<Navigate to="/agentes" replace />} />
+          <Route path="/agentes" element={<Sheets />} />
+          <Route path="/agentes/novo" element={<Editor />} />
+          <Route path="/dashboard" element={<Navigate to="/campanhas" replace />} />
+          <Route path="/campanhas" element={<Dashboard />} />
           <Route path="/convite/:codigo" element={<Invitation />} />
           <Route path="/campanhas/nova" element={<CreateCampaign />} />
           <Route path="/campanhas/:id" element={<CampaignPage />} />
-          <Route path="/fichas" element={<Sheets />} />
-          <Route path="/fichas/:id" element={<Sheet />} />
+          <Route path="/fichas" element={<Navigate to="/agentes" replace />} />
+          <Route path="/fichas/:id" element={<Editor />} />
         </Route>
       </Route>
       <Route path="*" element={<section className="card narrow">

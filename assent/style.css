@@ -284,6 +284,8 @@ dialog::backdrop { background: #0b0912b3; backdrop-filter: blur(3px); }
 .dialog-body .gallery-image { width: 100%; max-height: 320px; object-fit: contain; background: #14121b; border-radius: 7px; margin-bottom: 12px; }
 .dialog-body input[type="file"] { max-width: 100%; }
 .sheet-sharing { overflow-wrap: anywhere; }
+html[data-portal] :is(.topbar, .breadcrumb, .campaign-chip, [data-action="live-table"], [data-action="settings"], #connections, #save-status) { display: none !important; }
+html[data-portal] .workspace { margin-top: 0; padding-top: 8px; }
 .sheet-sharing [data-link-area]:not(:empty) { margin-block: 14px 8px; }
 .sheet-sharing .form-actions { flex-wrap: wrap; }
 .sheet-sharing output { font-size: 13px; color: var(--accent); }

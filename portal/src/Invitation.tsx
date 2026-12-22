@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import * as api from './api'
+import {Rich} from './UI'
 import type { Acceptance, Preview } from './database'
 
 type State = { status: 'loading' } | { status: 'ready' | 'joining'; info: Preview }
@@ -31,6 +32,9 @@ function InvitePanel({ code }: { code: string }) {
   }
 
   if (state.status === 'success') {
+    if (!state.result.campaign_id) return <section className="card narrow"><h1>Solicitação enviada</h1>
+      <p role="status">A campanha aparecerá na sua lista quando o mestre aprovar sua entrada.</p>
+      <Link to="/campanhas">Minhas campanhas</Link></section>
     const notice = state.result.already_member ? 'Você já faz parte desta campanha.' : 'Convite aceito. Boas-vindas à campanha!'
     return <><p role="status">{notice}</p>
       <Navigate replace to={`/campanhas/${state.result.campaign_id}`} state={{ notice }} /></>
@@ -46,11 +50,11 @@ function InvitePanel({ code }: { code: string }) {
       </> : <>
         <h1>{state.info.name}</h1>
         <p className="sub">Mestre · {state.info.gm_name}</p>
-        <p className="prose">{state.info.description}</p>
+        <Rich text={state.info.description}/>
         <button className="primary" disabled={state.status === 'joining'} onClick={join}>
           {state.status === 'joining' ? 'Entrando…' : 'Aceitar Convite'}
         </button>
       </>}
-    <Link to="/dashboard" replace>Voltar às campanhas</Link>
+    <Link to="/campanhas" replace>Voltar às campanhas</Link>
   </section>
 }

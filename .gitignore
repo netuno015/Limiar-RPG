@@ -10,3 +10,4 @@ playwright-report/
 test-results/
 portal/dist/
 portal/.test-dist/
+supabase/.temp/

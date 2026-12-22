@@ -69,9 +69,26 @@
     const { esc, icon, fields, skills } = host;
     const wizardKey = host.draftOwner ? `${draftKey}:${host.draftOwner}` : draftKey;
     let saved;
-    try { saved = JSON.parse(localStorage.getItem(wizardKey)); } catch { saved = null; }
+    try { saved = host.portal ? host.portal.draft : JSON.parse(localStorage.getItem(wizardKey)); } catch { saved = null; }
     let draft = { step: 0, name: '', player: host.player(), age: '', origin: '', appearance: '', personality: '', description: '', notes: '',
       className: '', attributes: blankPoints(), trained: [], originSkills: [], ability: false, source: '', zoom: 100, x: 0, y: 0, ...(saved || {}) };
+    if (host.portal) {
+      for (const key of ['name','player','age','origin','appearance','personality','description','notes']) {
+        if (typeof draft[key] !== 'string') draft[key] = '';
+      }
+      if (typeof draft.source !== 'string' || !/^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(draft.source)) draft.source = '';
+      if (!Number.isInteger(draft.step) || draft.step < 0 || draft.step > 4) draft.step = 0;
+      if (typeof draft.className !== 'string' || !Object.hasOwn(classes, draft.className)) draft.className = '';
+      const defaults = blankPoints();
+      for (const key of Object.keys(defaults)) {
+        const value = draft.attributes?.[key];
+        if (Number.isInteger(value) && value >= 0 && value <= 3) defaults[key] = value;
+      }
+      draft.attributes = defaults;
+      for (const key of ['trained','originSkills']) draft[key] = Array.isArray(draft[key]) ?
+        draft[key].filter(value => skills.some(skill => skill.key === value)) : [];
+      for (const key of ['zoom','x','y']) if (!Number.isInteger(draft[key])) draft[key] = key === 'zoom' ? 100 : 0;
+    }
     draft.player = host.player() || draft.player;
     let error = '';
     let query = '';
@@ -86,6 +103,7 @@
     const listNames = (keys) => keys.map((key) => mechanics.skillIndex.get(key).name).join(', ') || 'Nenhuma';
     const button = (label, action, value = '', className = '') => `<button type="button" class="button ${className}" data-wizard="${action}" data-option="${esc(value)}">${esc(label)}</button>`;
     function save() {
+      if (host.portal) { host.portal.saveDraft(draft); return true; }
       try { localStorage.setItem(wizardKey, JSON.stringify(draft)); return true; }
       catch { error = 'O navegador não conseguiu salvar o rascunho.'; return false; }
     }
@@ -143,6 +161,7 @@
     }
     function validate(step) {
       if (step === 0 && !draft.name.trim()) return 'Informe o nome do agente.';
+      if (host.portal && draft.name.trim().length > 100) return 'O nome na conta pode ter até 100 caracteres.';
       if (step === 1 && !currentClass()) return 'Escolha uma das três classes.';
       if (step === 2 && points() !== 0) return 'Distribua todos os pontos disponíveis.';
       if (step === 3 && allocation().remaining < 0) return 'Escolha quais perícias de livre escolha remover para respeitar o limite.';
@@ -204,7 +223,11 @@
       error = '';
       if (action === 'prev' || action === 'next' || action === 'step') return go(action === 'step' ? Number(option) : draft.step + (action === 'prev' ? -1 : 1));
       if (action === 'exit') { close(); host.exit(); return; }
-      if (action === 'save') { if (save()) host.toast('Rascunho salvo neste dispositivo.'); return; }
+      if (action === 'save') {
+        if (host.portal) host.portal.saveDraft(draft, true);
+        else if (save()) host.toast('Rascunho salvo neste dispositivo.');
+        return;
+      }
       if (action === 'class' && Object.hasOwn(classes, option) && option !== draft.className) { draft.className = option; draft.ability = false; }
       if (action === 'clear-avatar') draft.source = '';
       if (action === 'reset') draft.attributes = blankPoints();
@@ -217,7 +240,8 @@
         try {
           const result = { ...draft, avatar: await cutImage(draft.source, draft), chosenAbility: draft.ability ? { name: currentClass().benefit, notes: currentClass().benefitText, category: 'class' } : null };
           await complete(result);
-          localStorage.removeItem(wizardKey); close();
+          if (!host.portal) localStorage.removeItem(wizardKey);
+          close();
         } catch (reason) { error = reason.message; render(); }
         finally { busy = false; }
         return;
