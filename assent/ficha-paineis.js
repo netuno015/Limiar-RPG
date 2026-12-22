@@ -77,7 +77,8 @@
     if (weapon) {
       const check = mechanics.skillIndex.get(item.check);
       fields.push(['Tipo', kind?.[0] || item.weaponType], ['Perícia', check?.name], ['Atributo', item.attribute],
-        ['Alcance', window.LimiarRules.rituals.ranges[item.range] || item.range], ['Munição', item.ammo],
+        ['Alcance', window.LimiarRules.rituals.weaponRanges[item.range] || item.range], ['Munição', item.ammo],
+        ['Bônus de ataque', signed(item.attackBonus || 0)],
         ['Custo', `${item.pdCost} ${pointsLabel()}`], ['Crítico', `${item.criticalAt}/x${item.multiplier}`],
         ['Bônus de crítico', signed(item.criticalBonus || 0)], ['Dano crítico', item.criticalDamage], ['Crítico especial', item.critical],
         ['Dano', item.damage], ['Descrição', item.description], ['Modificações', item.modifications], ['Efeitos', item.effects]);

@@ -5,6 +5,7 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const rules = window.LimiarRules;
   const classes = window.LimiarClasses;
+  const attackRules = window.LimiarAtaques;
   const { motor, rituals } = rules;
   const catalog = window.LimiarFichaEditor;
   const panels = window.LimiarPaineis;
@@ -106,7 +107,10 @@
   const dialog = $('#dialog');
   const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId, pointsLabel: () => character.pointsLabel || 'PD' };
   const tabScroll = new Map();
+  const strikeSubmissions = new WeakMap();
   const guide = window.LimiarGuia.create({ agent: () => character, nex: rules.effectiveNex, esc: escapeHtml, icon, save: saveNow });
+  const strikes = window.LimiarAtaquesUI.create({ ...editorHost, agent: () => character, save: saveNow, cleanImage: attackImage,
+    confirm: confirmAction, execute: executeStrike, toast, results: strikeResults, showResult: showStrike });
 
   function icon(name, extra = '') {
     return `<svg class="icon ${extra}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name] || ''}</svg>`;
@@ -139,7 +143,7 @@
       skills: Object.fromEntries(skills.map(({ key }) => [key, { training: 0, others: 0 }])),
       text: { protection: '', resistances: '', proficiencies: '' },
       campaignId: '', description: '', appearance: '', notes: '',
-      attacks: [], abilities: [], rituals: [], inventory: [], loadAdjustment: 0, loadPenalty: 2, accent: 'violeta',
+      attacks: [], combatAttacks: [], abilities: [], rituals: [], inventory: [], loadAdjustment: 0, loadPenalty: 2, accent: 'violeta',
     };
   }
 
@@ -173,6 +177,8 @@
     });
   }
 
+  function attackImage(value) { return imageSource(value) === portrait ? '' : value; }
+
   function normalizeAgent(raw = {}) {
     const base = initialAgent();
     base.id = asText(raw.id, 100) || base.id;
@@ -198,6 +204,7 @@
     }
     for (const key of Object.keys(base.text)) if (typeof raw.text?.[key] === 'string') base.text[key] = asText(raw.text[key]);
     for (const key of ['attacks', 'abilities', 'rituals', 'inventory']) base[key] = normalizeEntries(raw[key], key);
+    base.combatAttacks = attackRules.normalizeList(raw.combatAttacks, base.attacks, attackImage);
     mergeResourceSheet(base, rules.normalizeResourceSheet({ ...raw, identity: base.identity, skills: base.skills, attributes: base.attributes, progress: base.progress, abilities: base.abilities, inventory: base.inventory }));
     for (const key of ['description', 'appearance', 'notes', 'personality']) base[key] = asText(raw[key]);
     base.skillFavorites = Array.isArray(raw.skillFavorites) ? raw.skillFavorites.filter((key) => skills.some((skill) => skill.key === key)) : [];
@@ -633,6 +640,7 @@
     roll.innerHTML = icon(lock ? 'lock' : 'die');
     skillRefreshPending = true;
     updateDefense();
+    strikes.render();
     if (key === 'iniciativa') resourceChange({ kind: 'combat', op: 'initiative-bonus', amount: rules.skillBonus(current) });
     scheduleSave();
   }
@@ -712,7 +720,8 @@
       panel.innerHTML = `<div class="play-body"><h3 class="play-section-title">${icon('die')}<label for="dice-expression">Rolador de dados</label></h3>
         <form class="dice-form" id="dice-form"><input type="text" id="dice-expression" name="expression" value="${escapeHtml(diceInput)}" placeholder="Ex.: 2d20+5" maxlength="100" required autocomplete="off" spellcheck="false" aria-describedby="dice-error" aria-keyshortcuts="Alt+D"><button type="submit" class="button primary">${icon('die')}Rolar</button></form>
         <p id="dice-error" class="dice-error" role="alert" hidden></p><div class="action-row dice-favorites">${makeButton('Favoritar fórmula', 'dice-favorite', '', 'spark')}${state.diceFavorites.map((formula) => makeButton(formula, 'dice-repeat', formula)).join('')}</div>
-        <section class="combat-automation" id="combat-automation" aria-label="Automação de combate"></section></div>`;
+        <section class="combat-automation" id="combat-automation" aria-label="Automação de combate"></section>
+        <section id="attack-section" aria-label="Ataques de combate"></section></div>`;
       renderCombatAutomation();
       return;
     }
@@ -743,6 +752,7 @@
   function renderCombatAutomation() {
     const region = $('#combat-automation');
     if (!region) return;
+    strikes.render();
     const session = state.liveSessions[character.id];
     const encounter = session?.encounter?.state;
     const coordinated = encounter?.status === 'active' && encounter.participants.some(({ id }) => id === session.id);
@@ -763,8 +773,8 @@
     return `<ol class="history-list">${rolls.map((roll) => {
       const { label, formula, detail, total, at, expression, natural, training } = roll;
       const rank = Number.isInteger(training) ? mechanics.trainingRank(training) : null;
-      const modifier = Number.isFinite(roll.modifier) ? motor.modifierGrade(roll.modifier) : null;
-      return `<li${now !== undefined ? rollTiming(roll, now) : ''}${rank ? ` data-rank="${rank[0]}"` : ''}${modifier ? ` data-modifier="${modifier[0]}"` : ''}><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(formula)} · ${escapeHtml(detail)}${Number.isInteger(roll.dt) ? ` · DT ${roll.dt}` : ''}${typeof at === 'number' ? ` · ${new Date(at).toLocaleTimeString('pt-BR')}` : ''}</small>${rank ? `<span class="skill-grade">${rank[1]}</span>` : ''}${modifier ? `<small class="modifier-caption">Modificador ${roll.modifier >= 0 ? '+' : ''}${roll.modifier} · ${modifier[1]}</small>` : ''}${repeat && expression ? makeButton('Repetir', 'dice-repeat', expression) : ''}${roll.components ? window.LimiarArmas.summary(roll, escapeHtml) : ''}${now !== undefined ? rollControls(roll) : ''}</div><output class="roll-result${natural === 20 ? ' natural-high' : ''}" aria-label="Resultado">${escapeHtml(total)}</output></li>`;
+      const modifier = !roll.threshold && Number.isFinite(roll.modifier) ? motor.modifierGrade(roll.modifier) : null;
+      return `<li${roll.critical === true ? ' class="critical-roll"' : ''}${now !== undefined ? rollTiming(roll, now) : ''}${rank ? ` data-rank="${rank[0]}"` : ''}${modifier ? ` data-modifier="${modifier[0]}"` : ''}><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(formula)} · ${roll.threshold && Array.isArray(roll.dice) ? (roll.takeLowest ? 'Menor dado' : 'Maior dado') : escapeHtml(detail)}${Number.isInteger(roll.dt) ? ` · DT ${roll.dt}` : ''}${typeof at === 'number' ? ` · ${new Date(at).toLocaleTimeString('pt-BR')}` : ''}</small>${window.LimiarAtaquesUI.rollDetails(roll, escapeHtml)}${rank ? `<span class="skill-grade">${rank[1]}</span>` : ''}${modifier ? `<small class="modifier-caption">Modificador ${roll.modifier >= 0 ? '+' : ''}${roll.modifier} · ${modifier[1]}</small>` : ''}${repeat && expression ? makeButton('Repetir', 'dice-repeat', expression) : ''}${roll.components ? window.LimiarArmas.summary(roll, escapeHtml) : ''}${now !== undefined ? rollControls(roll) : ''}</div><output class="roll-result${natural === 20 ? ' natural-high' : ''}" aria-label="Resultado">${escapeHtml(total)}</output></li>`;
     }).join('')}</ol>`;
   }
 
@@ -848,7 +858,11 @@
   async function copyRoll(id) {
     const roll = recentRoll(id);
     if (!roll) return;
-    const text = `${roll.label} · ${roll.formula} · ${roll.detail} = ${roll.total}`;
+    const lines = [`${roll.label} · ${roll.formula} · ${roll.detail} = ${roll.total}`];
+    if (Array.isArray(roll.components)) for (const part of roll.components.slice(0, 12)) {
+      if (part) lines.push(`${mechanics.damageTypes[part.type]?.[0] || 'Dano'} · ${part.formula} · ${part.detail} = ${part.total}`);
+    }
+    const text = lines.join('\n');
     try { await navigator.clipboard.writeText(text); toast('Resultado copiado.'); }
     catch {
       openDialog('Copiar resultado', `<textarea class="text-input" aria-label="Resultado da rolagem" readonly>${escapeHtml(text)}</textarea>`);
@@ -860,6 +874,7 @@
     const roll = recentRoll(id);
     if (!roll) return;
     const { kind, value } = roll.replay || {};
+    if (kind === 'strike' && typeof value === 'string' && attackRules.modes.includes(value.split(':')[0])) return strikes.act(value);
     if (kind === 'skill') return rollSkill(value);
     if (kind === 'attribute' && Object.hasOwn(abilities, value)) return handlers['roll-attribute'](value);
     if (kind === 'cast') {
@@ -960,6 +975,60 @@
     const start = Date.now();
     while (session.queue.length && Date.now() - start < 3500) await new Promise((resolve) => setTimeout(resolve, 80));
     if (session.queue.length) throw new Error('Aguarde a sincronização da ficha para executar a ação na mesa.');
+  }
+
+  function strikeResults(result) {
+    const rows = [];
+    if (result.test) rows.push({ ...result.test, label: strikeLabel(result) });
+    if (result.damage) rows.push({ ...result.damage, label: result.critical ? 'Dano crítico' : 'Dano' });
+    return rollList(rows);
+  }
+
+  function showStrike(result) {
+    openDialog(result.label, `${strikeResults(result)}<div class="form-actions">${makeButton('Concluir', 'close-dialog', '', 'check-circle', 'primary')}</div>`);
+  }
+
+  function strikeLabel(result) {
+    if (!result.test) return result.critical ? 'Dano crítico' : 'Dano';
+    if (!result.hit) return 'Erro';
+    return result.critical ? 'Ataque crítico' : result.difficulty == null ? 'Ataque' : 'Acerto';
+  }
+
+  function executeStrike(id, mode, difficulty, includeConditional, display) {
+    const agent = character;
+    const owner = panelOwner;
+    const session = state.liveSessions[agent.id];
+    const command = attackRules.command(agent, id, mode, difficulty, includeConditional);
+    const finish = (outcome, visible = true) => {
+      if (owner !== panelOwner || agent !== character) return;
+      recordRoll(`${outcome.label} · ${strikeLabel(outcome)}`, outcome.test || outcome.damage, agent, { kind: 'strike', value: `${mode}:${id}` });
+      if (visible) display?.(outcome);
+    };
+    if (!apiClient.available || !session) {
+      const outcome = rules.resolveAction(agent, command);
+      if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label });
+      finish(outcome);
+      return;
+    }
+    // Uma nova tentativa no mesmo formulário deve reutilizar a chave após perda da resposta.
+    const form = display && $('form', dialog);
+    const previous = form && strikeSubmissions.get(form);
+    const send = previous?.session === session ? previous.send : liveSubmission(window.LimiarMesa.sheetPath(session, 'actions'), session.ownerToken);
+    if (form) strikeSubmissions.set(form, { session, send });
+    const request = async () => {
+      await ensureSynced(agent.id, session);
+      if (session.platform) await window.LimiarPlatform.saveAgent(agent, { required: true });
+      if (owner !== panelOwner || character !== agent || session !== state.liveSessions[agent.id]) throw new Error('Reabra a ficha antes de rolar.');
+      return send(session.platform ? { combatAttackId: id, attackMode: mode, difficulty, includeConditional } :
+        attackRules.command(agent, id, mode, difficulty, includeConditional));
+    };
+    const done = (result, visible) => {
+      if (owner !== panelOwner || session !== state.liveSessions[agent.id]) return;
+      updatePlayer(agent.id, result);
+      finish(result.outcome, visible);
+    };
+    if (display) submitLive(request, done);
+    else request().then((result) => done(result, false)).catch((error) => toast(error.message, true));
   }
 
   function showActionResult(result, replay) {
@@ -2098,9 +2167,11 @@
           if (expandedInventory().delete(tag)) rememberInventory();
         }
         if (type === 'abilities' && character.combat.activations?.[id]?.length) resourceChange({ kind: 'combat', op: 'ability-off', id });
+        if (type === 'attacks') strikes.detach(id);
         list.splice(index, 1); if (['abilities', 'inventory', 'attacks'].includes(type)) refreshCatalogEffects(); else if (page === 'sheet') renderPlay(); else renderModule();
       });
     },
+    strike: (tag) => strikes.act(tag),
     'attack-test': (tag) => {
       const item = character.attacks.find(({ id }) => id === tag.split(':')[1]);
       if (!item) return;

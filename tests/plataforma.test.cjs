@@ -320,6 +320,47 @@ test('persiste armas e proteções, valida cotas e aplica o dano registrado pelo
   assert.match(JSON.stringify(applied.body.events), /Corte 7→11.*Energia 4→0/);
 });
 
+test('ataques da campanha usam a ficha do dono e repetição de requisição não duplica o custo', async (t) => {
+  const env = await setup(t);
+  const owner = await env.user('golpe@example.test');
+  const other = await env.user('outro@example.test');
+  const post = (data, key) => ({ method: 'POST', data, key });
+  const campaign = (await owner.call('campaigns', post({ name: 'Combate' }))).body;
+  const weapon = { id: 'arma', name: 'Espada', attribute: 'FOR', check: 'luta', pdCost: 1, attackBonus: 5,
+    criticalAt: 19, multiplier: 3, components: [{ type: 'corte', formula: '2d8+5' }, { type: 'sangue', formula: '1d6', critical: false }] };
+  const data = { ...sheet, attributes: { FOR: 4 }, progress: { level: 5 }, skills: { luta: { training: 10 } },
+    attacks: [weapon], combatAttacks: [{ id: 'golpe', weaponId: 'arma' }, { ...weapon, id: 'copia', description: '<b>Nota</b>' }] };
+  for (const invalid of [{ id: 'outro', weaponId: 'inexistente' }, { ...weapon, multiplier: 100 }, { ...weapon, photo: 'remota' }]) {
+    assert.equal((await owner.call('characters', post({ data: { ...data, combatAttacks: [invalid] } }))).status, 422);
+  }
+  const agent = (await owner.call('characters', post({ data }))).body;
+  const path = 'characters/' + agent.id;
+  assert.equal((await owner.call('campaigns/' + campaign.id + '/link', post({ characterId: agent.id }))).status, 200);
+  const current = (await owner.call(path)).body;
+  assert.equal(current.data.combatAttacks.length, 2);
+  assert.equal(current.data.combatAttacks[1].description, '<b>Nota</b>');
+  const action = { combatAttackId: 'golpe', attackMode: 'full', difficulty: 999, cost: 0, bonus: 888, attribute: 'VIG', critical: true };
+  const cast = post(action, 'ataque-completo-repetido-1234');
+  assert.equal((await other.call(path + '/actions', cast)).status, 404);
+  assert.equal((await owner.call(path + '/actions', post({ ...action, combatAttackId: 'outro' }, 'ataque-invalido-123456789012'))).status, 422);
+  const first = await owner.call(path + '/actions', cast);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const { outcome } = first.body;
+  assert.equal(outcome.hit, false);
+  assert.equal(outcome.critical, false);
+  assert.equal(outcome.cost, 1);
+  assert.equal(outcome.test.dice.length, 4);
+  assert.equal(outcome.test.total, outcome.test.natural + 15);
+  assert.equal(outcome.damage, undefined);
+  const retry = await owner.call(path + '/actions', cast);
+  assert.deepEqual(retry.body.outcome, outcome);
+  assert.equal(retry.body.sheet.combat.spent, 1);
+  const damage = await owner.call(path + '/actions', post({ combatAttackId: 'golpe', attackMode: 'critical', multiplier: 5 }, 'dano-critico-completo-12345'));
+  assert.deepEqual(damage.body.outcome.damage.components.map((part) => part.formula), ['6d8+5', '1d6']);
+  assert.equal(damage.body.sheet.combat.spent, 1);
+  assert.equal((await owner.call(path)).body.data.combatAttacks[0].weaponId, 'arma');
+});
+
 test('reconhece as versões salvas, valida carga e lança cada conjuração uma única vez na campanha', async (t) => {
   const env = await setup(t);
   const gm = await env.user('rituais@example.test');

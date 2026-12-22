@@ -363,7 +363,7 @@ test('atualiza a carga por Força e apresenta dois danos com graduações indepe
       await page.waitForFunction((expected) => getComputedStyle(document.querySelector('[data-skill-row="luta"] [data-grade]')).color === expected, `rgb(${color})`);
     }
     await page.getByRole('tab', { name: 'Combate' }).click();
-    assert.equal(await page.getByRole('heading', { name: 'Ataques', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Ataques', exact: true }).count(), 1);
     await page.getByRole('tab', { name: 'Inventário' }).click();
     await page.getByRole('button', { name: 'Nova arma' }).click();
     await page.getByLabel('Nome', { exact: true }).fill('Espada espectral');
@@ -743,6 +743,25 @@ test('controla o encontro no navegador e renova o turno do agente conectado', as
     await control.getByRole('button', { name: 'Aplicar dano rolado (5)' }).click();
     await control.getByRole('button', { name: 'Aplicar', exact: true }).click();
     await player.getByRole('button', { name: 'Editar Vida, 16 de 26' }).waitFor();
+
+    await player.getByRole('tab', { name: 'Combate' }).click();
+    await player.getByRole('button', { name: 'Importar arma do inventário' }).click();
+    await player.getByLabel('Modalidade').selectOption('copy');
+    await player.getByRole('button', { name: 'Importar', exact: true }).click();
+    const card = player.locator('.strike-card');
+    await card.getByRole('button', { name: 'Editar' }).click();
+    await player.getByLabel('Fórmula do dano', { exact: true }).fill('7');
+    await player.getByLabel('Custo em PD', { exact: true }).fill('1');
+    await player.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await card.getByRole('button', { name: 'Ataque completo' }).click();
+    await player.getByRole('button', { name: 'Rolar ataque' }).click();
+    await player.getByRole('dialog').getByRole('button', { name: /^Aplicar dano/ }).click();
+    await player.getByRole('button', { name: 'Concluir', exact: true }).click();
+    await player.getByText('3 / 4 PD', { exact: true }).waitFor();
+    await control.getByRole('button', { name: 'Aplicar dano rolado (7)' }).click();
+    await player.getByRole('button', { name: 'Editar Vida, 16 de 26' }).waitFor();
+    await control.getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await player.getByRole('button', { name: 'Editar Vida, 9 de 26' }).waitFor();
   } finally {
     await browser?.close();
     await app.close();

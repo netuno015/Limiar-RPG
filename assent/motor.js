@@ -127,14 +127,14 @@
   const attributes = (sheet, permanent) => Object.fromEntries(keys.map((key) => [key, attribute(sheet, key, permanent).total]));
   const load = (sheet) => mechanics.loadOf({ ...sheet, attributes: { FOR: attribute(sheet, 'FOR').total } });
 
-  function skill(sheet, key) {
+  function skill(sheet, key, attribute) {
     const record = sheet.skills?.[key] || {};
     const training = record.training || 0;
     const manual = record.others || 0;
     const entry = mechanics.skillIndex.get(key);
     const bonus = calculate(training + manual, activeEffects(sheet), 'skill', key);
     const legacy = [...(sheet.combat?.conditions || []).map((item) => ({ ...item, group: 'Condição' })), ...Object.values(sheet.combat?.equipment || {}).map((item) => ({ ...item, group: 'Equipamento' }))]
-      .filter((item) => item.modifier && (!item.attribute || item.attribute === entry?.attr)).map((item) => ({ label: item.name, group: item.group, value: item.modifier }));
+      .filter((item) => item.modifier && (!item.attribute || item.attribute === (attribute || entry?.attr))).map((item) => ({ label: item.name, group: item.group, value: item.modifier }));
     const penalty = entry?.marks.includes('+') && load(sheet).overloaded ? -(sheet.loadPenalty ?? 2) : 0;
     const lines = [{ label: 'Treinamento', value: training }, { label: 'Bônus manual', value: manual }, ...bonus.lines, ...legacy, ...(penalty ? [{ label: 'Sobrecarga', value: penalty }] : [])];
     return { training, total: bonus.total + legacy.reduce((sum, item) => sum + item.value, 0) + penalty, lines };

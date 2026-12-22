@@ -122,14 +122,15 @@
     if (!Array.isArray(input) || !input.length || input.length > 12) throw new Error('Cadastre de 1 a 12 componentes de dano.');
     let diceCount = 0;
     const result = input.map((part, index) => {
-      if (!part || !Object.hasOwn(damageTypes, part.type) && part.type !== 'generic') throw new Error('Escolha um tipo de dano válido.');
+      if (typeof part?.type !== 'string' || !Object.hasOwn(damageTypes, part.type) && part.type !== 'generic') throw new Error('Escolha um tipo de dano válido.');
+      if (part.critical != null && typeof part.critical !== 'boolean') throw new Error('Confira a multiplicação no crítico.');
       if (typeof part.formula !== 'string') throw new Error('Informe os dados do componente.');
       const { text, terms } = parse(part.formula);
       diceCount += terms.reduce((sum, term) => sum + (term.count || 0), 0);
       const fixed = part.fixed ?? 0;
       if (!Number.isInteger(fixed) || Math.abs(fixed) > 999) throw new Error('O bônus fixo precisa ser inteiro, entre −999 e 999.');
       return { type: part.type, label: formatName(part.label, 55) || (index === 0 ? 'Dano primário' : index === 1 ? 'Dano secundário' : `Dano ${index + 1}`), formula: text, critical: part.critical !== false,
-        fixed, attribute: Object.hasOwn(attributes, part.attribute) ? part.attribute : '', condition: ['critical', 'manual'].includes(part.condition) ? part.condition : 'always' };
+        fixed, attribute: Object.keys(attributes).includes(part.attribute) ? part.attribute : '', condition: ['critical', 'manual'].includes(part.condition) ? part.condition : 'always' };
     });
     if (diceCount > 100) throw new Error('O ataque pode usar até 100 dados antes do crítico.');
     return result;
@@ -144,7 +145,7 @@
       try { return parse(value).text; } catch (error) { if (strict) throw error; return formatName(value, 100); }
     };
     const check = skillIndex.has(input.check) ? input.check : '';
-    const attribute = Object.hasOwn(attributes, input.attribute) ? input.attribute : skillIndex.get(check)?.attr || '';
+    const attribute = Object.keys(attributes).includes(input.attribute) ? input.attribute : skillIndex.get(check)?.attr || '';
     const numbers = (key, min, max, fallback) => Math.trunc(bounded(input[key], min, max, fallback));
     const base = { id: attackId(input.id) ? input.id : '', name, check, attribute, damage: formula(input.damage), criticalDamage: formula(input.criticalDamage),
       critical: formatName(input.critical), category: formatName(input.category), weaponType: formatName(input.weaponType), range: formatName(input.range),
@@ -154,6 +155,8 @@
     base.category = category(input.category) || base.category;
     base.favorite = input.favorite === true;
     base.criticalBonus = numbers('criticalBonus', -999, 999, 0);
+    if (strict && input.attackBonus !== undefined && (!Number.isSafeInteger(input.attackBonus) || Math.abs(input.attackBonus) > 999)) throw new Error('Bônus de ataque inválido.');
+    base.attackBonus = numbers('attackBonus', -999, 999, 0);
     if (!existing) base.components = damageComponents(input.components, parse);
     return base;
   }
@@ -196,18 +199,8 @@
     return { total: breakdown.reduce((sum, part) => sum + part.adjusted, 0), breakdown };
   }
 
-  function weaponAction(sheet, entry, difficulty) {
-    const skill = skillIndex.get(entry.check);
-    const training = sheet.skills?.[entry.check]?.training || 0;
-    if (!entry.attribute && !skill || skill?.marks.includes('*') && !training) throw new Error('Escolha um atributo ou uma perícia disponível para este ataque.');
-    const penalty = skill?.marks.includes('+') && loadOf(sheet).overloaded ? (sheet.loadPenalty ?? 2) : 0;
-    return { kind: 'attack', name: entry.name, cost: entry.pdCost, attribute: entry.attribute || skill.attr, training,
-      bonus: training + (sheet.skills?.[entry.check]?.others || 0) - penalty, difficulty, effect: entry.damage, criticalBonus: entry.criticalBonus,
-      criticalEffect: entry.criticalDamage, threshold: entry.criticalAt, multiplier: entry.multiplier, components: entry.components };
-  }
-
   const api = { attributes, skills, skillIndex, ranks, trainingRank, skillAllowance, validateTrainingPlan, skillTraining, loadAdjustment,
-    itemStock, loadOf, damageTypes, genericDamage, damageComponents, damageProfile, damageRules, adjustDamage, weapon, weaponAction, weaponTypes, roman, category, threatChance };
+    itemStock, loadOf, damageTypes, genericDamage, damageComponents, damageProfile, damageRules, adjustDamage, weapon, weaponTypes, roman, category, threatChance };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.LimiarMecanicas = api;
 })();

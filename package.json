@@ -9,8 +9,8 @@
     "check:public": "node --env-file-if-exists=.env tests/publico.cjs",
     "perf": "node tests/desempenho.cjs",
     "perf:lighthouse": "node tests/lighthouse.cjs",
-    "test": "node --test tests/regras.test.cjs tests/classes.test.cjs tests/mesa.test.cjs tests/plataforma.test.cjs tests/infraestrutura.test.cjs",
-    "test:browser": "node --test tests/ficha.test.cjs tests/paineis.test.cjs tests/guia.test.cjs"
+    "test": "node --test tests/regras.test.cjs tests/classes.test.cjs tests/ataques.test.cjs tests/mesa.test.cjs tests/plataforma.test.cjs tests/infraestrutura.test.cjs",
+    "test:browser": "node --test tests/ficha.test.cjs tests/paineis.test.cjs tests/guia.test.cjs tests/ataques-ui.test.cjs"
   },
   "dependencies": { "qrcode": "1.5.4" },
   "optionalDependencies": { "faye-websocket": "0.11.4" },

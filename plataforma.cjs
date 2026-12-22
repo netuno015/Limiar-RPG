@@ -5,6 +5,7 @@ const { crc32, inflateSync } = require('node:zlib');
 const { newToken, digest, TOKEN, profileView } = require('./contas.cjs');
 const rules = require('./assent/regras.js');
 const classes = require('./assent/classes.js');
+const attackRules = require('./assent/ataques.js');
 const mechanics = rules.mechanics;
 const { motor, rituals } = rules;
 const themes = require('./assent/temas.js');
@@ -108,6 +109,7 @@ function cleanCharacter(raw, previous = {}) {
     if (!data.id) data.id = randomUUID();
     return data;
   }) : [];
+  const combatAttacks = attackRules.normalizeList(Object.hasOwn(raw, 'combatAttacks') ? raw.combatAttacks : previous.combatAttacks, attacks, image, true);
   const skills = Object.fromEntries(Object.entries(raw.skills || {}).filter(([key]) => /^[a-z]{1,30}$/.test(key)).slice(0, 40).map(([key, skill]) => [key, {
     training: Number.isInteger(skill?.training) ? Math.max(0, Math.min(99, skill.training)) : 0,
     others: Number.isInteger(skill?.others) ? Math.max(-99, Math.min(99, skill.others)) : 0,
@@ -117,6 +119,7 @@ function cleanCharacter(raw, previous = {}) {
     identity: { ...core.identity, ...simple(['origin', 'player', 'age'], raw.identity), avatar: image(raw.identity.avatar) },
     progress: { ...core.progress, m: Number(raw.progress?.m) || 9, q: Number(raw.progress?.q) || 6 },
     classChoices: classes.normalizeChoices(Object.hasOwn(raw, 'classChoices') ? raw.classChoices : previous.classChoices, true),
+    combatAttacks,
     defense: { equipment: Number(raw.defense?.equipment) || 0, others: Number(raw.defense?.others) || 0 },
     text: simple(['protection', 'resistances', 'proficiencies'], raw.text), accent: string(raw.accent, 20),
     skillFavorites: Array.isArray(raw.skillFavorites) ? raw.skillFavorites.filter((key) => /^[a-z]{1,30}$/.test(key)).slice(0, 40) : [],
@@ -432,9 +435,13 @@ function createPlatform({ db, transaction, ApiError, json, bodyOf, rateLimit, ac
         return json(res, 200, { connection: link ? { id: link.sheet_id, tableId: link.campaign_id, platform: id, ...bridge.view(link.sheet_id) } : null });
       }
       if (link && (action === 'combat' && method === 'PATCH' || ['rolls', 'actions'].includes(action) && method === 'POST')) {
-        const savedAction = action === 'actions' && (body.weaponId || body.ritualId) ? (core) => {
+        if (action === 'actions' && body.attackMode !== undefined && !body.combatAttackId) fail(422, 'Identifique o ataque salvo na ficha.');
+        const savedAction = action === 'actions' && (body.weaponId || body.ritualId || body.combatAttackId) ? (core) => {
           const data = JSON.parse(owned(id, user).data);
           const sheet = { ...data, ...core, skills: data.skills };
+          if (body.combatAttackId) {
+            return attackRules.command(sheet, body.combatAttackId, body.attackMode, body.difficulty, body.includeConditional);
+          }
           if (body.ritualId) {
             const ritual = data.rituals?.find((item) => item.id === body.ritualId);
             if (!ritual) throw new Error('Salve o ritual na ficha antes de conjurar.');

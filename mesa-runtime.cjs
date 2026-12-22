@@ -254,8 +254,8 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
         }
         catch (error) { throw new ApiError(422, error.message); }
         if (outcome.cost) persistSheetChange(fresh, { kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label }, randomUUID(), actor || sheetId, readEvents(sheetId), actor);
-        if (outcome.test) recordTableRoll(fresh, `${outcome.label} · teste`, outcome.test);
-        if (outcome.damage) recordTableRoll(fresh, `${outcome.label} · ${outcome.test ? 'dano' : 'efeito'}`, outcome.damage, outcome.test || outcome.damage.components ? 'damage' : 'effect');
+        if (outcome.test) recordTableRoll(fresh, `${outcome.label} · ${outcome.test.critical ? 'ataque crítico' : 'teste'}`, outcome.test);
+        if (outcome.damage) recordTableRoll(fresh, `${outcome.label} · ${outcome.critical ? 'dano crítico' : outcome.test || !outcome.ritual ? 'dano' : 'efeito'}`, outcome.damage, outcome.test || outcome.damage.components ? 'damage' : 'effect');
         else if (outcome.ritual) recordTableRoll(fresh, outcome.label, { total: 0, formula: 'Sem dados', detail: `DT ${outcome.dt} · ${outcome.cost} PD`, dt: outcome.dt }, 'effect');
         return outcome;
       }, (outcome) => ({ outcome, ...sheetView(findSheet.get(sheetId), true) }));

@@ -7,7 +7,9 @@
   const versions = { normal: 'Normal', discente: 'Discente', verdadeiro: 'Verdadeiro' };
   const elements = { medo: 'Medo', energia: 'Energia', conhecimento: 'Conhecimento', morte: 'Morte', sangue: 'Sangue', varia: 'Varia' };
   const executions = { padrao: 'Padrão', movimento: 'Movimento', reacao: 'Reação', completa: 'Completa', livre: 'Livre' };
-  const ranges = { pessoal: 'Pessoal', toque: 'Toque', curto: 'Curto', medio: 'Médio', longo: 'Longo', extremo: 'Extremo', ilimitado: 'Ilimitado' };
+  const distances = { curto: 'Curto', medio: 'Médio', longo: 'Longo', extremo: 'Extremo', ilimitado: 'Ilimitado' };
+  const ranges = { pessoal: 'Pessoal', toque: 'Toque', ...distances };
+  const weaponRanges = { melee: 'Corpo a corpo', ...distances };
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (symbol) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol]);
   const tags = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'div', 'p', 'br', 'ul', 'ol', 'li', 'blockquote', 'h2', 'h3', 'span']);
   const allowedStyle = /^(?:(?:color|background-color):\s*(?:#[a-f\d]{3,8}|rgba?\(\s*[\d.,% /]+\s*\))|font-weight:\s*(?:bold|[1-9]00)|font-style:\s*italic|text-decoration(?:-line)?:\s*(?:underline|line-through)(?:\s+(?:underline|line-through))?)$/i;
@@ -87,7 +89,7 @@
     return { name: version === 'normal' ? ritual.name : `${ritual.name} · ${versions[version]}`, kind: 'ritual', cost, effect: expression, type, dt: dt.total, stats, failures, variant };
   }
 
-  const api = { versions, elements, executions, ranges, rich, fromPlain, normalize, combinedDice, diceStats, cast };
+  const api = { versions, elements, executions, ranges, weaponRanges, rich, fromPlain, normalize, combinedDice, diceStats, cast };
   if (node) module.exports = api;
   else window.LimiarRituais = api;
 })();

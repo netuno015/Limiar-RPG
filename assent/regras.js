@@ -429,15 +429,29 @@
   }
 
   function rollFormula(expression, random = Math.random, diceMultiplier = 1) {
+    return rollTerms(dicePlan(expression, diceMultiplier), random);
+  }
+
+  // A expressão inicial é validada uma vez. Só a quantidade dos dados pode crescer.
+  function dicePlan(expression, multiplier) {
     const { text, terms } = parseDice(expression);
+    combatAmount(multiplier, 'Multiplicador', 1, 5);
+    if (multiplier === 1) return { text, terms };
+    for (const term of terms) if (term.count) term.count *= multiplier;
+    const expanded = terms.map(({ sign, value, count, sides }, i) =>
+      (sign < 0 ? '-' : i ? '+' : '') + (count ? `${count}d${sides}` : String(value))).join('');
+    return { text: expanded, terms };
+  }
+
+  function rollTerms({ text, terms }, random) {
     const groups = terms.map(({ sign, value, count, sides }) => {
       if (value !== undefined) return { sign, value };
-      const dice = Array.from({ length: count * diceMultiplier }, () => Math.floor(random() * sides) + 1);
+      const dice = Array.from({ length: count }, () => Math.floor(random() * sides) + 1);
       return { sign, value: dice.reduce((sum, die) => sum + die, 0), dice };
     });
     return {
       total: groups.reduce((sum, group) => sum + group.value * group.sign, 0),
-      formula: diceMultiplier === 1 ? text : `${text} · dados ×${diceMultiplier}`,
+      formula: text,
       detail: groups.map(({ sign, value, dice }, index) => {
         const operator = sign < 0 ? '− ' : index ? '+ ' : '';
         return operator + (dice ? `[${dice.join(', ')}]` : value);
@@ -451,7 +465,7 @@
     const modifier = bonus - penalty;
     const formatted = modifier ? (modifier > 0 ? ` + ${modifier}` : ` − ${Math.abs(modifier)}`) : '';
     const selection = attribute === 0 ? 'menor' : 'maior';
-    return { total: best + modifier, natural: best, formula: `${dice.length}d20${formatted}`, detail: `[${dice.join(', ')}] · ${selection} ${best}${formatted}` };
+    return { total: best + modifier, natural: best, dice, takeLowest: attribute === 0, formula: `${dice.length}d20${formatted}`, detail: `[${dice.join(', ')}] · ${selection} ${best}${formatted}` };
   }
 
   function resolveAction(sheet, action, random = Math.random) {
@@ -467,6 +481,8 @@
     };
     const effect = expression(action.effect);
     if (action.kind === 'attack') {
+      const mode = action.attackMode;
+      if (mode !== undefined && !['test', 'full', 'damage', 'critical'].includes(mode)) throw new Error('Modo de ataque inválido.');
       const attr = action.attribute;
       if (!ATTRIBUTES.includes(attr)) throw new Error('Atributo de ataque inválido.');
       const bonus = combatAmount(action.bonus ?? 0, 'Bônus de ataque', -9999999, 9999999);
@@ -474,16 +490,30 @@
       if (difficulty !== null) combatAmount(difficulty, 'Dificuldade', 0, 999);
       const critical = expression(action.criticalEffect);
       const threshold = combatAmount(action.threshold ?? 20, 'Margem de crítico', 2, 20);
+      if (mode === 'damage' || mode === 'critical') {
+        const isCritical = mode === 'critical';
+        const damage = rollDamagePlan(weaponDamagePlan(sheet, action, isCritical), random);
+        return { label, cost, damage: { ...damage, critical: isCritical }, critical: isCritical };
+      }
       const training = Number.isInteger(action.training) && action.training >= 0 && action.training <= 99 ? action.training : undefined;
       const test = { ...rollSheetCheck(sheet, attr, bonus, 0, random, action.finalBonus === true), ...(training !== undefined ? { training } : {}), ...(Number.isInteger(action.totalModifier) ? { modifier: action.totalModifier } : {}) };
       const hit = difficulty === null || test.total >= difficulty;
+      if (mode === 'test' || mode === 'full') {
+        const attackBonus = combatAmount(action.attackBonus ?? 0, 'Bônus adicional', -999, 999);
+        const skill = mechanics.skillIndex.get(action.check);
+        const threat = test.natural >= threshold;
+        const criticalHit = hit && threat;
+        Object.assign(test, { attribute: attr, check: skill?.key || '', attackBonus, skillBonus: test.total - test.natural - attackBonus,
+          threshold, threat, critical: criticalHit, difficulty, hit });
+        return { label, cost, test, hit, critical: criticalHit, difficulty };
+      }
       if (action.components !== undefined) {
         const components = mechanics.damageComponents(action.components, parseDice);
         const multiplier = combatAmount(action.multiplier ?? 2, 'Multiplicador de crítico', 1, 5);
         const criticalBonus = combatAmount(action.criticalBonus ?? 0, 'Bônus de crítico', -999, 999);
-        const isCritical = hit && test.natural >= threshold && (!!critical || criticalBonus !== 0 || multiplier > 1 && components.some((part) => part.critical));
-        const eligible = components.filter((part) => part.condition === 'always' || part.condition === 'critical' && isCritical || part.condition === 'manual' && action.includeConditional === true);
-        const damage = hit && eligible.length ? rollWeaponDamage(eligible, random, isCritical ? multiplier : 1, isCritical ? critical : '', { sheet, bonus: isCritical ? criticalBonus : 0, weapon: true }) : null;
+        const isCritical = hit && test.natural >= threshold && (!!critical || criticalBonus !== 0 || components.some((part) => part.condition === 'critical' || multiplier > 1 && part.critical));
+        const plan = weaponDamagePlan(sheet, action, isCritical, components);
+        const damage = hit && plan.length ? rollDamagePlan(plan, random) : null;
         return { label, cost, test, damage, hit, critical: isCritical, difficulty };
       }
       const isCritical = hit && test.natural >= threshold && !!critical;
@@ -499,29 +529,58 @@
     throw new Error('Tipo de ação inválido.');
   }
 
-  function rollWeaponDamage(components, random = Math.random, multiplier = 1, criticalOverride = '', options = {}) {
-    const rolled = mechanics.damageComponents(components, parseDice).map((part, index) => {
+  function weaponDamagePlan(sheet, action, critical, parts = mechanics.damageComponents(action.components, parseDice)) {
+    const eligible = parts.filter((part) => part.condition === 'always' || part.condition === 'critical' && critical ||
+      part.condition === 'manual' && action.includeConditional === true);
+    const bonus = critical ? combatAmount(action.criticalBonus ?? 0, 'Bônus de crítico', -999, 999) : 0;
+    return damagePlan(eligible, critical ? action.multiplier ?? 2 : 1, critical ? action.criticalEffect : '', { sheet, bonus, weapon: true });
+  }
+
+  function damagePlan(components, multiplier, criticalOverride, options) {
+    const effects = options.weapon && options.sheet ? motor.activeEffects(options.sheet).filter((effect) => effect.target === 'damage') : [];
+    return components.map((part, index) => {
       const override = index === 0 && criticalOverride;
-      const result = rollFormula(override || part.formula, random, part.critical && !override ? multiplier : 1);
+      const plan = dicePlan(override || part.formula, part.critical && !override ? multiplier : 1);
       const fixed = part.fixed + (options.sheet && part.attribute ? motor.attribute(options.sheet, part.attribute).total : 0) + (index ? 0 : options.bonus || 0);
-      const total = result.total + fixed;
-      const adjusted = !index && options.weapon && options.sheet ? motor.calculate(total, motor.activeEffects(options.sheet), 'damage').total : total;
-      const formula = fixed ? `${result.formula} ${fixed > 0 ? '+' : '−'} ${Math.abs(fixed)}` : result.formula;
+      const apply = (value) => Math.max(0, !index && effects.length ? motor.calculate(value + fixed, effects, 'damage').total : value + fixed);
+      const formula = fixed ? `${plan.text} ${fixed > 0 ? '+' : '−'} ${Math.abs(fixed)}` : plan.text;
+      return { part, plan, apply, formula };
+    });
+  }
+
+  function rollWeaponDamage(components, random = Math.random, multiplier = 1, criticalOverride = '', options = {}) {
+    return rollDamagePlan(damagePlan(mechanics.damageComponents(components, parseDice), multiplier, criticalOverride, options), random);
+  }
+
+  function rollDamagePlan(parts, random) {
+    if (!parts.length) throw new Error('Nenhum dano aplicável a esta rolagem.');
+    const rolled = parts.map(({ part, plan, apply, formula }) => {
+      const result = rollTerms(plan, random);
+      const adjusted = apply(result.total);
       return { type: part.type, label: part.label, ...result, formula, detail: adjusted !== result.total ? `${result.detail} · ajustes ${adjusted - result.total}` : result.detail, total: Math.max(0, adjusted) };
     });
     return { total: rolled.reduce((sum, part) => sum + part.total, 0), formula: rolled.map((part) => part.formula).join(' + '),
       detail: `${rolled.length} componente(s) de dano`, components: rolled };
   }
 
-  function weaponAction(sheet, weapon, difficulty, includeConditional = false) {
-    const action = mechanics.weaponAction(sheet, weapon, difficulty);
-    if (!weapon.check) return { ...action, includeConditional };
-    const skill = motor.skill(sheet, weapon.check);
-    return { ...action, bonus: skill.total, totalModifier: skill.total, finalBonus: true, includeConditional };
+  function weaponAction(sheet, weapon, difficulty, includeConditional = false, mode) {
+    const entry = mechanics.skillIndex.get(weapon.check);
+    const attribute = weapon.attribute || entry?.attr;
+    if (!ATTRIBUTES.includes(attribute)) throw new Error('Selecione um atributo para o ataque.');
+    const skill = entry && motor.skill(sheet, entry.key, attribute);
+    const locked = entry?.marks.includes('*') && !skill.training;
+    if (locked && !['preview', 'damage', 'critical'].includes(mode)) throw new Error(`${entry.name} requer treino.`);
+    const attackBonus = combatAmount(weapon.attackBonus ?? 0, 'Bônus adicional', -999, 999);
+    const other = skill ? skill.total : effects(sheet).filter((effect) => !effect.attribute || effect.attribute === attribute).reduce((sum, item) => sum + item.modifier, 0);
+    const bonus = combatAmount(other + attackBonus, 'Modificador total', -BONUS_LIMIT, BONUS_LIMIT);
+    return { kind: 'attack', name: weapon.name, attackMode: mode, cost: mode && mode !== 'full' ? 0 : weapon.pdCost,
+      attribute, check: entry?.key || '', training: skill?.training, locked, finalBonus: true, attackBonus, bonus, totalModifier: bonus, difficulty,
+      effect: weapon.damage, criticalEffect: weapon.criticalDamage, threshold: weapon.criticalAt, multiplier: weapon.multiplier,
+      criticalBonus: weapon.criticalBonus, components: weapon.components, includeConditional };
   }
 
   const rules = { skillBonus, defenseFor, boundedResource, parseDice, rollFormula, rollCheck, rollSheetCheck, classRule, resourceValues,
-    normalizeResourceSheet, applyResourceCommand, reconcileResource, historyTarget, combatBudget, resolveAction, rollWeaponDamage, weaponAction, progression, mechanics, motor, rituals, effectiveNex, trainingIntellect, BONUS_LIMIT };
+    normalizeResourceSheet, applyResourceCommand, reconcileResource, historyTarget, combatBudget, resolveAction, rollWeaponDamage, weaponAction, weaponDamagePlan, progression, mechanics, motor, rituals, effectiveNex, trainingIntellect, BONUS_LIMIT };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   else window.LimiarRules = rules;
 })();

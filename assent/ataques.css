@@ -1,0 +1,64 @@
+#attack-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); container-type: inline-size; }
+#attack-section .section-row > span { font: 12px var(--mono); color: var(--muted); }
+.strike-head, .strike-expand, .strike-tools, .strike-parts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.strike-head { margin-top: 10px; }
+.strike-head .button { flex: 1 1 auto; font-size: 12px; padding: 6px 8px; white-space: normal; }
+.strike-expand { margin: 6px 0; gap: 14px; }
+.strike-expand .button { min-height: 30px; font-size: 11px; padding: 3px 0; background: transparent; border-color: transparent; color: var(--secondary); }
+.strike-expand .button:hover { color: var(--accent); }
+.strike-list { display: grid; gap: 9px; grid-template-columns: minmax(0,1fr); }
+.strike-empty { border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 12px; padding: 16px; text-align: center; }
+.strike-card { font-size: 13px; overflow-wrap: anywhere; }
+.strike-handle { cursor: grab; color: var(--muted); }
+.strike-card.drop-target { border-color: var(--accent); }
+.strike-card .catalog-title small { font-size: 11px; }
+.strike-card .catalog-card-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.strike-check { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
+.strike-check > div { display: grid; gap: 2px; padding: 7px 9px; background: rgba(var(--accent-rgb), .09); border-radius: 5px; }
+.strike-check b, .strike-damage b { font: 650 14px var(--mono); color: var(--text); }
+.strike-check span, .strike-damage span { font-size: 11px; color: var(--accent); font-weight: 650; }
+.strike-breakdown, .strike-damage small, .strike-description { font-size: 12px; color: var(--secondary); }
+.strike-breakdown strong { display: block; color: var(--danger); }
+.strike-damage > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.strike-damage b { font-size: 13px; text-align: right; }
+.strike-part { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.strike-part .damage-type small { display: none; }
+.strike-part small { color: var(--secondary); }
+.strike-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.strike-card .strike-actions .button { min-height: 34px; white-space: normal; line-height: 1.2; }
+.strike-description { white-space: pre-wrap; max-height: 180px; overflow: auto; }
+.strike-tools { padding-top: 7px; border-top: 1px solid var(--line); gap: 4px; }
+.strike-tools .button { font-size: 11px; }
+.strike-tools > span { margin-left: auto; }
+.strike-tools .small-icon { font-size: 16px; color: var(--text); }
+.strike-tools .small-icon:disabled { opacity: .35; }
+.strike-roll { font-size: 12px; overflow-wrap: anywhere; color: var(--secondary); margin: 5px 0; }
+.strike-roll b { display: inline; color: var(--accent); }
+.history-list .critical-roll > div > strong, .strike-roll.is-critical b { color: #faca76; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-effects="false"]):not([data-theme-motion="false"]) .critical-roll:has(> .roll-reveal),
+  :root:not([data-effects="false"]):not([data-theme-motion="false"]) #dialog .critical-roll { animation: strike-flash .65s ease-out; }
+}
+@keyframes strike-flash { from { background: #ffc45532; box-shadow: 0 0 15px #ffc45545; } to { background: transparent; box-shadow: none; } }
+.weapon-data { margin: 0; padding: 0; border: 0; min-width: 0; }
+.attack-source, .attack-preview { padding: 12px; background: rgba(var(--accent-rgb), .07); border: 1px solid var(--line); border-radius: 8px; }
+.attack-preview { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.attack-source { margin-bottom: 12px; }
+.attack-source small { color: var(--secondary); }
+.attack-form .rich-field { margin-top: 12px; }
+.weapon-form .form-grid, .attack-source.form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.attack-form .weapon-data:disabled .rich-toolbar { display: none; }
+@media (min-width: 600px) {
+  .attack-source .field.wide, .attack-form .weapon-data .form-grid select:only-of-type { min-width: 0; }
+  .attack-source .field.wide, .attack-form .weapon-data .form-grid > .field:has(>select) { grid-column: auto; }
+}
+@media (max-width: 599px) {
+  .weapon-form .form-grid, .attack-source.form-grid { grid-template-columns: minmax(0,1fr); }
+  .weapon-form .field, .weapon-form .text-input { min-width: 0; max-width: 100%; }
+  .attack-form .rich-toolbar { flex-wrap: wrap; }
+}
+@container (max-width: 305px) {
+  .strike-head .button { width: 100%; }
+  .strike-actions .button .icon { display: none; }
+  .strike-check b { font-size: 12px; }
+}

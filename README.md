@@ -6,6 +6,8 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) usa o Supaba
 
 ## Editor local
 
+Em **Combate → Ataques**, crie um ataque ou importe uma arma como vínculo ou cópia. **Ataque completo** permite testar contra uma CD e confirmar o dano. Consulte o [guia de uso e a auditoria matemática dos ataques](RELATORIO-ATAQUES.md).
+
 Em **Regras de Classe**, acima de **Rolagens recentes**, consulte o NEX, compare as três classes e registre suas escolhas. No celular, abra **Ações**. Consulte o [relatório de progressão, persistência e testes](RELATORIO-PROGRESSAO-CLASSES.md).
 
 Use as setas no cabeçalho de **Perícias** para escolher a ordem. Em **Inventário**, abra os cartões com clique, Enter ou Espaço. A engrenagem de **Rolagens recentes** ajusta o tempo de exibição e a lixeira mantém as fixadas. Consulte o [relatório de usabilidade e testes](RELATORIO-PAINEIS.md).
