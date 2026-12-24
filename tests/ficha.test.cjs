@@ -353,7 +353,7 @@ test('atualiza a carga por Força e apresenta dois danos com graduações indepe
 
     for (const [rank, label, color] of [['5', 'Treinado', '34, 197, 94'], ['10', 'Veterano', '59, 130, 246'], ['15', 'Expert', '249, 115, 22']]) {
       const training = page.getByLabel('Treino de Luta', { exact: true });
-      await training.fill(rank); await training.press('Tab');
+      await training.selectOption(rank); await training.press('Tab');
       const others = page.getByLabel('Outros bônus de Luta', { exact: true });
       await others.fill('2'); await others.press('Tab');
       const row = page.locator('[data-skill-row="luta"]');
@@ -557,7 +557,7 @@ test('abre a ficha, aplica regras, edita, rola dados e reabre alterações', asy
     await page.locator('#history-content').getByText('Ocultismo').waitFor();
     assert.match(await page.locator('#history-content').textContent(), /4d20 \+ 7/);
     const training = page.getByLabel('Treino de Reflexos', { exact: true });
-    await training.fill('10');
+    await training.selectOption('10');
     await training.press('Tab');
     assert.equal(await page.locator('#dodge-value').textContent(), '22');
 
@@ -908,7 +908,7 @@ test('retoma rascunho, cria as três classes e remove os módulos antigos da nav
       await page.locator('#progress-content').getByText('5%', { exact: true }).waitFor();
       if (index === 0) {
         const training = page.getByLabel('Treino de Luta', { exact: true });
-        await training.fill('10'); await training.press('Tab');
+        await training.selectOption('10'); await training.press('Tab');
         await page.getByRole('button', { name: 'Editar atributos' }).click();
         await page.getByRole('spinbutton', { name: 'Intelecto', exact: true }).fill('2');
         await page.getByRole('button', { name: 'Salvar', exact: true }).click();

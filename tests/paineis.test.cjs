@@ -39,6 +39,42 @@ const expiry = (page, name) => choose(page, 'Configurar rolagens', name);
 const roll = page => button(page, 'Rolar Atletismo').click();
 const recent = page => page.locator('#history-content .history-list > li');
 
+test('Treino no celular permite escolher 0, +5, +10 e +15, mantém valores personalizados e restaura após recarregar', async t => {
+  const page = await open(t, { viewport:{ width:320, height:740 }, isMobile:true, hasTouch:true });
+  const show = async () => {
+    await page.locator('#mobile-skills').click();
+    await page.locator('#sheet-skill-search').fill('Luta');
+  };
+  await show();
+  const row = page.locator('[data-skill-row="luta"]');
+  const select = row.getByRole('combobox', { name:'Treino de Luta' });
+  assert.deepEqual(await select.locator('option').allTextContents(), [
+    '0 · Destreinado', '+5 · Treinado', '+10 · Veterano', '+15 · Expert', 'Outro valor…',
+  ]);
+  const others = row.getByLabel('Outros bônus de Luta');
+  await others.fill('2'); await others.press('Tab');
+  for (const value of ['5','10','15','0']) {
+    await select.selectOption(value);
+    assert.equal(await row.locator('.training-picker span').textContent(), value === '0' ? '0' : '+' + value);
+    assert.equal(await row.locator('[data-bonus]').textContent(), '+' + (Number(value) + 2));
+    assert.equal(await others.inputValue(), '2');
+  }
+  await select.selectOption('custom');
+  await page.getByLabel('Valor do treino').fill('7');
+  await button(page.getByRole('dialog'), 'Salvar').click();
+  assert.equal(await select.inputValue(),'7');
+  await select.selectOption('custom');
+  await button(page.getByRole('dialog'), 'Cancelar').click();
+  assert.equal(await select.inputValue(),'7');
+  await page.reload(); await show();
+  assert.equal(await select.inputValue(),'7');
+  await select.selectOption('15');
+  await page.reload(); await show();
+  assert.equal(await select.inputValue(),'15');
+  assert.equal(await row.locator('[data-bonus]').textContent(),'+17');
+  assert.ok(await row.locator('.training-picker').evaluate(el => el.getBoundingClientRect().right <= el.closest('td').getBoundingClientRect().right + 1));
+});
+
 test('equipamento misto altera o teste e o ataque, mantém Treino e Outros e remove apenas os bônus do item', async t => {
   const page = await open(t, { offline: true }, {
     id: 'lentes', identity: { name: 'Agente', class: 'Combatente' }, attributes: { FOR: 1 },
@@ -196,7 +232,9 @@ test('editar não desloca a linha até confirmar, modos e preferências são ind
     await input.fill(value);
     await input.press('Enter');
   }
-  await set('Treino de Reflexos', '10');
+  const training = page.getByLabel('Treino de Reflexos', { exact: true });
+  await training.selectOption('10');
+  await training.press('Tab');
   await set('Outros bônus de Luta', '10');
   await set('Outros bônus de Medicina', '-5');
   await order(page, 'Somente perícias modificadas');

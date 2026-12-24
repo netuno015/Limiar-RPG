@@ -229,7 +229,7 @@ function Workspace({
     }
   }
   const src =
-    base === '/Limiar-RPG/conta' ? '/Limiar-RPG/?local=1&editor=conta&v=2' : '/editor/?local=1&editor=conta'
+    base === '/Limiar-RPG/conta' ? '/Limiar-RPG/?local=1&editor=conta&v=treino-1' : '/editor/?local=1&editor=conta'
   return (
     <div className="workspace stack">
       <div className="row">

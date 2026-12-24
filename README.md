@@ -6,6 +6,8 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) abre em **Ag
 
 ## Editor local
 
+Em **Perícias → Treino**, escolha **0**, **+5**, **+10** ou **+15**. Use **Outro valor** para uma graduação personalizada. Os treinos da classe, origem e distribuição de perícias garantem pelo menos +5 enquanto estiverem ativos. O campo **Outros** e os bônus de equipamentos e habilidades continuam separados.
+
 Use **Compartilhar → Copiar link** para enviar uma cópia da ficha. Quem receber escolhe **Abrir cópia** para salvá-la no próprio navegador. O link contém os dados da cópia, pode ser repassado e não pode ser revogado. Alterações posteriores ficam em cada cópia. A campanha e o histórico ficam de fora. O nome do jogador e as anotações só entram se você marcar essa opção.
 
 Se as imagens não couberem no link ou o aplicativo de mensagens cortar o endereço, use **Compartilhar → Baixar JSON**. Quem receber o arquivo pode abri-lo em **Configurações da ficha → Importar JSON**. O arquivo de compartilhamento segue a mesma escolha de privacidade e mantém as imagens. Para um backup pessoal com os dados da campanha, use **Configurações da ficha → Exportar JSON**.

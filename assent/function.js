@@ -595,10 +595,21 @@
       title="${title}" aria-label="Equipamentos de ${skill.name} · ${title}">${icon('bag')}</button>`;
   }
 
+  const trainingText = value => value > 0 ? `+${value}` : '0';
+
+  function trainingOptions(value) {
+    const options = mechanics.ranks.map(([points, label]) =>
+      `<option value="${points}"${value === points ? ' selected' : ''}>${trainingText(points)} · ${label}</option>`);
+    if (!mechanics.ranks.some(([points]) => points === value)) {
+      options.push(`<option value="${value}" selected>${trainingText(value)} · Personalizado</option>`);
+    }
+    return options.join('') + '<option value="custom">Outro valor…</option>';
+  }
+
   function renderSkills(committed = false) {
     // Uma atualização da mesa não deve interromper a digitação de um bônus.
     const focused = document.activeElement?.closest('#skill-rows tr');
-    if (focused && document.activeElement.matches('input') && !committed) {
+    if (focused && document.activeElement.matches('input,select') && !committed) {
       skillRefreshPending = true;
       return;
     }
@@ -623,12 +634,14 @@
       return `<tr data-rank="${rankValue}" data-skill-row="${key}">
         <td class="roll-cell"><button class="roll-button" data-action="roll-skill" data-value="${key}" aria-label="${rollTitle}" title="${rollTitle}"${locked ? ' disabled' : ''}>${icon(locked ? 'lock' : 'die')}</button></td>
         <td title="${escapeHtml(`${name} · ${sources}`)}">${name}<span class="skill-mark">${marks}</span>${skillEquipment(mechanics.skillIndex.get(key), calculation)}<button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><small class="skill-grade" data-grade>${label}</small></td><td>${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
-        <td><input class="skill-number" type="number" min="0" max="99" list="skill-training-options" title="${escapeHtml(sources)}" aria-label="Treino de ${name}" data-skill="${key}" data-part="training" value="${training}"></td>
+        <td><span class="training-picker">
+          <select class="skill-number" title="${escapeHtml(sources)}" aria-label="Treino de ${name}" data-skill="${key}" data-part="training">${trainingOptions(training)}</select>
+          <span aria-hidden="true">${trainingText(training)}</span></span></td>
         <td><input class="skill-number" type="number" min="-99" max="99" aria-label="Outros bônus de ${name}" data-skill="${key}" data-part="others" value="${others}"></td></tr>`;
     });
     // Ao avançar com Tab, preserve o nó que acabou de receber o foco.
     const anchor = focused ? ordered.findIndex(row => row.skill.key === focused.dataset.skillRow) : -1;
-    if (anchor >= 0 && document.activeElement.matches('input')) {
+    if (anchor >= 0 && document.activeElement.matches('input,select')) {
       for (const row of $$('#skill-rows tr')) if (row !== focused) row.remove();
       focused.insertAdjacentHTML('beforebegin', rows.slice(0, anchor).join(''));
       focused.insertAdjacentHTML('afterend', rows.slice(anchor + 1).join(''));
@@ -637,15 +650,32 @@
     }
   }
 
-  function updateSkill(input) {
+  function updateSkill(input, value = input.value) {
     const { skill: key, part } = input.dataset;
     const skill = skills.find((item) => item.key === key);
+    if (!skill || !['training','others'].includes(part)) return;
     let current = character.skills[key];
-    current[part] = int(input.value, current[part], part === 'training' ? 0 : -99, 99);
+    if (part === 'training' && value === 'custom') {
+      input.value = String(current.training);
+      openForm(`Treino de ${skill.name}`, field('points', 'Valor do treino', current.training, 'number',
+        { min: 0, max: 99, required: true }), ({ points }) => {
+        const picker = $(`#skill-rows select[data-skill="${key}"]`);
+        if (picker) updateSkill(picker, points);
+        renderSkills(true);
+      });
+      return;
+    }
+    current[part] = int(value, current[part], part === 'training' ? 0 : -99, 99);
     if (part === 'training' && character.trainingPlan) {
       current.manualTraining = current.training;
-      character.skills = mechanics.skillTraining(character.skills, character.identity.class, character.attributes.INT, character.trainingPlan);
+      character.skills = mechanics.skillTraining(character.skills, character.identity.class, rules.trainingIntellect(character), character.trainingPlan);
       current = character.skills[key];
+      if (current.training > current.manualTraining) toast(`${skill.name} mantém +5 por ${current.sources.join(' e ')}.`);
+    }
+    if (part === 'training') {
+      input.innerHTML = trainingOptions(current.training);
+      input.nextElementSibling.textContent = trainingText(current.training);
+      input.title = current.sources?.join(' · ') || 'Sem origem registrada';
     }
     input.value = current[part];
     const row = input.closest('tr');
@@ -2441,7 +2471,7 @@
   }, true);
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && event.target.dataset.skill) {
+    if (event.key === 'Enter' && event.target.matches('input[data-skill]')) {
       event.preventDefault();
       event.target.blur();
       return;

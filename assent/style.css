@@ -155,6 +155,7 @@ h1 { font-size: clamp(31px, 3.4vw, 49px); font-weight: 720; line-height: 1.04; l
 .skills-table thead { background: #15141b; border-block: 1px solid var(--line); }
 .skills-table th { padding: 7px 0; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .065em; text-align: center; font-weight: 700; }
 .skills-table th:nth-child(n+3) { width: 12.5%; }
+.skills-table th:nth-child(5) { width: 46px; }
 .skills-table th:nth-child(2) { text-align: left; }
 .skills-table th:last-child, .skills-table td:last-child { padding-right: 5px; width: 14%; }
 .skills-table td { height: 27px; padding: 0; border-bottom: 1px solid var(--line-soft); text-align: center; }
@@ -174,6 +175,15 @@ h1 { font-size: clamp(31px, 3.4vw, 49px); font-weight: 720; line-height: 1.04; l
 .skill-number { text-align: center; width: 32px; height: 20px; padding: 0 2px; font: 10.5px var(--mono); color: var(--secondary); border: 1px solid #373344; border-radius: 4px; background: #17161e; appearance: textfield; }
 .skill-number::-webkit-inner-spin-button { appearance: none; }
 .skill-number:focus { outline-offset: 0; color: var(--text); }
+.training-picker { display: inline-grid; position: relative; width: 43px; vertical-align: middle; }
+.training-picker > select.skill-number { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; appearance: auto; font: 14px var(--font, sans-serif); }
+.training-picker > select option { color: var(--text); background: #191720; }
+.training-picker > span { pointer-events: none; color: var(--skill-grade, var(--secondary)); background: #17161e; border: 1px solid #494456; border-radius: 5px; min-height: 25px; padding: 0 5px 0 3px; display: flex; align-items: center; justify-content: space-between; font: 600 11px var(--mono); }
+.training-picker > span::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.training-picker:hover > span, .training-picker select:focus + span { border-color: var(--accent); }
+.training-picker select:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (pointer: coarse) { .training-picker > span { min-height: 33px; } }
+@media print { .training-picker > span { background: white; color: #222; border: 0; justify-content: center; } .training-picker > span::after { display: none; } }
 .skill-legend { padding: 12px 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 13px; font-size: 10px; }
 .skill-legend b { color: var(--accent); font-family: var(--mono); }
 
