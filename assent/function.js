@@ -12,7 +12,7 @@
   const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
   const exampleId = 'ficha-de-exemplo';
-  const portrait = new URL('silhueta.webp', document.currentScript.src).href;
+  const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
     book: '<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
     compare: '<path d="M3 7h17l-4-4m5 14H4l4 4"/>',
