@@ -2,7 +2,7 @@
 
 const { createServer } = require('node:http');
 const { createHash } = require('node:crypto');
-const { mkdirSync, readFileSync, statSync } = require('node:fs');
+const { mkdirSync, readFileSync, statSync, readdirSync } = require('node:fs');
 const { brotliCompressSync, constants } = require('node:zlib');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -13,6 +13,15 @@ const { config, validOrigin, clientIp } = require('./infraestrutura.cjs');
 const { monitor } = require('./monitor.cjs');
 
 const staticFiles = new Map(Object.entries({
+  '/assent/fontes.css': ['assent/fontes.css', 'text/css; charset=utf-8'],
+  '/assent/design.css': ['assent/design.css', 'text/css; charset=utf-8'],
+  '/assent/tokens.css': ['assent/tokens.css', 'text/css; charset=utf-8'],
+  '/assent/estilos.css': ['assent/estilos.css', 'text/css; charset=utf-8'],
+  '/assent/estilos.js': ['assent/estilos.js', 'text/javascript; charset=utf-8'],
+  '/assent/eclipse.webp': ['assent/eclipse.webp', 'image/webp'],
+  '/assent/vulto.webp': ['assent/vulto.webp', 'image/webp'],
+  '/assent/nevoa.webp': ['assent/nevoa.webp', 'image/webp'],
+  '/assent/silhueta.webp': ['assent/silhueta.webp', 'image/webp'],
   '/assent/api.js': ['assent/api.js', 'text/javascript; charset=utf-8'],
   '/assent/compartilhar.js': ['assent/compartilhar.js', 'text/javascript; charset=utf-8'],
   '/assent/publicacao.js': ['assent/publicacao.js', 'text/javascript; charset=utf-8'],
@@ -23,6 +32,7 @@ const staticFiles = new Map(Object.entries({
   '/assent/mecanicas.js': ['assent/mecanicas.js', 'text/javascript; charset=utf-8'],
   '/assent/motor.js': ['assent/motor.js', 'text/javascript; charset=utf-8'],
   '/assent/rituais.js': ['assent/rituais.js', 'text/javascript; charset=utf-8'],
+  '/assent/acervo.js': ['assent/acervo.js', 'text/javascript; charset=utf-8'],
   '/assent/ficha-editor.js': ['assent/ficha-editor.js', 'text/javascript; charset=utf-8'],
   '/assent/ficha-paineis.js': ['assent/ficha-paineis.js', 'text/javascript; charset=utf-8'],
   '/assent/classes.js': ['assent/classes.js', 'text/javascript; charset=utf-8'],
@@ -48,6 +58,10 @@ const staticFiles = new Map(Object.entries({
   '/assent/bestiario.css': ['assent/bestiario.css', 'text/css; charset=utf-8'],
 }));
 
+for (const file of readdirSync(path.join(__dirname, 'assent/fontes'))) {
+  if (/^[a-z0-9-]+\.woff2$/.test(file)) staticFiles.set('/assent/fontes/' + file, ['assent/fontes/' + file, 'font/woff2']);
+}
+staticFiles.set('/assent/fontes/LICENCAS.txt', ['assent/fontes/LICENCAS.txt', 'text/plain; charset=utf-8']);
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" };

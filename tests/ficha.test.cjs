@@ -271,7 +271,7 @@ test('personaliza a ficha ao vivo, compacta wallpapers 1080p e 4K e só guarda a
     await primary.fill('rgb(180 50 220)');
     await primary.press('Tab');
     assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--accent').trim()), '#B432DC');
-    await editor.getByRole('button', { name: 'Desfazer', exact: true }).click();
+    await editor.getByRole('button', { name: 'Desfazer alterações', exact: true }).click();
     assert.notEqual(await primary.inputValue(), '#B432DC');
     await editor.getByRole('button', { name: 'Refazer', exact: true }).click();
     assert.equal(await primary.inputValue(), '#B432DC');
@@ -295,7 +295,7 @@ test('personaliza a ficha ao vivo, compacta wallpapers 1080p e 4K e só guarda a
     const panel = page.locator('.skills-panel');
     assert.equal(await panel.evaluate((node) => getComputedStyle(node).opacity), '1');
     assert.match(await panel.evaluate((node) => getComputedStyle(node).backgroundColor), /0\.23/);
-    await editor.getByRole('button', { name: 'Aplicar alterações', exact: true }).click();
+    await editor.getByRole('button', { name: 'Salvar personalização', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
     await page.reload();
     assert.equal(await page.locator('html').evaluate((node) => getComputedStyle(node).getPropertyValue('--accent').trim()), '#B432DC');
@@ -307,7 +307,7 @@ test('personaliza a ficha ao vivo, compacta wallpapers 1080p e 4K e só guarda a
     assert.equal(await page.locator('body > .theme-wallpaper').isVisible(), true);
     await open();
     await editor.getByRole('button', { name: 'Restaurar padrão', exact: true }).click();
-    await editor.getByRole('button', { name: 'Aplicar alterações', exact: true }).click();
+    await editor.getByRole('button', { name: 'Salvar personalização', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
     await page.reload();
     assert.equal(await page.locator('body > .theme-wallpaper').isVisible(), false);
@@ -1038,7 +1038,7 @@ test('sem mesa, cadastro verificado, campanha e convites em duas contas pelo nav
     await gm.getByRole('button', { name: 'Esmeralda', exact: true }).click();
     const [saved] = await Promise.all([
       gm.waitForResponse((response) => response.url().endsWith('/platform/appearance') && response.request().method() === 'PUT'),
-      gm.getByRole('button', { name: 'Aplicar alterações', exact: true }).click(),
+      gm.getByRole('button', { name: 'Salvar personalização', exact: true }).click(),
     ]);
     assert.equal(saved.status(), 200);
     assert.equal(await player.locator('html').getAttribute('data-limiar-theme'), null);
@@ -1070,4 +1070,67 @@ test('sem mesa, cadastro verificado, campanha e convites em duas contas pelo nav
     await browser?.close();
     await app.close();
   }
+});
+
+test('biblioteca de rituais filtra, aprende sem duplicação, persiste e conjura na ficha', async () => {
+  const browser = await chromium.launch(launchOptions);
+  try {
+    const page = await browser.newPage({viewport:{width:1366,height:920}});
+    page.setDefaultTimeout(6500);
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await savedLevelFour(page);
+    await page.goto(site);
+    const rituals = () => page.getByRole('tab', { name: 'Rituais', exact: true }).click();
+    const library = () => page.getByRole('button', { name: 'Biblioteca de rituais' }).click();
+    const dialog = page.getByRole('dialog');
+    const add = dialog.locator('[data-learn]');
+    const search = dialog.getByLabel('Buscar ritual');
+    const results = dialog.locator('[data-entry]');
+    await rituals();
+    assert.equal(await page.evaluate(() => !!window.LimiarAcervo), false);
+    await library();
+    await results.first().waitFor();
+    assert.equal(await results.count(), 85);
+    if (process.env.LIMIAR_CAPTURE) await page.screenshot({path:'.limiar/rituais.png'});
+    await search.fill('amaldicoar arma');
+    assert.equal(await results.count(), 4);
+    await dialog.locator('select[name=element]').selectOption('morte');
+    await dialog.locator('select[name=circle]').selectOption('4');
+    assert.equal(await results.count(), 0);
+    await search.fill('');
+    assert.equal(await results.count(), 3);
+    await dialog.locator('select[name=circle]').selectOption('1');
+    await search.fill('cicatrizacao');
+    await add.click();
+    assert.equal(await add.isDisabled(), true);
+    await search.fill('');
+    await dialog.locator('select[name=element]').selectOption('');
+    await dialog.locator('select[name=circle]').selectOption('');
+    await search.fill('invadir mente');
+    await dialog.getByLabel('Modalidade').selectOption('other');
+    assert.match(await dialog.innerText(), /Duas pessoas voluntárias/);
+    await add.click();
+    await search.fill('cineraria');
+    assert.match(await dialog.innerText(), /SAN permanente/);
+    await page.setViewportSize({width:360,height:800});
+    assert.equal(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth), true);
+    if (process.env.LIMIAR_CAPTURE) await page.screenshot({path:'.limiar/rituais-mobile.png'});
+    await add.click();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1366,height:920});
+    await page.locator('#save-status').getByText('Salvo neste dispositivo').waitFor();
+    await page.reload(); await rituals();
+    assert.equal(await page.locator('.ritual-card').count(), 3);
+    await library(); await results.first().waitFor();
+    await search.fill('cicatrização');
+    assert.equal(await add.isDisabled(), true);
+    await dialog.getByRole('button',{name:'Fechar', exact:true}).click();
+    await page.locator('.ritual-card').filter({hasText:'Cicatrização'}).getByText('Discente', {exact:true}).click();
+    assert.match(await dialog.innerText(), /5d8\+5/);
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByText('Confirmar conjuração').click();
+    await dialog.getByText('3 PD gastos neste turno.').waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });

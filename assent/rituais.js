@@ -6,9 +6,9 @@
   const { text, integer, requirements } = motor;
   const versions = { normal: 'Normal', discente: 'Discente', verdadeiro: 'Verdadeiro' };
   const elements = { medo: 'Medo', energia: 'Energia', conhecimento: 'Conhecimento', morte: 'Morte', sangue: 'Sangue', varia: 'Varia' };
-  const executions = { padrao: 'Padrão', movimento: 'Movimento', reacao: 'Reação', completa: 'Completa', livre: 'Livre' };
+  const executions = { padrao: 'Padrão', movimento: 'Movimento', reacao: 'Reação', completa: 'Completa', livre: 'Livre', flexivel: 'Padrão ou reação' };
   const distances = { curto: 'Curto', medio: 'Médio', longo: 'Longo', extremo: 'Extremo', ilimitado: 'Ilimitado' };
-  const ranges = { pessoal: 'Pessoal', toque: 'Toque', ...distances };
+  const ranges = { pessoal: 'Pessoal', toque: 'Toque', adjacente: '1,5 metro', ...distances };
   const weaponRanges = { melee: 'Corpo a corpo', ...distances };
   const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (symbol) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol]);
   const tags = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'div', 'p', 'br', 'ul', 'ol', 'li', 'blockquote', 'h2', 'h3', 'span']);
@@ -89,7 +89,18 @@
     return { name: version === 'normal' ? ritual.name : `${ritual.name} · ${versions[version]}`, kind: 'ritual', cost, effect: expression, type, dt: dt.total, stats, failures, variant };
   }
 
-  const api = { versions, elements, executions, ranges, weaponRanges, rich, fromPlain, normalize, combinedDice, diceStats, cast };
+  // O acervo contém texto puro. Cada aprendizado cria uma cópia editável e independente.
+  function learn(entry, alternative, id, parse) {
+    if (alternative && !entry.alternative) throw new Error('Modalidade indisponível.');
+    const data = alternative ? { ...entry, ...entry.alternative } : entry;
+    const name = data.mode ? `${data.name} · ${data.mode}` : data.name;
+    const variants = Object.fromEntries(Object.entries(data.versions).map(([key, value]) =>
+      [key, { ...value, description: fromPlain(value.description) }]));
+    return normalize({ ...data, id, name, versions: variants, description: fromPlain(data.description),
+      notes: fromPlain(data.notes) }, parse);
+  }
+
+  const api = { versions, elements, executions, ranges, weaponRanges, rich, fromPlain, normalize, learn, combinedDice, diceStats, cast };
   if (node) module.exports = api;
   else window.LimiarRituais = api;
 })();

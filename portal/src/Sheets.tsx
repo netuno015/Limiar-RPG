@@ -5,6 +5,7 @@ import { useResource } from './useResource'
 import * as api from './api'
 import type { Campaign, Character } from './database'
 import { attrs, Bars, Icon, Modal, Pentagram, date, person } from './UI'
+import figure from '../../assent/vulto.webp?no-inline'
 
 const classes = ['Combatente', 'Especialista', 'Ocultista']
 export const myLibrary = async (owner: string) => {
@@ -43,20 +44,23 @@ export function Sheets() {
   if (order === 'nome') items.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   return (
     <div className="stack entrance">
-      <div className="row heading">
+      <div className="row heading landscape">
         <div>
-          <p className="overline">Boas-vindas, {typeof name === 'string' ? name : 'Agente'}</p>
-          <h1>Agentes</h1>
+          <h1 className="overline">Agentes</h1>
+          <h2>{characters.length ? 'Bem-vindo de volta' : 'Boas-vindas'}, {typeof name === 'string' ? name : 'Agente'}.</h2>
           <p className="sub">
             {characters.length} agente{characters.length === 1 ? '' : 's'} · {campaigns.length} campanha
             {campaigns.length === 1 ? '' : 's'}
           </p>
-        </div>
         {!!characters.length && (
+          <div className="actions">
           <Link className="button primary" to="/agentes/novo">
             <Icon name="plus" /> Novo agente
           </Link>
+          <Link className="button" to="/campanhas">Minhas campanhas</Link>
+          </div>
         )}
+        </div>
       </div>
       {!characters.length ? (
         <section className="welcome card">
@@ -112,11 +116,11 @@ export function Sheets() {
             {items.map((c) => {
               const a = person(c)
               return (
-                <article className="agent-card" key={c.id} style={tone(a.tone)}>
+                <article className="agent-card" key={c.id} data-job={a.job} style={tone(a.tone)}>
                   <div className="portrait">
-                    {a.avatar ? <img src={a.avatar} alt="" /> : <Icon name="seal" />}
+                    <img src={a.avatar || figure} className={a.avatar ? '' : 'silhouette'} alt="" loading="lazy" />
                     <div>
-                      <b className="badge">{a.job}</b>
+                      <b className="badge"><Icon name={a.job === 'Combatente' ? 'shield' : a.job === 'Especialista' ? 'target' : 'seal'} /> {a.job}</b>
                       <h2>{a.name}</h2>
                     </div>
                   </div>

@@ -6,7 +6,7 @@ const { createLimiarServer } = require('../server.cjs');
 
 async function main() {
   const project = path.join(__dirname, '..');
-  const harness = path.join(project, '.limiar', 'lighthouse-tools');
+  const harness = path.join(project, '.limiar', process.env.LIMIAR_AUDIT_DIR || 'lighthouse-tools');
   const modulePath = require.resolve('lighthouse', { paths: [harness, project] });
   const { default: lighthouse } = await import(pathToFileURL(modulePath));
   const { default: desktopConfig } = await import(pathToFileURL(path.join(path.dirname(modulePath), 'config', 'desktop-config.js')));
@@ -28,7 +28,7 @@ async function main() {
     const reports = [];
     for (const formFactor of ['mobile', 'desktop']) {
       const desktop = formFactor === 'desktop';
-      const result = await lighthouse(url, { port: chrome.port, logLevel: 'error', output: 'json', onlyCategories: ['performance', 'accessibility'], formFactor,
+      const result = await lighthouse(url, { port: chrome.port, logLevel: 'error', output: 'json', onlyCategories: ['performance', 'accessibility', 'best-practices'], formFactor,
         screenEmulation: { mobile: !desktop, width: desktop ? 1440 : 390, height: desktop ? 900 : 844, deviceScaleFactor: desktop ? 1 : 2, disabled: false },
         throttlingMethod: 'simulate', maxWaitForLoad: 22000 }, desktop ? desktopConfig : undefined);
       const { lhr } = result;

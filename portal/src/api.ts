@@ -3,6 +3,28 @@ import { isId } from './paths'
 import { defaults, type Action, type CampaignDoc } from './database'
 import type { Acceptance, Campaign, Character, Invite, Preview } from './database'
 
+type Appearance = { version: number; library: Record<string, unknown> }
+export async function appearance(owner: string, update?: Appearance): Promise<Appearance> {
+  const table = () => supabase().from('appearance_libraries')
+  const read = async () => {
+    const { data, error } = await table().select('library,version').eq('owner_id', owner).maybeSingle()
+    if (error) throw new Error('Não foi possível recuperar os temas da conta.')
+    return data ?? { version: 0, library: { default: null, characters: {}, saved: [] } }
+  }
+  if (!update) return read()
+  const { version, library } = update
+  // A primeira gravação compete pela chave primária. As seguintes exigem a versão lida.
+  const write = version === 0 ? table().insert({ owner_id: owner, library })
+    : table().update({ version: version + 1, library }).eq('owner_id', owner).eq('version', version)
+  const { data, error } = await write.select('version').maybeSingle()
+  if (error && error.code !== '23505') {
+    if (!navigator.onLine || error.message.includes('Failed to fetch')) throw new TypeError('Sem conexão.')
+    throw new Error('Não foi possível salvar os temas. Confira a conexão e o tamanho da biblioteca.')
+  }
+  if (!data) throw Object.assign(new Error('Conflito de versões'), { data: { current: await read() } })
+  return { version: data.version, library }
+}
+
 const messages: Record<string, string> = {
   PLAYER_LIMIT: 'Esta campanha já atingiu o limite de jogadores.',
   AGENT_LIMIT: 'Você atingiu o limite de agentes nesta campanha. Desvincule um agente para abrir uma vaga.',
@@ -35,6 +57,25 @@ export async function campaigns(id: string | null = null): Promise<Campaign[]> {
   const { data, error } = await supabase().rpc('campaign_overview', { p_id: id })
   if (error) throw error
   return (data || []).map((row) => ({ ...row, settings: cleanSettings(row.settings) }))
+}
+
+export async function playerNames(ids: string[]) {
+  const result = new Map<string, string[]>()
+  if (!ids.length) return result
+  const { data } = await supabase().from('campaign_members')
+    .select('campaign_id,user_id').eq('role', 'player').in('campaign_id', ids.slice(0, 40))
+  if (!data?.length) return result
+  const members = [...new Set(data.map(m => m.user_id))].slice(0, 100)
+  const names = await supabase().from('users').select('id,display_name').in('id', members)
+  const lookup = new Map(names.data?.map(row => [row.id, row.display_name]))
+  for (const row of data) {
+    const label = lookup.get(row.user_id)
+    if (!label) continue
+    const list = result.get(row.campaign_id) || []
+    if (list.length < 4) list.push(label)
+    result.set(row.campaign_id, list)
+  }
+  return result
 }
 function cleanSettings(input: unknown) {
   const valid =

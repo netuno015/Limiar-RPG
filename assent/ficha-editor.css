@@ -143,3 +143,44 @@ dialog:has(.catalog-form) { width: min(780px, calc(100% - 20px)); }
   #history-content .timed-roll { animation: none; }
   #history-content .timed-roll::after { animation-timing-function: steps(30); }
 }
+
+/* A consulta usa apenas o catálogo. Edições e favoritos ficam na ficha. */
+.catalog .section-row:has(.ritual-tools) { flex-wrap: wrap; }
+.catalog .ritual-tools { display:flex; gap:6px; flex-wrap:wrap; margin:0; }
+.ritual-tools .button { padding-inline:10px; }
+dialog:has(.grimoire) { width:min(860px, calc(100% - 24px)); max-height:94dvh; }
+.grimoire-search { display:grid; gap:10px; grid-template-columns:minmax(0,2fr) repeat(2,minmax(125px,1fr)); }
+.grimoire-search .field { grid-column:auto; min-width:0; }
+.grimoire [role=status] { margin-block:10px; }
+.grimoire-columns { display:grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap:16px; }
+.grimoire-list, .grimoire-page { height:clamp(275px, 94dvh - 215px, 610px); }
+.grimoire-list, .grimoire-text { overflow:auto; scrollbar-width:thin; scrollbar-color:var(--line) transparent; padding-right:6px; }
+.grimoire-list button { display:block; text-align:left; font:inherit; font-size:14px; color:var(--text); background:transparent; width:100%; border:1px solid var(--line); border-left:3px solid var(--element); border-radius:8px; margin-bottom:6px; padding:11px; cursor:pointer; overflow-wrap:anywhere; }
+.grimoire-list button:hover, .grimoire-list [aria-pressed=true] { background:color-mix(in srgb,var(--element) 11%, transparent); border-color:var(--element); }
+.grimoire-list button:focus-visible { outline-offset:-3px; }
+.grimoire-list small { display:block; margin-top:4px; color:var(--secondary); }
+.grimoire-page { display:grid; grid-template-rows:minmax(0,1fr) auto; gap:10px; }
+.grimoire-page:empty, .grimoire-list:empty { display:none; }
+.grimoire-page h3 { font:600 23px/1.25 var(--serif,Georgia,serif); margin:8px 0; }
+.grimoire-page p, .grimoire-page .catalog-rich { font-size:14px; line-height:1.5; }
+.grimoire-page .catalog-facts { margin:12px 0; font-size:13px; }
+.grimoire-page .catalog-facts dt { font-size:12px; }
+.grimoire-version { border-top:1px solid var(--line); margin-bottom:14px; }
+.grimoire-version h4 { display:flex; justify-content:space-between; margin:12px 0 7px; font-size:15px; }
+.grimoire-version h4 span { color:var(--accent); font-family:var(--mono); }
+.grimoire-version p { margin-top:6px; font-size:13px; }
+.grimoire-page .button { min-height:42px; }
+@media(max-width:640px) {
+  .grimoire-search { gap:6px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .grimoire-search .field:first-child { grid-column:1 / -1; }
+  .grimoire-columns { grid-template-columns:minmax(0,1fr); gap:10px; }
+  .grimoire-list { height:clamp(92px, 17dvh, 145px); }
+  .grimoire-list button { padding:7px 9px; font-size:13px; }
+  .grimoire-page { height:max(260px, 77dvh - 276px); }
+  .grimoire-page h3 { font-size:20px; }
+  dialog:has(.grimoire) .dialog-body { padding:10px; }
+  .grimoire .text-input { font-size:16px; }
+}
+
+.grimoire-category { font-size:12px; letter-spacing:.06em; font-weight:700; text-transform:uppercase; color:color-mix(in srgb, var(--element) 70%, white); }
+.grimoire-list button[aria-pressed="true"] b::after { content:"✓"; float:right; color:var(--element); }

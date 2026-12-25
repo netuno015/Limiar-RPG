@@ -17,19 +17,19 @@ const themes: Record<string, [string, string]> = {
   Abismo: ['#62e3ee', '#15498d'],
   Personalizado: ['#b398ff', '#51408c'],
 }
-async function image(file: File, icon: boolean) {
+export async function image(file: File, icon: boolean, limit = 80000) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)
     throw new Error('Use PNG, JPG ou WebP de até 8 MB.')
   const bitmap = await createImageBitmap(file)
   try {
-    const scale = Math.min(1, (icon ? 256 : 1920) / bitmap.width, (icon ? 256 : 1080) / bitmap.height)
+    const scale = Math.min(1, (icon ? limit < 80000 ? 192 : 256 : 1920) / bitmap.width, (icon ? limit < 80000 ? 192 : 256 : 1080) / bitmap.height)
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
     canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     for (const q of [0.89, 0.76, 0.6, 0.45, 0.3]) {
       const url = canvas.toDataURL('image/webp', q)
-      if (url.startsWith('data:image/webp;') && url.length <= (icon ? 80000 : 650000)) return url
+      if (url.startsWith('data:image/webp;') && url.length <= (icon ? limit : 650000)) return url
     }
     throw new Error('Escolha uma imagem menor ou com menos detalhes.')
   } finally {
@@ -397,6 +397,12 @@ export function CampaignWizard({
                   maxLength={1200}
                   onChange={(e) => change({ synopsis: e.target.value })}
                 />
+              </label>
+              <label>Próxima sessão (horário da mesa)
+                <input type="datetime-local" value={s.nextSession} onChange={e => change({ nextSession: e.target.value })} />
+              </label>
+              <label>Aviso do mestre para participantes
+                <textarea maxLength={1500} rows={2} value={s.announcement} onChange={e => change({ announcement: e.target.value })} />
               </label>
               <Description text={doc.description} change={(description) => update({ description })} />
             </>

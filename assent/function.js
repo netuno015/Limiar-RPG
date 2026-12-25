@@ -12,7 +12,7 @@
   const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
   const exampleId = 'ficha-de-exemplo';
-  const portrait = new URL('retrato.jpg', document.currentScript.src).href;
+  const portrait = new URL('silhueta.webp', document.currentScript.src).href;
   const icons = {
     book: '<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
     compare: '<path d="M3 7h17l-4-4m5 14H4l4 4"/>',
@@ -95,6 +95,32 @@
   let showTrainedOnly = false;
   let showFavoriteSkills = false;
   let inventoryFilter = { search: '', category: '', favorite: false };
+  // Manter a ordem de apresentação separada da ordem dos modificadores.
+  const inventoryViewKey = () => 'limiar-vista:' + JSON.stringify([portal?.owner || panelOwner, character.id]);
+  function inventoryView() {
+    try {
+      const data = JSON.parse(localStorage.getItem(inventoryViewKey()));
+      if (data && Array.isArray(data.order) && Array.isArray(data.images)) return data;
+    } catch { /* Preferências locais indisponíveis. */ }
+    return { order: [], images: [], grid: false };
+  }
+  function saveView(data) {
+    try { localStorage.setItem(inventoryViewKey(), JSON.stringify(data)); }
+    catch { toast('Sem espaço para salvar a preferência neste navegador.', true); }
+    renderInventory();
+  }
+  function moveCard(from, to) {
+    if (!from || !to || from === to || from.parentElement !== to.parentElement) return;
+    const items = Array.from(from.parentElement.querySelectorAll('[data-inventory-tag]'));
+    const target = items.indexOf(to);
+    if (target < 0) return;
+    items.splice(items.indexOf(from), 1);
+    items.splice(target, 0, from);
+    const view = inventoryView();
+    const tags = items.map(item => item.dataset.inventoryTag);
+    view.order = [...tags, ...view.order.filter(tag => !tags.includes(tag))].slice(0, 400);
+    saveView(view);
+  }
   let inventoryOpen;
   let panelOwner = 'local';
   let panelPrefs = panels.preferences(panelOwner);
@@ -347,13 +373,15 @@
     const reset = $('#reset-example');
     if (reset) reset.hidden = character.cloud || character.id !== exampleId;
     $('#character-title').textContent = identity.name;
-    $('#campaign-name').textContent = campaignFor()?.name || 'Vincular campanha';
+    $('#campaign-name').textContent = portal?.campaign || campaignFor()?.name || 'Vincular campanha';
     $('#account-avatar').textContent = Array.from((window.LimiarPlatform?.user?.name || state.profile).trim() || 'L')[0].toUpperCase();
     document.title = `${identity.name} — Limiar`;
+    $('#sheet').dataset.job = identity.class?.toLowerCase() || '';
     $('#identity-content').innerHTML = `<div class="identity-body">
       <div class="identity-profile"><button type="button" class="portrait" data-action="gallery" aria-label="Alterar retrato"><img src="${imageSource(identity.avatar)}" alt="Retrato de ${escapeHtml(identity.name)}"><span>${icon('image')}</span></button>
       <div><strong class="identity-name">${escapeHtml(identity.name)}</strong><span class="identity-class">${icon('spark')}${escapeHtml(identity.class || 'Sem classe')}</span></div></div>
       <dl class="identity-meta"><div><dt>Origem</dt><dd>${escapeHtml(identity.origin || '—')}</dd></div><div><dt>Jogador</dt><dd>${escapeHtml(identity.player || '—')}</dd></div></dl>
+      ${portal?.campaign || campaignFor()?.name ? `<small class="identity-campaign">${icon('map')} ${escapeHtml(portal?.campaign || campaignFor().name)}</small>` : ''}
     </div>`;
   }
 
@@ -362,9 +390,14 @@
   let chartFrame;
 
   function renderAttributes() {
+    function composition(key) {
+      const { base, manual, penalty, lines, total } = motor.attribute(character, key);
+      return escapeHtml([abilities[key], 'base ' + base, 'ajuste ' + manual, 'penalidade ' + penalty,
+        ...lines.map(line => line.group + ' ' + line.value), 'final ' + total].join(' · '));
+    }
     const values = motor.attributes(character);
     const highest = Math.max(...Object.values(values));
-    $('#attributes-content').innerHTML = `<div class="attribute-chart"><canvas aria-hidden="true"></canvas>${chartPoints.map(([key, x, y]) => `<button type="button" class="attribute-button${values[key] === highest ? ' strong' : ''}" data-modified="${values[key] !== character.attributes[key]}" style="left:${x * 100}%;top:${y * 100}%" data-action="roll-attribute" data-value="${key}" aria-label="Rolar ${abilities[key]}, valor ${values[key]}" title="${abilities[key]} · base ${character.attributes[key]} · final ${values[key]}"><b>${values[key]}</b><span class="attribute-label">${key}</span></button>`).join('')}</div><div class="attribute-scale"><small>Escala ${character.graphScale ? `fixa · ${character.graphScale}` : `dinâmica · ${Math.max(5, highest)}`}</small>${makeButton('Detalhar atributos', 'attributes-inspect', '', 'info')}</div>`;
+    $('#attributes-content').innerHTML = `<div class="attribute-chart"><canvas aria-hidden="true"></canvas>${chartPoints.map(([key, x, y]) => `<button type="button" class="attribute-button${values[key] === highest ? ' strong' : ''}" data-modified="${values[key] !== character.attributes[key]}" style="left:${x * 100}%;top:${y * 100}%" data-action="roll-attribute" data-value="${key}" aria-label="Rolar ${abilities[key]}, valor ${values[key]}" title="${composition(key)}"><b>${values[key]}</b><span class="attribute-label">${key}</span></button>`).join('')}</div><div class="attribute-scale"><small>Escala ${character.graphScale ? `fixa · ${character.graphScale}` : `dinâmica · ${Math.max(5, highest)}`}</small>${makeButton('Detalhar atributos', 'attributes-inspect', '', 'info')}</div>`;
     drawGraph();
   }
 
@@ -389,7 +422,7 @@
     const limit = character.graphScale || Math.max(5, ...Object.values(final));
     const values = chartPoints.map(([key]) => Math.min(1, final[key] / limit));
     const before = chartLast?.id === character.id ? chartLast.values : values;
-    const animate = appearance?.animate && appearance.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches && values.some((value, i) => value !== before[i]);
+    const animate = (!appearance || appearance.animate && appearance.motion) && !matchMedia('(prefers-reduced-motion: reduce)').matches && values.some((value, i) => value !== before[i]);
     const started = performance.now();
     function polygon(coords) {
       context.beginPath();
@@ -398,7 +431,7 @@
       context.closePath();
     }
     function frame(now) {
-      const time = animate ? Math.min(1, (now - started) / 220) : 1;
+      const time = animate ? Math.min(1, (now - started) * (appearance?.speed ?? 100) / 35000) : 1;
       const eased = 1 - (1 - time) ** 3;
       const shown = values.map((value, i) => before[i] + (value - before[i]) * eased);
       chartLast = { id: character.id, values: shown };
@@ -414,7 +447,11 @@
         context.beginPath(); context.moveTo(...center); context.lineTo(...point); context.stroke();
       }
       polygon(points.map((point, index) => projected(point, shown[index])));
-      context.fillStyle = appearance?.colors.graphFill || `rgb(${rgb})`;
+      const gradient = context.createLinearGradient(0, 0, 0, height);
+      gradient.addColorStop(0, appearance?.colors.graphIndicator || '#E0D5FF');
+      gradient.addColorStop(.74, appearance?.colors.graphFill || `rgb(${rgb})`);
+      gradient.addColorStop(1, 'transparent');
+      context.fillStyle = gradient;
       context.globalAlpha = appearance ? appearance.opacity / 100 : .21;
       context.fill();
       context.globalAlpha = appearance ? 1 : .79;
@@ -428,12 +465,13 @@
 
   function renderResources() {
     const resources = rules.resourceValues(character);
+    const old = Object.fromEntries($$('#resources-content .resource').map(node => [node.dataset.kind, Number(node.dataset.current)]));
     $('#resources-content').innerHTML = `<div class="resource-list">${Object.entries(resourceTypes).map(([key, [label, glyph]]) => {
       const { current, max } = resources[key];
       const canUndo = rules.historyTarget(character.resourceEvents, 'undo', key);
       const canRedo = rules.historyTarget(character.resourceEvents, 'redo', key);
       const step = (change, symbol) => `<button type="button" data-action="resource-step" data-value="${key}:${change}" aria-label="${change < 0 ? 'Diminuir' : 'Aumentar'} ${label} em ${Math.abs(change)}" title="${change > 0 ? '+' : ''}${change}">${icon(symbol)}</button>`;
-      return `<div class="resource ${key}${key === 'hp' && max && current / max <= .25 ? ' resource-critical' : ''}"><div class="resource-heading"><strong>${icon(glyph)}${label}${key === 'hp' && max && current / max <= .25 ? '<small>Crítico</small>' : ''}</strong><span class="resource-history">
+      return `<div data-kind="${key}" data-current="${current}" data-delta="${current > old[key] ? 'up' : current < old[key] ? 'down' : ''}" class="resource ${key}${key === 'hp' && max && current / max <= .25 ? ' resource-critical' : ''}"><div class="resource-heading"><strong>${icon(glyph)}${label}${key === 'hp' && max && current / max <= .25 ? '<small>Crítico</small>' : ''}</strong><small class="resource-percent">${max ? Math.round(current * 100 / max) : 0}%${key === 'determination' ? ' · ' + rules.combatBudget(character) + '/turno' : ''}</small><span class="resource-history">
         <button type="button" data-action="resource-undo" data-value="${key}" title="Desfazer ajuste" aria-label="Desfazer ajuste de ${label}" ${canUndo ? '' : 'disabled'}>${icon('undo')}</button>
         <button type="button" data-action="resource-redo" data-value="${key}" title="Refazer ajuste" aria-label="Refazer ajuste de ${label}" ${canRedo ? '' : 'disabled'}>${icon('redo')}</button>
       </span></div><div class="resource-bar"><div class="resource-fill" style="width:${max ? 100 * current / max : 0}%"></div>${step(-5, 'chevrons-left')}${step(-1, 'chevron-left')}
@@ -606,6 +644,13 @@
     return options.join('') + '<option value="custom">Outro valor…</option>';
   }
 
+  const skillIcons = {
+    acrobacia:'activity', adestramento:'heart', artes:'palette', atletismo:'trend', atualidades:'document',
+    ciencias:'pentagon', crime:'lock', diplomacia:'users', enganacao:'compare', fortitude:'shield',
+    furtividade:'eye', iniciativa:'bolt', intimidacao:'triangle', intuicao:'spark', investigacao:'list',
+    luta:'swords', medicina:'plus', ocultismo:'sigil', percepcao:'target', pilotagem:'settings', pontaria:'crosshair',
+    profissao:'bag', reflexos:'undo', religiao:'book', sobrevivencia:'map', tatica:'pin', tecnologia:'share', vontade:'check-circle',
+  };
   function renderSkills(committed = false) {
     // Uma atualização da mesa não deve interromper a digitação de um bônus.
     const focused = document.activeElement?.closest('#skill-rows tr');
@@ -632,8 +677,8 @@
       const [rankValue, label] = mechanics.trainingRank(training);
       const sources = character.skills[key].sources?.join(' · ') || 'Sem origem registrada';
       return `<tr data-rank="${rankValue}" data-skill-row="${key}">
-        <td class="roll-cell"><button class="roll-button" data-action="roll-skill" data-value="${key}" aria-label="${rollTitle}" title="${rollTitle}"${locked ? ' disabled' : ''}>${icon(locked ? 'lock' : 'die')}</button></td>
-        <td title="${escapeHtml(`${name} · ${sources}`)}">${name}<span class="skill-mark">${marks}</span>${skillEquipment(mechanics.skillIndex.get(key), calculation)}<button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><small class="skill-grade" data-grade>${label}</small></td><td>${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
+        <td class="roll-cell"><button class="roll-button" data-action="roll-skill" data-value="${key}" aria-label="${rollTitle}" title="${rollTitle}"${locked ? ' disabled' : ''}>${icon(skillIcons[key] || 'die')}</button></td>
+        <td title="${escapeHtml(`${name} · ${sources}`)}"><span class="skill-label">${name}</span><span class="skill-mark">${marks}</span>${skillEquipment(mechanics.skillIndex.get(key), calculation)}<button type="button" class="skill-star" data-action="skill-star" data-value="${key}" aria-label="Favoritar ${name}" aria-pressed="${character.skillFavorites?.includes(key) || false}">★</button><button type="button" data-action="skill-color" data-value="${key}" class="skill-color" title="Personalizar ${name}" aria-label="Personalizar cores de ${name}">${icon('palette')}</button><small class="skill-grade" data-grade>${label}</small></td><td class="skill-attr">${attr}</td><td data-bonus data-modifier="${grade}"><button type="button" class="skill-inspect" data-action="skill-inspect" data-value="${key}" aria-label="Detalhar bônus de ${name}" title="${escapeHtml(`${visual} · ${calculation.lines.map(({ label, value }) => `${label}: ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`)}">${bonus > 0 ? '+' : ''}${bonus}</button></td>
         <td><span class="training-picker">
           <select class="skill-number" title="${escapeHtml(sources)}" aria-label="Treino de ${name}" data-skill="${key}" data-part="training">${trainingOptions(training)}</select>
           <span aria-hidden="true">${trainingText(training)}</span></span></td>
@@ -648,6 +693,7 @@
     } else {
       $('#skill-rows').innerHTML = rows.join('') || '<tr><td colspan="6" class="skills-empty">Nenhuma perícia corresponde aos filtros.</td></tr>';
     }
+    window.LimiarPersonalizacao?.rows();
   }
 
   function updateSkill(input, value = input.value) {
@@ -690,10 +736,11 @@
     const inspect = $('.skill-inspect', row);
     inspect.textContent = `${bonus > 0 ? '+' : ''}${bonus}`;
     inspect.title = calculation.lines.map(({ label, value }) => `${label}: ${value}`).join(' · ');
+    window.LimiarPersonalizacao?.rows();
     roll.disabled = lock;
     roll.title = lock ? `${skill.name} requer treino` : `Rolar ${skill.name}`;
     roll.setAttribute('aria-label', roll.title);
-    roll.innerHTML = icon(lock ? 'lock' : 'die');
+    roll.innerHTML = icon(skillIcons[key] || 'die');
     skillRefreshPending = true;
     updateDefense();
     strikes.render();
@@ -749,9 +796,15 @@
     const list = items || records(type);
     if (!list.length) return emptyState(emptyLabel, '', entries[type].icon);
     if (type === 'inventory' || type === 'attacks') {
+      const view = inventoryView();
+      const position = new Map(view.order.map((tag, i) => [tag, i]));
+      const order = item => position.get(type + ':' + item.id) ?? Infinity;
       const opened = expandedInventory();
-      const host = { ...editorHost, smallButton };
-      const cards = list.map(item => panels.inventoryCard(host, type, item, type === 'attacks' ? 1 : itemStock(item),
+      const host = { ...editorHost, smallButton, thumbnail: tag => {
+        const image = view.images.find(row => Array.isArray(row) && row[0] === tag)?.[1];
+        return attackImage(image);
+      } };
+      const cards = [...list].sort((a,b) => order(a) - order(b)).map(item => panels.inventoryCard(host, type, item, type === 'attacks' ? 1 : itemStock(item),
         Object.hasOwn(character.combat.equipment, item.id), !items || opened.has(type + ':' + item.id), 'Ações de ' + item.name,
         type === 'inventory' && character.combat.activeItems?.includes(item.id)));
       return `<div class="entry-list">${cards.join('')}</div>`;
@@ -776,6 +829,7 @@
     if (tab === 'combate') {
       panel.innerHTML = `<div class="play-body"><h3 class="play-section-title">${icon('die')}<label for="dice-expression">Rolador de dados</label></h3>
         <form class="dice-form" id="dice-form"><input type="text" id="dice-expression" name="expression" value="${escapeHtml(diceInput)}" placeholder="Ex.: 2d20+5" maxlength="100" required autocomplete="off" spellcheck="false" aria-describedby="dice-error" aria-keyshortcuts="Alt+D"><button type="submit" class="button primary">${icon('die')}Rolar</button></form>
+        <div class="quick-dice" aria-label="Dados rápidos">${[4,6,8,10,12,20,100].map(n => makeButton('D' + n, 'dice-repeat', '1d' + n)).join('')}</div>
         <p id="dice-error" class="dice-error" role="alert" hidden></p><div class="action-row dice-favorites">${makeButton('Favoritar fórmula', 'dice-favorite', '', 'spark')}${state.diceFavorites.map((formula) => makeButton(formula, 'dice-repeat', formula)).join('')}</div>
         <section class="combat-automation" id="combat-automation" aria-label="Automação de combate"></section>
         <section id="attack-section" aria-label="Ataques de combate"></section></div>`;
@@ -789,13 +843,15 @@
         ${[['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="${embedded && key === 'notes' ? 20000 : 4000}">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
       return;
     }
-    panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div class="inventory-tools">${makeButton('Expandir todos', 'inventory-expand', 'open', 'plus')}${makeButton('Recolher todos', 'inventory-expand', 'close', 'minus')}</div><div id="inventory-cards"></div></div>`;
+    panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div class="inventory-tools">${makeButton(inventoryView().grid ? 'Ver lista' : 'Ver grade','inventory-view')}${makeButton('Expandir todos', 'inventory-expand', 'open', 'plus')}${makeButton('Recolher todos', 'inventory-expand', 'close', 'minus')}</div><div id="inventory-cards"></div></div>`;
     renderInventory();
   }
 
   function loadFor() { return motor.load(character); }
 
   function renderInventory() {
+    const view = inventoryView();
+    $('#inventory-cards').classList.toggle('inventory-grid', !!view.grid);
     const matches = (item) => (!inventoryFilter.category || String(item.category) === inventoryFilter.category) && (!inventoryFilter.favorite || item.favorite) && item.name.toLowerCase().includes(inventoryFilter.search.toLowerCase());
     const items = character.inventory.filter(matches);
     const weapons = character.attacks.filter(matches);
@@ -805,6 +861,40 @@
     const percentage = load.percent === null ? 'capacidade zero' : `${load.percent}%`;
     $('#inventory-cards').innerHTML = `<section class="load-panel" data-load="${load.status}" aria-label="Capacidade de inventário"><div class="section-row"><div><strong>Carga do inventário</strong><span class="load-amount">Carga ${load.used} / ${load.capacity} · ${percentage}</span></div><div class="action-row">${smallButton('Detalhar capacidade', 'load-inspect', '', 'info')}${makeButton('Ajustar carga', 'load')}</div></div><progress max="100" value="${meter}" aria-label="Ocupação do inventário" aria-valuetext="${percentage}"></progress><div class="section-row"><small>FOR final × 5 = ${load.base}${load.capacityBonus ? ` · Ajustes ${load.capacityBonus > 0 ? '+' : ''}${load.capacityBonus}` : ''}</small><b class="load-state">${status}</b></div>${load.overloaded ? `<p class="load-warning" role="status">Excede o limite em ${load.excess} ${load.excess === 1 ? 'espaço' : 'espaços'}. Penalidade de carga −${character.loadPenalty} nas perícias aplicáveis.</p>` : ''}</section><h4 class="inventory-heading">Equipamentos</h4>${renderEntries('inventory', 'Nenhum item encontrado', items)}<h4 class="inventory-heading">Armas</h4>${renderEntries('attacks', 'Nenhuma arma encontrada', weapons)}`;
   }
+
+  let dragging;
+  document.addEventListener('dragstart', event => {
+    dragging = event.target.closest('#inventory-cards [data-inventory-tag]');
+    if (dragging) event.dataTransfer.effectAllowed = 'move';
+  });
+  document.addEventListener('dragover', event => {
+    if (dragging && event.target.closest('[data-inventory-tag]')?.parentElement === dragging.parentElement) event.preventDefault();
+  });
+  document.addEventListener('drop', event => {
+    if (!dragging) return;
+    event.preventDefault();
+    moveCard(dragging, event.target.closest('[data-inventory-tag]'));
+    dragging = null;
+  });
+  document.addEventListener('dragend', () => { dragging = null; });
+  document.addEventListener('keydown', event => {
+    const card = event.target.closest('#inventory-cards [data-inventory-tag]');
+    if (!card || !event.altKey || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    moveCard(card, event.key === 'ArrowUp' ? card.previousElementSibling : card.nextElementSibling);
+    $$('#inventory-cards [data-inventory-tag]').find(node => node.dataset.inventoryTag === card.dataset.inventoryTag)?.querySelector('summary').focus();
+  });
+  document.addEventListener('change', async ({ target }) => {
+    if (!target.matches('[data-new-thumb]') || !target.files[0]) return;
+    const key = inventoryViewKey(), tag = target.dataset.newThumb;
+    try {
+      const image = await window.LimiarCriacao.cutImage(await window.LimiarCriacao.loadImage(target.files[0]), {}, 128);
+      if (key !== inventoryViewKey() || !target.isConnected) return;
+      const view = inventoryView();
+      view.images = [[tag, image], ...view.images.filter(row => row[0] !== tag)].slice(0, 200);
+      saveView(view);
+    } catch { toast('Não foi possível abrir essa miniatura.', true); }
+  });
 
   function renderCombatAutomation() {
     const region = $('#combat-automation');
@@ -1396,6 +1486,7 @@
     window.LimiarPlatform?.navigate(next, next === 'sheet' && state.liveSessions[character.id]?.platform);
     closeWizard?.(); closeWizard = null;
     page = next;
+    $('#module').dataset.page = next;
     $('#sheet').hidden = page !== 'sheet';
     $('#module').hidden = page === 'sheet';
     $$('.nav-item').forEach((button) => {
@@ -2250,6 +2341,7 @@
     'avatar-reset': () => { character.identity.avatar = ''; renderIdentity(); scheduleSave(); showGallery(); },
     'roll-attribute': (key) => rollInTable(abilities[key], { attribute: key }, { kind: 'attribute', value: key }),
     'roll-skill': rollSkill,
+    'skill-color': key => { if (mechanics.skillIndex.has(key)) window.LimiarPersonalizacao.open(key); },
     'skill-sort': () => choosePanelOption('Organizar perícias', 'order', panels.orders),
     'panel-option': setPanelOption,
     'skill-filter': () => { showTrainedOnly = !showTrainedOnly; renderSkills(); },
@@ -2269,6 +2361,17 @@
     'resource-settings': editResourceMax,
     'damage-profile': editDamageProfile,
     'catalog-edit': editCatalog,
+    'ritual-library': () => {
+      const agent = character;
+      catalog.openLibrary(editorHost, agent, (ritual) => {
+        if (agent !== character) throw new Error('Abra a biblioteca na ficha atual.');
+        if (agent.rituals.length >= 200) throw new Error('O limite de 200 rituais foi atingido.');
+        agent.rituals.push(ritual);
+        Object.assign(catalog.filters.rituals, { search: '', element: '', circle: '', favorite: false });
+        renderPlay();
+        scheduleSave();
+      });
+    },
     'catalog-category': (category) => { catalog.filters.abilities.category = category; renderPlay(); },
     'ritual-filter-favorite': () => { catalog.filters.rituals.favorite = !catalog.filters.rituals.favorite; renderPlay(); },
     'catalog-expand': (value) => { $$('#play-content [data-catalog-details]').forEach((entry) => { entry.open = value === 'true'; catalog.detailsOpen.set(entry.dataset.catalogDetails, entry.open); }); },
@@ -2324,6 +2427,8 @@
     'resolve-action': resolveEntry,
     'use-item': useInventoryItem,
     'inventory-favorites': () => { inventoryFilter.favorite = !inventoryFilter.favorite; renderPlay(); },
+    'inventory-view': () => { const view = inventoryView(); saveView({ ...view, grid: !view.grid }); renderPlay(); },
+    'inventory-thumb-reset': tag => { const view = inventoryView(); saveView({ ...view, images: view.images.filter(row => row[0] !== tag) }); },
     'inventory-expand': (value) => {
       for (const card of $$('#inventory-cards [data-inventory-tag]')) setInventoryOpen(card, value === 'open', true);
       if (inventoryOpen) rememberInventory();
@@ -2542,6 +2647,7 @@
     mountPortal(adapter, entry) {
       if (!embedded || portal) throw new Error('Editor indisponível.');
       portal = adapter;
+      window.LimiarPersonalizacao.connect(adapter.owner, adapter.appearance);
       if (!entry) return newAgent(adapter.exit);
       const agent = this.openCloud(entry);
       adapter.ready(portalData(agent));
@@ -2561,6 +2667,19 @@
       scheduleSave();
     },
     appearanceContext: () => ({ id: character.id, name: character.identity.name, accent: accents[character.accent][1] }),
+    appearanceSample(key) {
+      const skill = mechanics.skillIndex.get(key) || skills[0];
+      const total = motor.skill(character, skill.key).total;
+      const attrs = motor.attributes(character);
+      const resources = rules.resourceValues(character);
+      const percent = ({ current, max }) => max ? Math.min(100, 100 * current / max) : 0;
+      return { ...skill, total, grade: motor.modifierGrade(total)[0], favorite: character.skillFavorites?.includes(skill.key),
+        character: character.identity.name, attrValue: attrs[skill.attr], glyph: skillIcons[skill.key],
+        attrs: chartPoints.map(([key]) => attrs[key]), meters: [percent(resources.hp), percent(resources.determination), Math.min(100, loadFor().percent || 0)],
+        abilities: character.abilities[0]?.name, rituals: character.rituals[0]?.name, inventory: character.inventory[0]?.name,
+        attacks: character.combatAttacks?.[0]?.name || character.attacks[0]?.name, campaigns: portal?.campaign || campaignFor()?.name,
+        threats: portal ? '' : state.threats[0]?.name, history: campaignRolls()[0]?.label };
+    },
     redrawAppearance: drawGraph,
     campaigns: () => state.campaigns, localAgents: () => state.characters.filter((item) => !item.cloud),
     localProfile: () => handlers['local-profile'](), backup: () => handlers['local-backup'](), openLocal: openAgent, rerender: () => page === 'sheet' ? renderIdentity() : renderModule(),
@@ -2623,7 +2742,9 @@
     sync(); title.append(toggle);
   }
   $$('[data-icon]').forEach((node) => { node.innerHTML = icon(node.dataset.icon); });
-  renderAll();
+  // O portal monta a ficha correta em mountPortal. Não apresente o exemplo nesse intervalo.
+  if (!embedded) renderAll();
+  else $('#sheet').hidden = true;
   updateMobile();
   $('#sheet').removeAttribute('data-loading');
   if (!embedded) {

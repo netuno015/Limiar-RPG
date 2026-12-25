@@ -891,7 +891,7 @@
   });
   document.addEventListener('change', (event) => { if (event.target.name === 'campaign-role') { roleFilter = event.target.value; filterCards(); } });
   document.addEventListener('keydown', (event) => {
-    if (event.altKey && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { event.preventDefault(); control['global-search']().catch((error) => host.toast(error.message, true)); }
+    if ((event.altKey || event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { event.preventDefault(); control['global-search']().catch((error) => host.toast(error.message, true)); }
   });
   dlg.addEventListener('close', () => { if (!dlg.open) { privateView = null; dlg.replaceChildren(); if (!pendingLink?.creating) pendingLink = null; } });
   async function bootstrap() {

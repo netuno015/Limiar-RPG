@@ -6,12 +6,20 @@ import { inviteUrl } from './paths'
 import type { Action, Campaign, Invite, Threat } from './database'
 import { Art, Icon, Modal, Rich, background, date, safeImage } from './UI'
 import { CampaignWizard } from './CampaignWizard'
+import { Creature, ThreatFields } from './Bestiary'
 import { Picker } from './Sheets'
 import * as api from './api'
 
 export function Dashboard() {
   const user = useUser()
   const { value, fallback, refresh } = useResource(useCallback(() => api.campaigns(), []))
+  const [names, setNames] = useState(new Map<string, string[]>())
+  useEffect(() => {
+    if (!value) return
+    let live = true
+    void api.playerNames(value.map(c => c.id)).then(result => { if (live) setNames(result) }).catch(() => {})
+    return () => { live = false }
+  }, [value])
   const [filter, set] = useState('Todas'),
     [query, find] = useState(''),
     [menu, show] = useState<Campaign | null>(null)
@@ -114,7 +122,11 @@ export function Dashboard() {
                 <Icon name="users" /> Mestre · {c.gm_name}
               </p>
               <small>
-                {c.participants} participante(s) · {c.count} agente(s)
+                <span className="avatars">
+                  {[c.gm_name, ...(names.get(c.id) || [])].map((name, i) =>
+                    <b key={i} title={name} aria-label={name}>{Array.from(name)[0]?.toUpperCase()}</b>)}
+                </span>
+                {c.participants} participante{c.participants === 1 ? '' : 's'} · {c.count} agente{c.count === 1 ? '' : 's'}
               </small>
               <small>
                 Criada em {date(c.created_at, true)} · Atividade em {date(c.updated_at)}
@@ -230,6 +242,9 @@ function Detail({ id }: { id: string }) {
   const [threat, edit] = useState<Threat | null>(null)
   const inviteChanged = useRef(false)
   const { value, refresh, fallback } = useResource(useCallback(() => api.readCampaign(id), [id]))
+  useEffect(() => {
+    if (value?.gm_id === user.id && params.get('aba') === 'ameacas') select(3)
+  }, [value?.gm_id, user.id, params])
   useEffect(() => {
     if (location.state) navigate(location.pathname + location.search, { replace: true, state: null })
   }, [])
@@ -371,6 +386,8 @@ function Detail({ id }: { id: string }) {
           <div className="split">
             <div className="card">
               <h2>Visão geral</h2>
+              {s.nextSession && <p className="badge">Próxima sessão · {s.nextSession.replace('T',' às ')} (horário da mesa)</p>}
+              {s.announcement && <aside className="announcement"><h3>Aviso do mestre</h3><p className="prose">{s.announcement}</p></aside>}
               <Rich text={c.description || 'A campanha ainda não tem uma descrição.'} />
               <p className="sub">
                 Nível inicial {s.level} · NEX sugerido {s.nex}% · {s.resource}
@@ -547,11 +564,8 @@ function Detail({ id }: { id: string }) {
           </div>
           {!c.threats.length && <p>Cadastre criaturas e guarde as regras de encontro em segredo.</p>}
           {c.threats.map((t) => (
-            <div className="row member" key={t.id}>
-              <div>
-                <h3>{t.name}</h3>
-                <p className="prose">{t.details}</p>
-              </div>
+            <div className="bestiary stack" key={t.id}>
+              <Creature t={t} />
               <div className="actions">
                 <button onClick={() => edit(t)}>Editar</button>
                 <button
@@ -565,10 +579,11 @@ function Detail({ id }: { id: string }) {
             </div>
           ))}
           {threat && (
-            <Modal title={threat.id ? 'Editar ameaça' : 'Nova ameaça'} close={() => edit(null)}>
+            <Modal wide title={threat.id ? 'Editar ameaça' : 'Nova ameaça'} close={() => edit(null)}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
+                  if (threat.details.length > 12000 || e.currentTarget.querySelector('fieldset:disabled')) return
                   void run('threat', threat.id || null, 'Ameaça salva.', JSON.stringify(threat))
                 }}
               >
@@ -581,17 +596,9 @@ function Detail({ id }: { id: string }) {
                     onChange={(e) => edit({ ...threat, name: e.target.value })}
                   />
                 </label>
-                <label>
-                  Descrição, atributos e ataques
-                  <textarea
-                    rows={8}
-                    maxLength={12000}
-                    value={threat.details}
-                    onChange={(e) => edit({ ...threat, details: e.target.value })}
-                  />
-                </label>
+                <ThreatFields value={threat.details} update={details => edit(old => old && ({ ...old, details }))} />
                 {failure && <p role="alert">{failure}</p>}
-                <button className="primary" disabled={busy || !threat.name.trim()}>
+                <button className="primary" disabled={busy || !threat.name.trim() || threat.details.length > 12000}>
                   Salvar ameaça
                 </button>
               </form>

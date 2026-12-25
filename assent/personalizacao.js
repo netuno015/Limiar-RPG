@@ -3,14 +3,16 @@
 
   const themes = window.LimiarTemas;
   const host = window.LimiarHost;
-  const request = (options) => window.LimiarApi.api('platform/appearance', options);
+  const styles = window.LimiarEstilos;
+  let cloud;
+  const request = options => cloud ? cloud(options?.data) : window.LimiarApi.api('platform/appearance', options);
   const esc = host.esc;
   const copy = (value) => structuredClone(value);
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const $ = (selector, root = document) => root.querySelector(selector);
-  const keys = ['appearance', 'colors', 'wallpaper', 'opacity', 'effects', 'typography', 'interface', 'library', 'advanced'];
-  const tabs = ['Aparência', 'Cores', 'Wallpaper', 'Transparência', 'Efeitos', 'Tipografia', 'Interface', 'Meus temas', 'Avançado'];
-  const colorLabels = ['Principal', 'Secundária', 'Fundo do site', 'Fundo dos cards', 'Bordas', 'Botões', 'Ícones', 'Textos', 'Links', 'Vida', 'Determinação', 'Linhas do gráfico', 'Preenchimento do gráfico', 'Indicadores do gráfico', 'Destreinado', 'Treinado', 'Veterano', 'Expert', 'Barra de inventário', 'Cabeçalho', 'Sombras', 'Destaques', 'Brilho', 'Penalidade', 'Superior'];
+  const keys = ['appearance', 'colors', 'skills', 'wallpaper', 'opacity', 'effects', 'typography', 'interface', 'library', 'advanced'];
+  const tabs = ['Aparência', 'Cores', 'Cores das perícias', 'Wallpaper', 'Transparência', 'Efeitos', 'Tipografia', 'Interface', 'Meus temas', 'Avançado'];
+  const colorLabels = ['Principal', 'Secundária', 'Fundo do site', 'Fundo dos cards', 'Bordas', 'Botões', 'Ícones', 'Textos', 'Links', 'Vida', 'Determinação', 'Linhas do gráfico', 'Preenchimento do gráfico', 'Indicadores do gráfico', 'Destreinado', 'Treinado', 'Veterano', 'Expert', 'Barra de inventário', 'Cabeçalho', 'Sombras', 'Destaques', 'Brilho', 'Penalidade', 'Superior', 'Combatente', 'Especialista', 'Ocultista'];
   const opacityLabels = ['Fundo dos cards', 'Cabeçalho', 'Menu de navegação', 'Botões', 'Ícones decorativos', 'Bordas', 'Fundo dos formulários', 'Painéis laterais', 'Janelas modais', 'Sobreposição do wallpaper'];
   const root = document.documentElement;
   const wallpaper = document.createElement('div');
@@ -61,7 +63,10 @@
   function palette(node, theme) {
     for (const key of Object.keys(themes.colors)) {
       const name = `--theme-${kebab(key)}`;
-      if (theme) node.style.setProperty(name, theme.colors[key]); else node.style.removeProperty(name);
+      if (theme) {
+        const original = ['auto','individual'].includes(theme.skills.mode) && Object.values(themes.grades).includes(key);
+        node.style.setProperty(name, original ? themes.colors[key] : theme.colors[key]);
+      } else node.style.removeProperty(name);
     }
     for (const key of Object.keys(themes.defaults.opacity)) {
       const name = `--alpha-${key}`;
@@ -92,7 +97,7 @@
     if (theme) {
       root.dataset.limiarTheme = 'true';
       root.dataset.themeLayout = theme.layout.columns;
-      root.dataset.themeCompact = String(theme.layout.compact);
+      root.dataset.themeCompact = String(theme.layout.compact || theme.layout.density === 'compact');
       root.dataset.themeMotion = String(theme.effects.animations && !theme.effects.performance);
       root.dataset.themePerformance = String(theme.effects.performance);
       root.dataset.graphValues = String(theme.graph.showValues);
@@ -105,6 +110,9 @@
       for (const token of tokens) root.style.removeProperty(token);
     }
     paintWallpaper(wallpaper, theme?.wallpaper, theme?.opacity.overlay, theme?.effects.performance);
+    if (theme?.wallpaper.cover && theme.wallpaper.image) root.style.setProperty('--cover', `url("${theme.wallpaper.image}")`);
+    else root.style.removeProperty('--cover');
+    styles.apply(theme || themes.defaults);
     host.redrawAppearance();
   }
 
@@ -112,19 +120,29 @@
 
   async function sync() {
     const owner = account;
-    if (!owner || busy) return;
+    if (!owner || busy || loading) return;
     loading = true;
     updateControls();
     try {
       const data = pending ? await request({ method: 'PUT', data: { version, library } }) : await request();
       if (account !== owner) return;
       const untouched = session && !session.undo.length && !session.fieldEdit;
-      if (session && session.cloudVersion === version && equal(session.base, library)) { session.base = copy(data.library); session.cloudVersion = data.version; if (session.tab === 'library') showTab(); }
-      version = data.version; library = themes.validateLibrary(data.library); pending = false;
-      if (untouched && selected()) { session.draft = copy(selected()); showTab(); preview(); }
+      const safe = themes.validateLibrary(data.library);
+      if (session && session.cloudVersion === version && equal(session.base, library)) { session.base = copy(safe); session.cloudVersion = data.version; if (session.tab === 'library') showTab(); }
+      version = data.version; library = safe; pending = false;
+      if (untouched && selected()) {
+        session.draft = copy(selected());
+        session.target = Object.hasOwn(library.characters, session.id) ? 'character' : 'default';
+        $('#theme-target', dialog).value = session.target;
+        showTab(); preview();
+      }
       cache(); refresh();
     } catch (error) {
-      if (account !== owner || !error.data?.current || busy) return;
+      if (account !== owner || busy) return;
+      if (!error.data?.current) {
+        if (cloud) host.toast('Sem sincronização de temas. Usando as preferências disponíveis neste dispositivo.', true);
+        return;
+      }
       version = error.data.current.version;
       library = themes.validateLibrary(error.data.current.library); pending = false;
       cache(); refresh();
@@ -203,25 +221,28 @@
     const panels = {
       appearance: () => `<h3>Temas predefinidos</h3><div class="theme-presets">${themes.presets.map(({ name, theme }, index) => `<button type="button" data-preset="${index}">${thumbnail(index === 11 ? draft : theme)}<span>${name}</span></button>`).join('')}</div>`,
       colors: () => `<h3>Paleta</h3><p>Digite HEX, RGB ou HSL. Use HEX de 8 dígitos, RGBA ou HSLA para incluir transparência.</p><div class="theme-fields">${Object.keys(draft.colors).map((key, index) => colorField('colors', key, colorLabels[index])).join('')}</div>`,
+      skills: () => styles.skillPanel(session, range, check),
       wallpaper: () => wallpaperFields(),
       opacity: () => `<h3>Transparência</h3><div class="theme-fields">${rows('opacity', opacityLabels)}</div>`,
-      effects: () => `<h3>Efeitos da interface</h3><div class="theme-fields">${check('effects', 'glass', 'Efeito de vidro')}${check('effects', 'animations', 'Animações decorativas')}${range('effects', 'blur', 'Desfoque do vidro', ' px')}${range('effects', 'glow', 'Brilho dos destaques', ' px')}${check('effects', 'performance', 'Modo de desempenho')}</div><h3>Gráfico de atributos</h3><div class="theme-fields">${graph}</div>`,
-      typography: () => `<h3>Tipografia</h3><div class="theme-fields">${select('typography', 'family', 'Família tipográfica', [['system', 'Interface'], ['humanist', 'Humanista'], ['serif', 'Serifada'], ['mono', 'Monoespaçada']])}${range('typography', 'size', 'Tamanho do texto')}</div>`,
-      interface: () => `<h3>Disposição da ficha</h3><div class="theme-fields">${select('layout', 'columns', 'Largura dos painéis', [['balanced', 'Equilibrada'], ['skills', 'Mais espaço para perícias'], ['play', 'Mais espaço para ações']])}${range('layout', 'spacing', 'Espaçamento dos painéis')}${check('layout', 'compact', 'Densidade compacta')}</div>`,
+      effects: () => `<h3>Efeitos da interface</h3><div class="theme-fields">${check('effects', 'glass', 'Efeito de vidro')}${check('effects', 'animations', 'Animações decorativas')}${range('effects', 'blur', 'Desfoque do vidro', ' px')}${range('effects', 'glow', 'Brilho dos destaques', ' px')}${range('effects', 'speed', 'Velocidade das animações')}${check('effects','ambient','Iluminação ambiente')}${check('effects', 'performance', 'Modo de desempenho')}</div><h3>Gráfico de atributos</h3><div class="theme-fields">${graph}</div>`,
+      typography: () => styles.typography(session, range, select('typography', 'family', 'Família tipográfica', [['system', 'Interface'], ['humanist', 'Humanista'], ['serif', 'Serifada'], ['mono', 'Monoespaçada']]).replace('</select>', styles.fontOptions(draft.typography.family) + '</select>')),
+      interface: () => `<h3>Disposição da ficha</h3><div class="theme-fields">${select('layout', 'columns', 'Largura dos painéis', [['balanced', 'Equilibrada'], ['skills', 'Mais espaço para perícias'], ['play', 'Mais espaço para ações']])}${range('layout', 'spacing', 'Espaçamento dos painéis')}${select('layout','density','Densidade',[['comfortable','Confortável'],['compact','Compacto'],['immersive','Imersivo']])}${range('layout','radius','Arredondamento',' px')}${range('layout','thickness','Espessura das bordas',' px',{ step: .5 })}</div>`,
       library: () => libraryFields(),
-      advanced: () => `<h3>Importação e exportação</h3><p>Importar um JSON abre o tema na prévia. Confirme para guardar as alterações.</p><label class="theme-select"><span>Importar tema em JSON</span><input type="file" id="theme-json" accept="application/json,.json"></label><div class="theme-actions">${button('Exportar prévia em JSON', 'export')}${button('Restaurar padrão', 'reset')}</div>`,
+      advanced: () => `<h3>Importação e exportação</h3><p>Importar um JSON abre o tema na prévia. Confirme para guardar as alterações.</p><label class="theme-select"><span>Importar configurações (JSON)</span><input type="file" id="theme-json" accept="application/json,.json"></label><div class="theme-actions">${button('Exportar configurações', 'export')}${button('Restaurar padrão', 'reset')}</div>`,
     };
     pane.innerHTML = panels[tab]();
+    dialog.dataset.section = tab;
+    styles.renderSample(session, dialog);
   }
 
   function wallpaperFields() {
     return `<h3>Imagem de fundo</h3><label class="theme-select"><span>Escolher wallpaper (PNG, JPG ou WebP)</span><input type="file" id="theme-image" accept="image/jpeg,image/png,image/webp"></label><p>Até 10 MB. A imagem é compactada para no máximo 1920 × 1080.</p>${session.draft.wallpaper.image ? button('Remover wallpaper', 'remove-image') : ''}<div id="theme-crop"></div><div class="theme-fields">
       ${select('wallpaper', 'mode', 'Modo de exibição', [['cover', 'Preencher tela'], ['contain', 'Ajustar à tela'], ['center', 'Centralizar'], ['repeat', 'Repetir imagem'], ['original', 'Tamanho e proporção originais']])}
-      ${check('wallpaper', 'fixed', 'Fixar ao fundo da tela')}${range('wallpaper', 'x', 'Posição horizontal')}${range('wallpaper', 'y', 'Posição vertical')}${range('wallpaper', 'zoom', 'Zoom do wallpaper')}${range('wallpaper', 'brightness', 'Brilho da imagem')}${range('wallpaper', 'contrast', 'Contraste da imagem')}${range('wallpaper', 'saturation', 'Saturação')}${range('wallpaper', 'blur', 'Desfoque da imagem', ' px')}${range('wallpaper', 'opacity', 'Opacidade da imagem')}${range('wallpaper', 'darkness', 'Escurecimento')}${colorField('wallpaper', 'overlay', 'Sobreposição do wallpaper')}</div>`;
+      ${check('wallpaper','cover','Usar também como capa da identidade')}${check('wallpaper', 'fixed', 'Fixar ao fundo da tela')}${range('wallpaper', 'x', 'Posição horizontal')}${range('wallpaper', 'y', 'Posição vertical')}${range('wallpaper', 'zoom', 'Zoom do wallpaper')}${range('wallpaper', 'brightness', 'Brilho da imagem')}${range('wallpaper', 'contrast', 'Contraste da imagem')}${range('wallpaper', 'saturation', 'Saturação')}${range('wallpaper', 'blur', 'Desfoque da imagem', ' px')}${range('wallpaper', 'opacity', 'Opacidade da imagem')}${range('wallpaper', 'darkness', 'Escurecimento')}${colorField('wallpaper', 'overlay', 'Sobreposição do wallpaper')}</div>`;
   }
 
   function libraryFields() {
-    return `<h3>Meus temas</h3><p>Carregue um tema para editar ou vincule-o à ficha atual. Confirme em Aplicar alterações para guardar a biblioteca.</p><div class="theme-saved">${session.base.saved.map(({ id, name, theme }) => `<article data-theme-id="${id}">${thumbnail(theme)}<div><input type="text" class="theme-rename" value="${esc(name)}" maxlength="72" aria-label="Novo nome para ${esc(name)}"><div class="theme-actions">${button('Carregar', 'load')}${button('Usar nesta ficha', 'assign')}${button('Renomear', 'rename')}${button('Duplicar', 'duplicate')}${button('Excluir', 'delete')}</div></div></article>`).join('') || '<p>Você ainda não salvou temas.</p>'}</div>`;
+    return `<h3>Meus temas</h3><div class="theme-actions">${button('Aplicar somente neste personagem','apply-one')}${button('Aplicar em todos os personagens','apply-all')}</div><p>Carregue um tema para editar ou vincule-o à ficha atual. Confirme em Salvar personalização para guardar a biblioteca.</p><div class="theme-saved">${session.base.saved.map(({ id, name, theme }) => `<article data-theme-id="${id}">${thumbnail(theme)}<div><input type="text" class="theme-rename" value="${esc(name)}" maxlength="72" aria-label="Novo nome para ${esc(name)}"><div class="theme-actions">${button('Carregar', 'load')}${button('Usar nesta ficha', 'assign')}${button('Renomear', 'rename')}${button('Duplicar tema', 'duplicate')}${button('Excluir', 'delete')}</div></div></article>`).join('') || '<p>Você ainda não salvou temas.</p>'}</div>`;
   }
 
   function drawImage(source, canvas, crop) {
@@ -300,7 +321,7 @@
     changeDraft(() => theme); showTab(); message('Tema importado para a prévia.');
   }
 
-  function contrast(theme) {
+  function contrast(theme, ink, rowColor, alpha = 1) {
     const merge = (front, back, opacity = 1) => back.slice(0, 3).map((base, i) => front[i] * opacity * (front[3] ?? 1) + base * (1 - opacity * (front[3] ?? 1)));
     const lum = (rgb) => rgb.slice(0, 3).map((component) => component / 255).reduce((total, value, i) => total + [.2126, .7152, .0722][i] * (value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4), 0);
     const ratio = (front, back) => { const [a, b] = [lum(merge(front, back)), lum(back)].sort((left, right) => right - left); return (a + .05) / (b + .05); };
@@ -312,6 +333,13 @@
       const rgb = pixel.map((value) => Math.max(0, Math.min(255, ((grey + (value - grey) * wall.saturation / 100) * wall.brightness / 100 - 128) * wall.contrast / 100 + 128)));
       return merge(decode(wall.overlay), merge([0, 0, 0], merge(rgb, base, wall.opacity / 100), wall.darkness / 100), opacity.overlay / 100);
     }) : [base];
+    if (ink) {
+      const text = decode(ink); text[3] *= alpha;
+      return Math.min(...scene.map(background => {
+        const surface = merge(decode(colors.card), background, opacity.card / 100);
+        return ratio(text, rowColor ? merge(decode(rowColor), surface) : surface);
+      }));
+    }
     const surfaces = scene.flatMap((background) => [['card', 'card'], ['header', 'header'], ['header', 'nav'], ['button', 'button'], ['card', 'form'], ['card', 'sidebar'], ['card', 'modal']].map(([token, key]) => merge(decode(colors[token]), background, opacity[key] / 100)));
     return Math.min(...surfaces.map((surface) => ratio(decode(colors.text), surface)));
   }
@@ -338,6 +366,8 @@
     if (!session) return;
     const theme = session.draft;
     const target = $('.theme-preview', dialog);
+    const quick = $('[data-theme-field="skills.quick"]',dialog);
+    if (quick) quick.checked = theme.skills.quick;
     palette(target, theme);
     target.style.fontFamily = themes.fonts[theme.typography.family];
     target.style.fontSize = `${13 * theme.typography.size / 100}px`;
@@ -348,7 +378,15 @@
     const [fill, outline] = $('.theme-preview-graph', target).querySelectorAll('polygon');
     fill.style.fillOpacity = theme.graph.opacity / 100;
     outline.style.strokeWidth = theme.graph.width;
-    const score = contrast(theme);
+    styles.renderSample(session, target);
+    let score = contrast(theme);
+    if (['skills', 'typography'].includes(session.tab)) {
+      const color = styles.currentColor(session);
+      const row = themes.skillStyle(theme, session.skill, host.appearanceSample(session.skill).grade);
+      const bg = session.tab === 'skills' ? row.background : null;
+      const alpha = session.tab === 'typography' ? (theme.typography.regions[session.region]?.opacity ?? 100) / 100 : 1;
+      score = contrast(theme, color, bg, alpha);
+    }
     const notice = $('#theme-contrast', dialog);
     notice.dataset.warning = String(score < 4.5);
     notice.textContent = score < 4.5 ? `Contraste estimado baixo (${score.toFixed(1)}:1).` : `Contraste estimado ${score.toFixed(1)}:1.`;
@@ -417,18 +455,19 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   }
 
-  function open() {
+  function open(skill) {
     if (dialog.open) return;
     const { id, name, accent } = context();
     const initial = selected() || themes.validate({ colors: { primary: accent, graphLine: accent, graphFill: accent, graphIndicator: accent } });
     wallpaperSample = [];
-    session = { id, undo: [], redo: [], draft: copy(initial), base: copy(library), cloudVersion: version, tab: 'appearance', target: Object.hasOwn(library.characters, id) ? 'character' : 'default', association: null };
+    session = { id, skill: skill || 'luta', region: 'name', rank: 'trained', part: 'bonus', layer: skill || initial.skills.mode === 'individual' ? 'individual' : 'grade', undo: [], redo: [], draft: copy(initial), base: copy(library), cloudVersion: version, tab: skill ? 'skills' : 'appearance', target: Object.hasOwn(library.characters, id) ? 'character' : 'default', association: null };
     dialog.innerHTML = `<header class="appearance-head"><div><h2 id="appearance-heading">Personalização</h2><p>${esc(name)}</p></div>${button('Fechar', 'cancel')}</header>
       <div class="appearance-tabs" role="tablist" aria-label="Seções de personalização">${keys.map((key, i) => `<button type="button" role="tab" data-tab="${key}" id="appearance-tab-${key}" aria-controls="appearance-pane">${tabs[i]}</button>`).join('')}</div>
-      <div class="appearance-body"><div role="tabpanel" id="appearance-pane"></div><aside class="appearance-aside" aria-label="Prévia em tempo real"><h3>Prévia da ficha</h3><div class="theme-preview"><div class="theme-wallpaper" hidden></div><div class="theme-preview-head">${host.icon('pentagon')}<strong>${esc(name)}</strong></div><div class="theme-preview-card"><strong>Atributos</strong><svg class="theme-preview-graph" viewBox="0 0 180 110" aria-label="Gráfico de atributos"><path d="M90 10L147 43 125 99 55 99 33 43Z M90 24L130 47 115 85 65 85 50 47Z M90 38L112 50 103 72 77 72 68 50Z M90 10V59L147 43M90 59L125 99M90 59L55 99M90 59L33 43"/><polygon points="90,18 125,49 109,81 57,95 52,46"/><polygon points="90,18 125,49 109,81 57,95 52,46"/><circle cx="90" cy="18" r="9"/><text x="90" y="21">3</text></svg><div class="theme-preview-meters"><span>Vida<i></i></span><span>Determinação<i></i></span><span>Carga<i></i></span></div><div class="theme-preview-ranks"><span>+0</span><span>+5</span><span>+10</span><span>+15</span></div><span class="theme-preview-button">Rolar perícia</span></div></div><div class="theme-contrast"><span id="theme-contrast" role="status"></span>${button('Corrigir contraste', 'contrast')}</div></aside></div>
-      <footer class="appearance-footer"><p id="theme-message" role="status"></p><div class="theme-actions"><label class="theme-target">Aplicar como <select id="theme-target"><option value="default">Tema padrão</option><option value="character">Tema desta ficha</option></select></label><label class="theme-name" hidden><span>Nome do novo tema</span><input type="text" id="theme-new-name" maxlength="72"></label></div><div class="theme-actions">${button('Desfazer', 'undo')}${button('Refazer', 'redo')}${button('Restaurar padrão', 'reset')}${button('Cancelar', 'cancel')}${button('Salvar como novo tema', 'save')}${button('Aplicar alterações', 'apply', true)}</div></footer>`;
+      <div class="appearance-body"><div role="tabpanel" id="appearance-pane"></div><aside class="appearance-aside" aria-label="Prévia em tempo real"><h3>Prévia da ficha</h3><div class="theme-preview"><div class="theme-wallpaper" hidden></div><div class="theme-preview-head">${host.icon('pentagon')}<strong>${esc(name)}</strong></div><div class="style-sample"></div><div class="theme-preview-card"><strong>Atributos</strong><svg class="theme-preview-graph" viewBox="0 0 180 110" aria-label="Gráfico de atributos"><path d="M90 10L147 43 125 99 55 99 33 43Z M90 24L130 47 115 85 65 85 50 47Z M90 38L112 50 103 72 77 72 68 50Z M90 10V59L147 43M90 59L125 99M90 59L55 99M90 59L33 43"/><polygon points="90,18 125,49 109,81 57,95 52,46"/><polygon points="90,18 125,49 109,81 57,95 52,46"/><circle cx="90" cy="18" r="9"/><text x="90" y="21">3</text></svg><div class="theme-preview-meters"><span>Vida<i></i></span><span>Determinação<i></i></span><span>Carga<i></i></span></div><div class="theme-preview-ranks"><span>+0</span><span>+5</span><span>+10</span><span>+15</span></div><span class="theme-preview-button">Rolar perícia</span></div></div><div class="theme-contrast"><span id="theme-contrast" role="status"></span>${button('Corrigir contraste', 'contrast')}</div></aside></div>
+      <footer class="appearance-footer"><p id="theme-message" role="status"></p><div class="theme-actions"><label class="theme-target">Aplicar como <select id="theme-target"><option value="default">Tema padrão</option><option value="character">Aplicar somente neste personagem</option><option value="all">Aplicar em todos os personagens</option></select></label><label class="theme-name" hidden><span>Nome do novo tema</span><input type="text" id="theme-new-name" maxlength="72"></label></div><div class="theme-actions">${button('Desfazer alterações', 'undo')}${button('Refazer', 'redo')}${button('Restaurar padrão', 'reset')}${button('Cancelar', 'cancel')}${button('Salvar como tema', 'save')}${button('Salvar personalização', 'apply', true)}</div></footer>`;
     $('#theme-target', dialog).value = session.target;
     showTab(); preview(); refresh(); updateControls(); dialog.showModal();
+    if (skill) $('#appearance-tab-skills', dialog).scrollIntoView({ block: 'nearest', inline: 'center' });
   }
 
   function close() {
@@ -443,10 +482,29 @@
   async function handle(action, target) {
     if (busy || !session) return;
     message();
+    if (action === 'apply-one' || action === 'apply-all') {
+      if (loading) return;
+      session.target = action === 'apply-one' ? 'character' : 'all';
+      $('#theme-target', dialog).value = session.target;
+      action = 'apply';
+    }
     if (action === 'cancel') { close(); return; }
+    if (action === 'delete' && !confirm('Excluir este tema da biblioteca? As fichas que já usam o tema manterão a aparência.')) return;
     if (action === 'undo' || action === 'redo') { restore(action); return; }
     if (action === 'export') { download(); return; }
-    if (action === 'contrast') { correctContrast(); return; }
+    if (action === 'contrast') {
+      if (['skills','typography'].includes(session.tab)) {
+        const row = themes.skillStyle(session.draft, session.skill, host.appearanceSample(session.skill).grade);
+        const bg = session.tab === 'skills' ? row.background : null;
+        const ink = contrast(session.draft,'#FFFFFF',bg) >= contrast(session.draft,'#08080D',bg) ? '#FFFFFF' : '#08080D';
+        changeDraft(d => {
+          if (session.tab === 'typography') (d.typography.regions[session.region] ??= {}).opacity = 100;
+          styles.setColor(session,d,ink);
+        });
+        showTab(); return;
+      }
+      correctContrast(); return;
+    }
     if (action === 'reset') { changeDraft(() => copy(themes.defaults)); session.association = null; showTab(); return; }
     if (action === 'remove-image') {
       session.source?.close(); session.source = undefined;
@@ -474,7 +532,10 @@
         next.characters[session.id] = theme && equal(theme.theme, session.draft) ? theme.id : session.draft;
       } else {
         next.default = session.draft;
-        delete next.characters[session.id];
+        if (session.target === 'all') {
+          if (Object.keys(next.characters).length && !confirm('Substituir também os temas individuais de todas as fichas? Os temas salvos continuarão na biblioteca.')) return;
+          next.characters = {};
+        } else delete next.characters[session.id];
       }
       if (await commit(next)) close();
       return;
@@ -523,8 +584,16 @@
     if (input.type === 'range') $('output', input.closest('label')).textContent = `${value}${input.dataset.unit}`;
     if (!session.fieldEdit || session.fieldEdit.input !== input) session.fieldEdit = { input, from: snapshot() };
     session.draft[group][key] = value;
+    if (group === 'layout' && key === 'density') session.draft.layout.compact = false;
+    if (group === 'colors' && Object.values(themes.grades).includes(key)) styles.promote(session.draft, 'grade');
     preview(); refresh();
   }
+
+  styles.connect(dialog, {
+    get: () => busy ? null : session, change: changeDraft, draw: showTab, message,
+    preview: () => { preview(); refresh(); },
+    start(input) { if (session.fieldEdit?.input !== input) session.fieldEdit = { input, from: snapshot() }; },
+  });
 
   dialog.addEventListener('input', ({ target }) => {
     if (!session || busy) return;
@@ -547,7 +616,7 @@
     if (!session || busy) return;
     const control = event.target.closest('button');
     if (!control) return;
-    if (control.dataset.tab) { session.tab = control.dataset.tab; showTab(); if (session.tab === 'wallpaper') cropFields(); return; }
+    if (control.dataset.tab) { session.tab = control.dataset.tab; showTab(); $('.appearance-body', dialog).scrollTop = 0; preview(); if (session.tab === 'wallpaper') cropFields(); return; }
     if (control.dataset.preset !== undefined) {
       const preset = themes.presets[Number(control.dataset.preset)];
       if (preset?.name !== 'Personalizado') { changeDraft(() => copy(preset.theme)); showTab(); }
@@ -565,11 +634,13 @@
     const tab = $(`#appearance-tab-${keys[next]}`, dialog); tab.click(); tab.focus();
   });
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); if (!busy) close(); });
-  window.addEventListener('limiar-account', ({ detail }) => {
+  function connect(detail, adapter) {
+    cloud = adapter;
     if (detail === account) return;
     close(); account = detail; loading = false; readCache(); refresh(); reloading = sync();
-  });
+  }
+  window.addEventListener('limiar-account', ({ detail }) => { if (!cloud) connect(detail); });
   window.addEventListener('online', () => { reloading = sync(); });
   readCache(); refresh();
-  window.LimiarPersonalizacao = { open, refresh, graph: () => applied ? { ...applied.graph, colors: applied.colors, motion: applied.effects.animations && !applied.effects.performance, performance: applied.effects.performance } : null };
+  window.LimiarPersonalizacao = { open, refresh, connect: (owner, adapter) => connect('portal-' + owner, adapter), rows: () => styles.rows(applied || themes.defaults), graph: () => applied ? { ...applied.graph, colors: applied.colors, motion: applied.effects.animations && !applied.effects.performance, performance: applied.effects.performance, speed: applied.effects.speed } : null };
 })();

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
-import defaults from './vite.config.mjs'
+import defaults, { sharedModules } from './vite.config.mjs'
 
 // A URL e a chave publicável identificam o cliente. A autorização é feita pelo PostgreSQL.
 export default {
   ...defaults,
   base: '/Limiar-RPG/conta/',
   // Mantenha o nome estável no Git e invalide o cache do navegador a cada mudança.
-  plugins: [{
+  plugins: [sharedModules('/Limiar-RPG/assent/'), {
     name: 'limiar-pages-assets',
     apply: 'build',
     transformIndexHtml(html, { bundle }) {
@@ -18,6 +18,7 @@ export default {
       const styleVersion = createHash('sha256').update(styles.source).digest('hex').slice(0, 16)
       return html.replace('assets/portal.js"', `assets/portal.js?v=${version}"`)
         .replace('assets/index.css"', `assets/index.css?v=${styleVersion}"`)
+        .replace('/editor/assent/fontes.css', '/Limiar-RPG/assent/fontes.css')
         .replace(' http://localhost:* http://127.0.0.1:*', '')
     }
   }],

@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom'
-import { Guard, Logout, Login, Confirmation, SessionProvider } from './auth'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
+import { Guard, Login, Confirmation, SessionProvider } from './auth'
 import { Dashboard, CampaignPage } from './Campaigns'
 import { CreateCampaign } from './CampaignWizard'
 import { Invitation } from './Invitation'
@@ -9,9 +9,11 @@ import { Editor } from './Editor'
 import { base, portalUrl } from './paths'
 import { readReturn, isReturnFragment } from './return'
 import { supabase } from './supabase'
-import emblem from '../../assent/limiar.webp?no-inline'
-import wordmark from '../../assent/limiar.svg?no-inline'
+import { Brand, Frame, Rules } from './Navigation'
+import { Bestiary } from './Bestiary'
 import './style.css'
+import '../../assent/tokens.css'
+import './design.css'
 
 const authReturn = readReturn()
 // Dois e-mails abertos na mesma aba podem diferir só pelo fragmento.
@@ -19,17 +21,6 @@ const authReturn = readReturn()
 window.addEventListener('hashchange', () => {
   if (isReturnFragment(window.location)) window.location.reload()
 })
-
-function Frame() {
-  return <>
-    <nav aria-label="Navegação principal">
-      <NavLink to="/agentes">Agentes</NavLink>
-      <NavLink to="/campanhas">Campanhas</NavLink>
-      <Logout />
-    </nav>
-    <Outlet />
-  </>
-}
 
 function Portal() {
   try { portalUrl(); supabase() }
@@ -43,6 +34,8 @@ function Portal() {
       <Route element={<Guard />}>
         <Route element={<Frame />}>
           <Route path="/" element={<Navigate to="/agentes" replace />} />
+          <Route path="/regras" element={<Rules />} />
+          <Route path="/ameacas" element={<Bestiary />} />
           <Route path="/agentes" element={<Sheets />} />
           <Route path="/agentes/novo" element={<Editor />} />
           <Route path="/dashboard" element={<Navigate to="/campanhas" replace />} />
@@ -63,10 +56,7 @@ function Portal() {
 
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter basename={base || '/'}>
-    <header><Link className="brand" to="/" aria-label="Limiar RPG">
-      <img className="brand-mark" src={emblem} alt="" width="84" height="84" />
-      <span><img className="brand-name" src={wordmark} alt="LIMIAR" width="168" height="45" /><small>RPG</small></span>
-    </Link></header>
+    <header className="guest"><Brand /></header>
     <main><Portal />
       {base === '/Limiar-RPG/conta' && <a className="local" href="/Limiar-RPG/?local=1">Abrir editor de fichas locais</a>}
     </main>

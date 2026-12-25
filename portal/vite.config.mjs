@@ -4,14 +4,16 @@ import { fileURLToPath } from 'node:url'
 // O Pages usa o editor da raiz. Os demais builds levam uma cópia dos mesmos
 // arquivos públicos, sem incluir dados locais, o servidor Node ou segredos.
 const files = new Map([['editor/index.html', new URL('../index.html', import.meta.url)]])
-for (const folder of ['assent', 'assent/aba']) {
+for (const folder of ['assent', 'assent/aba', 'assent/fontes']) {
   const root = new URL('../' + folder + '/', import.meta.url)
   for (const file of readdirSync(root)) {
-    if (/^[\w.-]+\.(js|css|svg|jpg|webp|ico|png)$/.test(file))
+    if (/^[\w.-]+\.(js|css|svg|jpg|webp|ico|png|woff2)$/.test(file) || file === 'LICENCAS.txt')
       files.set('editor/' + folder + '/' + file, new URL(file, root))
   }
 }
 const mime = {
+  woff2: 'font/woff2',
+  txt: 'text/plain',
   html: 'text/html',
   js: 'text/javascript',
   css: 'text/css',
@@ -21,6 +23,18 @@ const mime = {
   ico: 'image/x-icon',
   png: 'image/png',
 }
+// Estes módulos também rodam no Node. Carregar a distribuição do navegador
+// evita uma segunda cópia das regras e mantém o mesmo registro de perícias.
+export function sharedModules(folder) {
+  return {
+    name: 'limiar-shared-modules',
+    transformIndexHtml() {
+      return ['mecanicas', 'temas', 'progressao', 'classes'].map(name => ({
+        tag: 'script', attrs: { src: folder + name + '.js?v=estilos-1' }, injectTo: 'head',
+      }))
+    },
+  }
+}
 export default {
   publicDir: '../assent/aba',
   server: {
@@ -29,6 +43,7 @@ export default {
     },
   },
   plugins: [
+    sharedModules('/editor/assent/'),
     {
       name: 'limiar-editor',
       configureServer(server) {

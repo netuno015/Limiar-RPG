@@ -342,7 +342,7 @@
     session = undefined;
     sheet = record;
     const instance = record.instance;
-    const tools = `${button('Modo compacto', 'compact')}${button('Tela cheia', 'fullscreen')}${instance ? button('Revelar criatura', 'reveal', instance.id, 'primary') : `${button('Editar', 'edit', record.id, 'primary')}${button('Exportar JSON', 'export', record.id)}`}`;
+    const tools = `${button('Apresentar criatura', 'present')}${button('Modo compacto', 'compact')}${button('Tela cheia', 'fullscreen')}${instance ? button('Revelar criatura', 'reveal', instance.id, 'primary') : `${button('Editar', 'edit', record.id, 'primary')}${button('Exportar JSON', 'export', record.id)}`}`;
     shell(instance?.name || record.data.name, `<div class="action-row creature-sheet-tools">${tools}</div>${creatureSheet(record.data, { instance, scale: currentCampaign()?.settings?.metersPerSquare || 1.5 })}`, 'inspector');
   }
   async function openInstance(campaignId, id) {
@@ -457,6 +457,23 @@
     },
     'image-remove': (path) => { write(session.draft, path, ''); if (path === 'image') session.draft.thumb = ''; renderEditorSection(); pending(); },
     'all-skills': () => { showSkills = !showSkills; show(sheet); },
+    present: () => {
+      const hero = $('.creature-hero', sheetDialog);
+      if (!hero) return;
+      const scene = document.createElement('dialog');
+      scene.className = 'creature-stage';
+      const image = $('.creature-image, .creature-mark', hero)?.cloneNode(true);
+      const name = document.createElement('h2');
+      name.textContent = $('h3', hero).textContent;
+      const exit = document.createElement('button');
+      exit.className = 'button'; exit.textContent = 'Fechar apresentação';
+      exit.addEventListener('click', () => scene.close());
+      if (image) scene.append(image);
+      scene.append(name, exit);
+      document.body.append(scene);
+      scene.addEventListener('close', () => scene.remove(), { once: true });
+      scene.showModal();
+    },
     compact: () => sheetDialog.classList.toggle('compact'),
     fullscreen: () => document.fullscreenElement ? document.exitFullscreen() : sheetDialog.requestFullscreen(),
     health: chooseHealth,

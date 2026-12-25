@@ -1,0 +1,57 @@
+@font-face { font-family: 'Inter'; font-weight: 100 900; font-display: swap; src: url('./fontes/inter.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 400; font-display: swap; src: url('./fontes/poppins.woff2') format('woff2'); }
+@font-face { font-family: 'Montserrat'; font-weight: 100 900; font-display: swap; src: url('./fontes/montserrat.woff2') format('woff2'); }
+@font-face { font-family: 'Roboto'; font-weight: 100 900; font-display: swap; src: url('./fontes/roboto.woff2') format('woff2'); }
+@font-face { font-family: 'Outfit'; font-weight: 100 900; font-display: swap; src: url('./fontes/outfit.woff2') format('woff2'); }
+@font-face { font-family: 'Manrope'; font-weight: 200 800; font-display: swap; src: url('./fontes/manrope.woff2') format('woff2'); }
+@font-face { font-family: 'Urbanist'; font-weight: 100 900; font-display: swap; src: url('./fontes/urbanist.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 200 1000; font-display: swap; src: url('./fontes/nunito.woff2') format('woff2'); }
+@font-face { font-family: 'DM Sans'; font-weight: 100 1000; font-display: swap; src: url('./fontes/dm-sans.woff2') format('woff2'); }
+@font-face { font-family: 'Plus Jakarta Sans'; font-weight: 200 800; font-display: swap; src: url('./fontes/plus-jakarta-sans.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel'; font-weight: 400 900; font-display: swap; src: url('./fontes/cinzel.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel Decorative'; font-weight: 400; font-display: swap; src: url('./fontes/cinzel-decorative.woff2') format('woff2'); }
+@font-face { font-family: 'MedievalSharp'; font-weight: 400; font-display: swap; src: url('./fontes/medievalsharp.woff2') format('woff2'); }
+@font-face { font-family: 'UnifrakturMaguntia'; font-weight: 400; font-display: swap; src: url('./fontes/unifrakturmaguntia.woff2') format('woff2'); }
+@font-face { font-family: 'UnifrakturCook'; font-weight: 700; font-display: swap; src: url('./fontes/unifrakturcook.woff2') format('woff2'); }
+@font-face { font-family: 'Pirata One'; font-weight: 400; font-display: swap; src: url('./fontes/pirata-one.woff2') format('woff2'); }
+@font-face { font-family: 'New Rocker'; font-weight: 400; font-display: swap; src: url('./fontes/new-rocker.woff2') format('woff2'); }
+@font-face { font-family: 'Metal Mania'; font-weight: 400; font-display: swap; src: url('./fontes/metal-mania.woff2') format('woff2'); }
+@font-face { font-family: 'Cormorant Garamond'; font-weight: 300 700; font-display: swap; src: url('./fontes/cormorant-garamond.woff2') format('woff2'); }
+@font-face { font-family: 'Almendra'; font-weight: 400; font-display: swap; src: url('./fontes/almendra.woff2') format('woff2'); }
+@font-face { font-family: 'Creepster'; font-weight: 400; font-display: swap; src: url('./fontes/creepster.woff2') format('woff2'); }
+@font-face { font-family: 'Nosifer'; font-weight: 400; font-display: swap; src: url('./fontes/nosifer.woff2') format('woff2'); }
+@font-face { font-family: 'Eater'; font-weight: 400; font-display: swap; src: url('./fontes/eater.woff2') format('woff2'); }
+@font-face { font-family: 'Butcherman'; font-weight: 400; font-display: swap; src: url('./fontes/butcherman.woff2') format('woff2'); }
+@font-face { font-family: 'Rubik Glitch'; font-weight: 400; font-display: swap; src: url('./fontes/rubik-glitch.woff2') format('woff2'); }
+@font-face { font-family: 'Special Elite'; font-weight: 400; font-display: swap; src: url('./fontes/special-elite.woff2') format('woff2'); }
+@font-face { font-family: 'Frijole'; font-weight: 400; font-display: swap; src: url('./fontes/frijole.woff2') format('woff2'); }
+@font-face { font-family: 'Lacquer'; font-weight: 400; font-display: swap; src: url('./fontes/lacquer.woff2') format('woff2'); }
+@font-face { font-family: 'Freckle Face'; font-weight: 400; font-display: swap; src: url('./fontes/freckle-face.woff2') format('woff2'); }
+@font-face { font-family: 'Orbitron'; font-weight: 400 900; font-display: swap; src: url('./fontes/orbitron.woff2') format('woff2'); }
+@font-face { font-family: 'Rajdhani'; font-weight: 400; font-display: swap; src: url('./fontes/rajdhani.woff2') format('woff2'); }
+@font-face { font-family: 'Exo 2'; font-weight: 100 900; font-display: swap; src: url('./fontes/exo-2.woff2') format('woff2'); }
+@font-face { font-family: 'Oxanium'; font-weight: 200 800; font-display: swap; src: url('./fontes/oxanium.woff2') format('woff2'); }
+@font-face { font-family: 'Audiowide'; font-weight: 400; font-display: swap; src: url('./fontes/audiowide.woff2') format('woff2'); }
+@font-face { font-family: 'Michroma'; font-weight: 400; font-display: swap; src: url('./fontes/michroma.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 300 700; font-display: swap; src: url('./fontes/space-grotesk.woff2') format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 400; font-display: swap; src: url('./fontes/chakra-petch.woff2') format('woff2'); }
+@font-face { font-family: 'Share Tech Mono'; font-weight: 400; font-display: swap; src: url('./fontes/share-tech-mono.woff2') format('woff2'); }
+@font-face { font-family: 'Tomorrow'; font-weight: 400; font-display: swap; src: url('./fontes/tomorrow.woff2') format('woff2'); }
+@font-face { font-family: 'Great Vibes'; font-weight: 400; font-display: swap; src: url('./fontes/great-vibes.woff2') format('woff2'); }
+@font-face { font-family: 'Dancing Script'; font-weight: 400 700; font-display: swap; src: url('./fontes/dancing-script.woff2') format('woff2'); }
+@font-face { font-family: 'Parisienne'; font-weight: 400; font-display: swap; src: url('./fontes/parisienne.woff2') format('woff2'); }
+@font-face { font-family: 'Allura'; font-weight: 400; font-display: swap; src: url('./fontes/allura.woff2') format('woff2'); }
+@font-face { font-family: 'Sacramento'; font-weight: 400; font-display: swap; src: url('./fontes/sacramento.woff2') format('woff2'); }
+@font-face { font-family: 'Caveat'; font-weight: 400 700; font-display: swap; src: url('./fontes/caveat.woff2') format('woff2'); }
+@font-face { font-family: 'Satisfy'; font-weight: 400; font-display: swap; src: url('./fontes/satisfy.woff2') format('woff2'); }
+@font-face { font-family: 'Marck Script'; font-weight: 400; font-display: swap; src: url('./fontes/marck-script.woff2') format('woff2'); }
+@font-face { font-family: 'Tangerine'; font-weight: 400; font-display: swap; src: url('./fontes/tangerine.woff2') format('woff2'); }
+@font-face { font-family: 'Playfair Display'; font-weight: 400 900; font-display: swap; src: url('./fontes/playfair-display.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 100 800; font-display: swap; src: url('./fontes/jetbrains-mono.woff2') format('woff2'); }
+@font-face { font-family: 'Fira Code'; font-weight: 300 700; font-display: swap; src: url('./fontes/fira-code.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url('./fontes/ibm-plex-mono.woff2') format('woff2'); }
+@font-face { font-family: 'Roboto Mono'; font-weight: 100 700; font-display: swap; src: url('./fontes/roboto-mono.woff2') format('woff2'); }
+@font-face { font-family: 'Space Mono'; font-weight: 400; font-display: swap; src: url('./fontes/space-mono.woff2') format('woff2'); }
+@font-face { font-family: 'Source Code Pro'; font-weight: 200 900; font-display: swap; src: url('./fontes/source-code-pro.woff2') format('woff2'); }
+@font-face { font-family: 'Inconsolata'; font-weight: 200 900; font-display: swap; src: url('./fontes/inconsolata.woff2') format('woff2'); }
+@font-face { font-family: 'VT323'; font-weight: 400; font-display: swap; src: url('./fontes/vt323.woff2') format('woff2'); }

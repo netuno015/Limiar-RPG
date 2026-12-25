@@ -9,10 +9,12 @@ import { Bars, Pentagram, person, record, safeImage } from './UI'
 
 type Data = Record<string, unknown>
 type Adapter = {
+  appearance: (data?: Parameters<typeof api.appearance>[1]) => ReturnType<typeof api.appearance>
   draft: Data | null
   saveDraft: (data: Data, now?: boolean) => void
   owner: string
   name: string
+  campaign?: string
   exit: () => void
   ready: (data: Data) => void
   change: (data: Data) => void
@@ -49,7 +51,7 @@ function Connected({ id, campaign }: { id?: string; campaign: string }) {
   const data = result.value.sheet
   if (data && data.owner_id !== user.id) return <ReadOnly sheet={data} back={back} />
   return <Workspace current={data} draft={result.value.draft} campaign={campaign} back={back}
-    resource={result.value.group?.settings.resource} />
+    campaignName={result.value.group?.name} resource={result.value.group?.settings.resource} />
 }
 
 function Workspace({
@@ -58,12 +60,14 @@ function Workspace({
   back,
   draft,
   resource,
+  campaignName,
 }: {
   current: Character | null
   campaign: string
   back: string
   draft: Data | null
   resource?: string
+  campaignName?: string
 }) {
   const user = useUser(),
     navigate = useNavigate()
@@ -163,6 +167,7 @@ function Workspace({
       }
     }
     const adapter: Adapter = {
+      appearance: data => api.appearance(user.id, data),
       draft,
       saveDraft(data, now) {
         if (submitting) return
@@ -174,6 +179,7 @@ function Workspace({
         else draftTimer = window.setTimeout(sendDraft, 650)
       },
       owner: user.id,
+      campaign: campaignName,
       name: typeof user.user_metadata?.display_name === 'string' ? user.user_metadata.display_name : '',
       exit,
       ready(data) {
@@ -229,7 +235,7 @@ function Workspace({
     }
   }
   const src =
-    base === '/Limiar-RPG/conta' ? '/Limiar-RPG/?local=1&editor=conta&v=treino-1' : '/editor/?local=1&editor=conta'
+    base === '/Limiar-RPG/conta' ? '/Limiar-RPG/?local=1&editor=conta&v=estilos-1' : '/editor/?local=1&editor=conta'
   return (
     <div className="workspace stack">
       <div className="row">

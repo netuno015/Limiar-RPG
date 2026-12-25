@@ -11,12 +11,17 @@
     const prefix = '/Limiar-RPG/conta/';
     if (location.pathname.startsWith(prefix)) {
       const path = location.pathname.slice(prefix.length - 1);
-      if (/^\/(?:agentes(?:\/novo)?|dashboard|login|auth\/callback(?:\/convite\/[\w-]+)?|convite\/[\w-]+|campanhas(?:\/[\w-]+)?|fichas(?:\/[\w-]+)?)$/.test(path)) {
+      if (/^\/(?:agentes(?:\/novo)?|ameacas|regras|dashboard|login|auth\/callback(?:\/convite\/[\w-]+)?|convite\/[\w-]+|campanhas(?:\/[\w-]+)?|fichas(?:\/[\w-]+)?)$/.test(path)) {
         const fragment = path.startsWith('/auth/callback') ? location.hash : '';
         location.replace(prefix + '#rota=' + encodeURIComponent(path + location.search + fragment));
       }
     }
   </script>
 </head>
-<body><p>Endereço não encontrado. <a href="/Limiar-RPG/">Voltar ao Limiar</a></p></body>
+<body style="margin:0;background:#08080d url('/Limiar-RPG/assent/eclipse.webp') 70% center/cover;color:#f5f5fa;font:18px system-ui;min-height:100vh;display:grid;place-items:center">
+  <main style="padding:2rem;background:#0d0d16d9;border:1px solid #302e43;border-radius:18px;text-align:center">
+    <strong style="color:#c4b5fd">LIMIAR · 404</strong><h1>O caminho se perdeu</h1>
+    <p>Endereço não encontrado.</p><a style="color:#c4b5fd" href="/Limiar-RPG/">Voltar ao Limiar</a>
+  </main>
+</body>
 </html>

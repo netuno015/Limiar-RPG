@@ -1,0 +1,8 @@
+/* Tokens compartilhados entre a ficha e o portal. */
+:root {
+  --night: #08080D; --deep: #0D0D16; --surface: #14141F; --raised: #1B1A29; --stroke: #302E43;
+  --violet: #8B5CF6; --lilac: #A78BFA; --lavender: #C4B5FD; --ink: #F5F5FA; --subtle: #B4B3C6;
+  --life: #EF4444; --energy: #22D3EE; --positive: #34D399; --warn: #FBBF24;
+  --ui: Inter, "Segoe UI", sans-serif; --display: "Space Grotesk", var(--ui);
+  --figures: "JetBrains Mono", Consolas, monospace; --radius: 16px; --thickness: 1px; --pace: 1;
+}

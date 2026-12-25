@@ -8,19 +8,24 @@
   <link rel="icon" href="assent/aba/favicon.ico" sizes="16x16 32x32 48x48 64x64">
   <link rel="icon" href="assent/aba/limiar-aba.svg" type="image/svg+xml" sizes="any">
   <script src="assent/publicacao.js"></script>
-  <link rel="stylesheet" href="assent/style.css?v=treino-1">
+  <link rel="preload" as="image" href="assent/nevoa.webp" fetchpriority="high">
+  <link rel="stylesheet" href="assent/fontes.css?v=estilos-1">
+  <link rel="stylesheet" href="assent/style.css?v=estilos-1">
   <link rel="stylesheet" href="assent/plataforma.css?v=marca-1">
   <link rel="stylesheet" href="assent/personalizacao.css?v=marca-1">
-  <link rel="stylesheet" href="assent/ficha-editor.css?v=pericias-1">
+  <link rel="stylesheet" href="assent/ficha-editor.css?v=acervo-1">
   <link rel="stylesheet" href="assent/bestiario.css">
   <link rel="stylesheet" href="assent/guia.css?v=1">
   <link rel="stylesheet" href="assent/ataques.css?v=compacto-1">
+  <link rel="stylesheet" href="assent/tokens.css?v=estilos-1">
+  <link rel="stylesheet" href="assent/design.css?v=estilos-1">
+  <link rel="stylesheet" href="assent/estilos.css?v=estilos-1">
   <script src="assent/progressao.js" defer></script>
   <script src="assent/classes.js?v=1" defer></script>
   <script src="assent/guia.js?v=1" defer></script>
   <script src="assent/mecanicas.js?v=pericias-1" defer></script>
   <script src="assent/motor.js?v=pericias-1" defer></script>
-  <script src="assent/rituais.js?v=ataques-1" defer></script>
+  <script src="assent/rituais.js?v=acervo-1" defer></script>
   <script src="assent/regras.js?v=pericias-1" defer></script>
   <script src="assent/ataques.js?v=pericias-1" defer></script>
   <script src="assent/ameacas.js" defer></script>
@@ -28,21 +33,22 @@
   <script src="assent/criacao.js?v=portal-2" defer></script>
   <script src="assent/armas.js?v=pericias-1" defer></script>
   <script src="assent/ataques-ui.js?v=1" defer></script>
-  <script src="assent/ficha-editor.js?v=pericias-1" defer></script>
-  <script src="assent/ficha-paineis.js?v=pericias-1" defer></script>
+  <script src="assent/ficha-editor.js?v=estilos-1" defer></script>
+  <script src="assent/ficha-paineis.js?v=estilos-1" defer></script>
   <script src="assent/compartilhar.js?v=1" defer></script>
-  <script src="assent/function.js?v=treino-1" defer></script>
-  <script src="assent/temas.js" defer></script>
-  <script src="assent/personalizacao.js" defer></script>
-  <script src="assent/bestiario.js" defer></script>
-  <script src="assent/plataforma.js?v=portal-2" defer></script>
+  <script src="assent/function.js?v=estilos-1" defer></script>
+  <script src="assent/temas.js?v=estilos-1" defer></script>
+  <script src="assent/estilos.js?v=estilos-1" defer></script>
+  <script src="assent/personalizacao.js?v=estilos-1" defer></script>
+  <script src="assent/bestiario.js?v=estilos-1" defer></script>
+  <script src="assent/plataforma.js?v=estilos-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#principal">Ir para o conteúdo</a>
   <header class="topbar">
     <div class="topbar-inner">
       <a href="#agentes" class="brand" aria-label="Limiar, agentes" data-action="page" data-value="agentes">
-        <img class="brand-mark" src="assent/limiar.webp" alt="" width="64" height="64">
+        <picture><source media="(max-width: 640px)" srcset="assent/aba/limiar-aba.svg"><img class="brand-mark" src="assent/limiar.webp" alt="" width="64" height="64"></picture>
         <span><img class="brand-name" src="assent/limiar.svg" alt="LIMIAR" width="112" height="30"><small>RPG DE MESA</small></span>
       </a>
       <nav class="main-nav" aria-label="Menu principal">
@@ -52,7 +58,7 @@
         <button class="nav-item" data-action="page" data-value="perfil"><span data-icon="contact"></span>Perfil</button>
       </nav>
       <div class="header-tools">
-        <button type="button" class="small-icon global-search-trigger" data-platform="global-search" title="Pesquisar no Limiar (Alt+K)" aria-label="Pesquisar no Limiar"><span data-icon="list"></span></button>
+        <button type="button" class="small-icon global-search-trigger" data-platform="global-search" title="Pesquisar no Limiar (Ctrl+K)" aria-label="Pesquisar no Limiar"><span data-icon="list"></span></button>
         <div class="zoom-control" aria-label="Zoom da ficha">
           <button type="button" title="Diminuir zoom" aria-label="Diminuir zoom" data-action="zoom" data-value="-10"><span data-icon="minus"></span></button>
           <button type="button" id="zoom-label" title="Redefinir zoom para 100%" aria-label="Redefinir zoom para 100%" data-action="zoom-reset">100%</button>

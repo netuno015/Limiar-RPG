@@ -68,7 +68,9 @@
     const category = mechanics.roman[mechanics.category(item.category)] || item.legacyCategory || item.category || 'Sem categoria';
     const load = weapon ? item.spaces || 0 : Math.round(quantity * item.weight * 100) / 100;
     const meta = `${category} · ${quantity} ${quantity === 1 ? 'unidade' : 'unidades'} · ${load} ${load === 1 ? 'espaço' : 'espaços'}`;
-    const glyph = weapon && item.photo ? `<img class="catalog-glyph" src="${esc(item.photo)}" alt="" loading="lazy">` :
+    const custom = host.thumbnail?.(tag);
+    const photo = custom || (weapon && item.photo);
+    const glyph = photo ? `<img class="catalog-glyph" src="${esc(photo)}" alt="" loading="lazy">` :
       `<span class="catalog-glyph">${icon(weapon ? kind?.[1] || 'swords' : 'bag')}</span>`;
     const signed = n => (n > 0 ? '+' : '') + n;
     const info = (name, value) => value == null || value === '' ? '' : `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
@@ -115,11 +117,11 @@
       const text = [part.formula, part.fixed && signed(part.fixed), part.attribute, condition, part.critical ? 'Multiplica no crítico' : 'Sem multiplicador'].filter(Boolean).join(' · ');
       return `<div class="damage-line"><span>${esc(part.label)}</span>${window.LimiarArmas.badge(part.type, esc)}<small>${esc(text)}</small></div>`;
     }).join('');
-    return `<details class="catalog-card inventory-card" data-inventory-tag="${esc(tag)}" ${expanded ? 'open' : ''}>
-      <summary>${glyph}<span class="catalog-title"><strong role="heading" aria-level="3">${esc(item.name)}</strong><small>${esc(meta)}</small></span>
+    return `<details class="catalog-card inventory-card" draggable="true" data-inventory-tag="${esc(tag)}" ${expanded ? 'open' : ''}>
+      <summary title="Arraste para ordenar ou use Alt + ↑ / ↓">${glyph}<span class="catalog-title"><strong role="heading" aria-level="3">${esc(item.name)}</strong><small>${esc(meta)}</small></span>
       ${equipped ? `<span class="equipped-flag">${icon('shield')}Equipado</span>` : ''}
       ${active ? `<span class="equipped-flag">${icon('bolt')}Ativado</span>` : ''}${icon('chevron-right', 'catalog-arrow')}</summary>
-      <div class="catalog-card-body">${damage}<dl class="inventory-facts">${fields.map(pair => info(...pair)).join('')}</dl>
+      <div class="catalog-card-body"><label class="field"><span>Miniatura neste dispositivo</span><input type="file" accept="image/png,image/jpeg,image/webp" data-new-thumb="${esc(tag)}"></label>${custom ? button('Remover miniatura','inventory-thumb-reset',tag) : ''}${damage}<dl class="inventory-facts">${fields.map(pair => info(...pair)).join('')}</dl>
       <div class="action-row" role="group" aria-label="${esc(label)}">${actions.join('')}</div></div></details>`;
   }
 

@@ -1,8 +1,13 @@
 import { useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import type { Character, Settings } from './database'
-import gate from '../../assent/horror.jpg?no-inline'
+import gate from '../../assent/eclipse.webp?no-inline'
 
 const icons = {
+  bell: 'M5 9a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 21h4',
+  shield: 'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7v10',
+  eye: 'M2 12Q12 -3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16',
+  target: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 1v6m0 10v6M1 12h6m10 0h6m-11 0h.1',
   plus: 'M12 5v14M5 12h14',
   cross: 'M6 6l12 12M6 18 18 6',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',

@@ -97,9 +97,12 @@ async function session(t, options = {}) {
         '/assets/portal.js': 'conta/assets/portal.js',
         '/assets/index.css': 'conta/assets/index.css',
         '/assets/limiar.webp': 'conta/assets/limiar.webp',
+        '/assets/eclipse.webp': 'conta/assets/eclipse.webp',
+        '/assets/vulto.webp': 'conta/assets/vulto.webp',
         '/assets/limiar.svg': 'conta/assets/limiar.svg',
       }
       const types = {
+        woff2: 'font/woff2',
         js: 'text/javascript',
         css: 'text/css',
         webp: 'image/webp',
@@ -113,7 +116,7 @@ async function session(t, options = {}) {
         files[path] ||
         (url.pathname === '/Limiar-RPG/'
           ? 'index.html'
-          : /^\/Limiar-RPG\/assent\/(?:aba\/)?[\w.-]+\.(?:css|js|webp|jpg|svg|ico|png)$/.test(url.pathname)
+          : /^\/Limiar-RPG\/assent\/(?:(?:aba|fontes)\/)?[\w.-]+\.(?:css|js|webp|jpg|svg|ico|png|woff2)$/.test(url.pathname)
             ? url.pathname.slice('/Limiar-RPG/'.length)
             : null)
       if (!file && !url.pathname.startsWith(base + '/')) {
@@ -139,6 +142,15 @@ async function session(t, options = {}) {
     const path = url.pathname
     calls.push(path)
     const respond = (json, status = 200) => route.fulfill({ status, headers, json })
+    if (path === '/rest/v1/appearance_libraries') {
+      if (req.method() === 'GET') return respond(options.themes ? [options.themes] : [])
+      const body = req.postDataJSON()
+      if (req.method() === 'POST' && options.themes) return respond({ code: '23505' }, 409)
+      if (req.method() === 'PATCH' && url.searchParams.get('version') !== 'eq.' + options.themes?.version)
+        return respond([])
+      options.themes = { version: body.version ?? 1, library: body.library }
+      return respond({ version: options.themes.version }, 200)
+    }
     if (path === '/auth/v1/signup' || path === '/auth/v1/resend') {
       const body = req.postDataJSON()
       redirects.push(url.searchParams.get('redirect_to'))
@@ -529,7 +541,19 @@ test('login, sessão restaurada, criação dentro da campanha, confirmação, ed
   await page.getByText('Salvo na conta').waitFor()
   assert.equal(sheets[0].data.text.protection, 'Colete')
   assert.equal(sheets[0].data.skills.luta.manualTraining, 15)
+  await editor.getByRole('tab', { name: 'Rituais', exact: true }).click()
+  await editor.getByRole('button', { name: 'Biblioteca de rituais' }).click()
+  const book = editor.locator('.grimoire')
+  await book.locator('[data-entry]').first().waitFor()
+  await book.getByLabel('Buscar ritual').fill('eletrocussao')
+  await book.getByText('Adicionar à ficha', { exact: true }).click()
+  await book.getByText('Já está na ficha').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByText('Salvo na conta').waitFor()
+  assert.equal(sheets[0].data.rituals[0].versions.normal.formula, '3d6')
   await page.reload()
+  await editor.getByRole('tab', { name: 'Rituais', exact: true }).click()
+  await editor.locator('.ritual-card').getByText('Eletrocussão').waitFor()
   await editor.locator('[data-free=protection]').waitFor()
   assert.equal(await editor.locator('[data-free=protection]').inputValue(), 'Colete')
   assert.equal(await training.inputValue(), '15')
@@ -571,4 +595,88 @@ test('ficha básica mantém notas longas ao editar, mestre só lê e jogador alh
   await login(player.page)
   await player.page.waitForURL(root + '/agentes')
   await player.page.getByText('Sua jornada começa aqui').waitFor()
+})
+
+test('temas privados em dois navegadores, conflito de versão e isolamento entre fichas', async t => {
+  const options = { sheets: ['Lia', 'Caio'].map(name => ({
+    id:randomUUID(), name, owner_id:user.id, updated_at:new Date().toISOString(), data:{},
+  })) }
+  const open = async (page, index) => {
+    await page.goto(root + '/fichas/' + options.sheets[index].id)
+    await login(page)
+    const frame = page.frameLocator('iframe')
+    await frame.locator('[data-action="theme"]').click()
+    await frame.locator('#appearance-tab-skills').click()
+    await frame.locator('[data-layer="individual"]').click()
+    return frame
+  }
+  const one = await session(t, options)
+  const editor = await open(one.page,0)
+  await editor.locator('#theme-target').selectOption('character')
+  await editor.locator('[data-style="color"]').fill('#FACC15')
+  await editor.locator('[data-theme-action="apply"]').click()
+  await editor.locator('.appearance-dialog').waitFor({state:'hidden'})
+  assert.equal(options.themes.version,1)
+  assert.equal(options.themes.library.characters[options.sheets[0].id].skills.byKey.luta.bonus,'#FACC15')
+  assert.deepEqual(options.sheets[0].data,{})
+  const second = await session(t, options)
+  const other = await open(second.page,0)
+  await other.locator('[data-style="color"][value="#FACC15"]').waitFor()
+  await other.locator('[data-style="color"]').fill('#AC14D3')
+  await other.locator('[data-theme-action="apply"]').click()
+  await other.locator('.appearance-dialog').waitFor({state:'hidden'})
+  assert.equal(options.themes.version,2)
+  await editor.locator('[data-action="theme"]').click()
+  await editor.locator('[data-theme-action="apply"]').click()
+  await editor.getByText(/temas mudaram em outro dispositivo/).waitFor()
+  assert.equal(options.themes.version,2)
+  const separate = await session(t, options)
+  const another = await open(separate.page,1)
+  await another.locator('[data-theme-action="apply"]:enabled').waitFor()
+  assert.notEqual(await another.locator('[data-style="color"]').inputValue(),'#AC14D3')
+})
+
+test('páginas de agentes, campanhas, regras e ameaças privadas em oito resoluções', async t => {
+  const data = [['Maya Duarte','Combatente','Militar'],['Theo Lima','Especialista','Investigador'],['Íris Alves','Ocultista','Acadêmica']]
+  const sheets = data.map(([name,job,origin],i) => ({
+    id:randomUUID(), name, owner_id:user.id, updated_at:new Date().toISOString(),
+    data:{ identity:{ class:job,origin }, progress:{level:4,nex:20},
+      resources:{hp:{current:24-i*4,max:32},determination:{current:10+i*2,max:16}} },
+  }))
+  const {page,group} = await session(t,{sheets,master:true})
+  group.threats = [{ id:randomUUID(), name:'Sentinela', details:'LIMIAR/AMEACA/1\n'+JSON.stringify({
+    notes:'Informação privada',element:'Energia',vd:'40',hp:'60',defense:'17',type:'Criatura',size:'Grande',
+  }) }]
+  await page.goto(root+'/')
+  await login(page)
+  await page.getByRole('heading',{name:sheets[0].name}).waitFor()
+  async function check(name) {
+    for (const [width,height] of [[360,800],[390,844],[430,932],[768,1024],[1366,768],[1920,1080],[2560,1440],[3840,2160]]) {
+      await page.setViewportSize({width,height})
+      await page.evaluate(() => document.fonts.ready)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,name+width)
+      if (width === 1366 || width === 390) await capture(page,name+'-'+width)
+    }
+  }
+  await check('biblioteca')
+  await page.keyboard.press('Control+k')
+  await page.getByLabel('Pesquisar no Limiar').fill('iris')
+  await page.getByRole('link',{name:'Íris Alves'}).waitFor()
+  await page.getByRole('button',{name:'Fechar',exact:true}).click()
+  await page.getByRole('dialog').waitFor({state:'hidden'})
+  await page.getByRole('link',{name:'Campanhas',exact:true}).click()
+  await page.getByRole('link',{name:'Acessar',exact:true}).waitFor()
+  await check('campanhas')
+  await page.getByRole('link',{name:'Acessar',exact:true}).click()
+  await page.getByRole('button',{name:'Adicionar agente'}).waitFor()
+  await check('mesa')
+  await page.getByRole('link',{name:'Regras de classe'}).click()
+  await page.getByRole('button',{name:'Ocultista'}).click()
+  await page.getByText('NEX 99%').waitFor()
+  await check('regras')
+  await page.getByRole('link',{name:'Ameaças'}).click()
+  await page.getByRole('heading',{name:'Sentinela'}).waitFor()
+  await check('ameacas')
+  await page.getByRole('button',{name:'Apresentar criatura'}).click()
+  assert.doesNotMatch(await page.getByRole('dialog').innerText(), /Informação privada|Vida|Defesa|VD/)
 })

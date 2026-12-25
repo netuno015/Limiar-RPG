@@ -2,6 +2,8 @@ export const defaults = {
   subtitle: '',
   synopsis: '',
   start: '',
+  nextSession: '',
+  announcement: '',
   cover: '',
   wall: '',
   icon: '',
@@ -100,6 +102,10 @@ type Table<Row, Write = never> = { Row: Row; Insert: Write; Update: Partial<Writ
 export type Database = {
   public: {
     Tables: {
+      appearance_libraries: Table<
+        { owner_id: string; version: number; library: Record<string, unknown> },
+        { owner_id: string; library: Record<string, unknown>; version?: number }
+      >
       users: Table<Player & { created_at: string }>
       campaigns: Table<
         Pick<Campaign, 'id' | 'name' | 'description' | 'gm_id' | 'settings' | 'created_at' | 'updated_at'>

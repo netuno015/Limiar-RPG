@@ -1,0 +1,106 @@
+html:root { background:var(--night); color:var(--ink); font-family:var(--ui); --line:var(--stroke); --accent:var(--lavender); --muted:var(--subtle) }
+body { background:radial-gradient(ellipse at 45% 0%, #58408026, transparent 64%) }
+h1,h2,h3, .portal-body .banner-title h1 { font-family:var(--display); letter-spacing:-.035em }
+main { width:min(1570px,94%); padding-top:16px; gap:24px }
+.guest:has(+main .dock) { display:none }
+body:has(.guest:not(:has(+main .dock))) { background:linear-gradient(#08080d50,#08080de0),url('../../assent/eclipse.webp') 63% center/cover fixed }
+.guest { background:transparent; border:none; padding:30px 0 }
+.guest + main .narrow { backdrop-filter:blur(18px); background:linear-gradient(145deg,#191724f0,#0f0e17e8); box-shadow:0 24px 100px #02020796; border-color:#63577c80 }
+.dock { display:flex; justify-content:space-between; align-items:center; padding:4px clamp(12px,1.5vw,25px); gap:12px; min-width:0; background:#101019d9; backdrop-filter:blur(18px); border:1px solid #39334c; border-radius:18px; box-shadow:0 8px 35px #03030759; position:relative; z-index:2 }
+.dock .brand-mark { width:57px; margin-block:3px -4px }
+.dock .brand-name { width:108px }
+.dock .brand small { font-size:9px }
+.brand-mark { transition:filter .2s }
+.brand:hover .brand-mark { filter:drop-shadow(0 0 8px #a78bfa85) }
+.dock nav, .dock .tools, .dock nav a { display:flex; align-items:center; justify-content:center; flex-wrap:nowrap; gap:7px; white-space:nowrap; border:none; padding:0 }
+.dock nav { gap:clamp(12px,2vw,34px) }
+.dock nav a { padding:16px 1px; font-size:.94rem; font-weight:550 }
+.dock nav a.active:after { bottom:-7px; border-radius:4px; animation:enter-tab .18s ease-out }
+@keyframes enter-tab { from { transform:scaleX(.3) } }
+.tools button { border-radius:10px; padding:7px; min-height:35px; background:transparent; border-color:transparent; color:var(--muted); font-size:.88rem }
+.tools .profile { background:#352748; border-radius:50%; width:36px; color:#e7dfff; border:1px solid #7960b5; font-weight:650 }
+.tools button:hover { background:#302744; color:white }
+.portal-body { min-width:0; }
+.workspace iframe { height:calc(100dvh - 164px); background:var(--night) }
+main:has(iframe) { width:98%; padding-top:9px }
+.portal-body .landscape { position:relative; isolation:isolate; padding:clamp(24px,3vw,52px); border:1px solid #443759; background:linear-gradient(90deg, #100f19f5, #13101f72 47%, transparent 78%),url('../../assent/eclipse.webp') center 44%/cover; border-radius:22px; overflow:hidden; min-height:200px; align-content:center; box-shadow:inset 0 0 65px #0a081783 }
+.landscape::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:radial-gradient(ellipse 38% 55% at 50% 115%,#ac97e22e,transparent); animation:mist 14s infinite alternate ease-in-out }
+@keyframes mist { to { transform:translateX(23%) } }
+.portal-body .landscape .overline { color:#d4c5ff; font:600 .8rem var(--figures); letter-spacing:.2em; text-transform:uppercase }
+.landscape h2, .landscape h1:not(.overline) { font:650 clamp(2rem,3vw,3.1rem)/1.13 var(--display); letter-spacing:-.045em; margin:10px 0; text-wrap:balance; max-width:23ch }
+.landscape .sub { color:#d1cfe1 }
+.landscape .actions { margin-top:22px }
+.portal-body .collection { gap:22px }
+.agent-card .portrait { min-height:215px }
+.agent-card[data-job="Combatente"] { --tone:var(--combatente) !important }
+.agent-card[data-job="Especialista"] { --tone:var(--especialista) !important }
+.agent-card[data-job="Ocultista"] { --tone:var(--ocultista) !important }
+.agent-card[data-job="Combatente"] .silhouette { filter:hue-rotate(84deg) saturate(1.5) }
+.agent-card[data-job="Especialista"] .silhouette { filter:hue-rotate(-56deg) }
+.agent-card .silhouette { inset:0 0 0 auto; width:72%; mask-image:linear-gradient(90deg,transparent,black 24%); object-position:50% 34% }
+.agent-card .portrait img, .cover .art { transition:scale .32s ease }
+.agent-card:hover .portrait img, .campaign-tile:hover .art { scale:1.055 }
+.portrait .badge { color:var(--tone); background:#0c0915cf; display:inline-flex; align-items:center; gap:6px; border:1px solid color-mix(in srgb,var(--tone) 45%,transparent) }
+.portrait h2 { font-size:1.83rem }
+.meters b, .stats b { font-family:var(--figures); font-variant-numeric:tabular-nums }
+.agent-card:hover .primary { box-shadow:0 0 18px color-mix(in srgb,var(--tone) 28%,transparent) }
+.campaign-tile .cover { aspect-ratio:16/9; min-height:190px }
+.banner-title h1 { font-weight:680 }
+.announcement, .fact { background:#a78bfa0c; border:1px solid #514468; border-radius:12px; padding:14px }
+.avatars { display:inline-flex; margin-right:9px; padding-left:5px }
+.avatars b { margin-left:-5px; border-radius:50%; background:#2c2340; border:2px solid #151320; display:grid; place-items:center; width:32px; height:32px; color:#e2dcfc }
+.creature { --element:#c8adff; border-radius:18px; border:1px solid color-mix(in srgb,var(--element) 50%,transparent); background:linear-gradient(160deg,color-mix(in srgb,var(--element) 12%, #0d0d16),var(--deep)); padding:15px; min-width:0 }
+.creature[data-element="Sangue"] { --element:#fb6078 }
+.creature[data-element="Conhecimento"] { --element:#fbbf24 }
+.creature[data-element="Morte"] { --element:#9290ab }
+.creature[data-element="Medo"] { --element:#fff }
+.creature[data-element="Energia"] { --element:#ac8aff }
+.creature .scene { position:relative; display:flex; align-items:end; justify-content:space-between; gap:8px; min-height:240px; border-radius:12px; isolation:isolate; overflow:hidden; padding:15px; background:radial-gradient(ellipse at center,var(--element),#060611) }
+.scene img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; z-index:-2 }
+.scene::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(transparent 52%,#04040b) }
+.scene .badge { color:var(--element); flex-shrink:0 }
+.creature meter { width:100%; accent-color:var(--life) }
+.creature meter::-webkit-meter-optimum-value { background:linear-gradient(90deg,#952039,#f85265) }
+.portal-body .meter { height:7px }
+.portal-body .meters>div:nth-child(2) .meter i { background:linear-gradient(90deg,#0d99bb,var(--energy)) }
+.portal-body .meters>div:first-child .meter i { background:linear-gradient(90deg,#b72948,#ff7483) }
+.threat-fields:disabled ~ button[type="submit"] { pointer-events:none; opacity:.5 }
+.creature .radar { margin:auto }
+.creature .fact { margin:8px 0 }
+.presentation { display:grid; place-items:center; position:fixed; inset:0; background:#040408; z-index:5; pointer-events:none }
+.presentation img { width:100%; height:100%; max-height:100dvh; object-fit:contain }
+dialog:has(.presentation) { width:100vw; max-width:none; max-height:none; height:100dvh; border:none; border-radius:0; animation:none }
+dialog:has(.presentation) .row { position:relative; z-index:6; text-shadow:0 2px 3px black }
+dialog:has(.presentation)::backdrop { background:#040408 }
+.threat-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr)); gap:14px; min-width:0; border:1px solid var(--line); border-radius:12px }
+.threat-fields label:has(textarea) { grid-column:1/-1 }
+dialog::backdrop { background:#050510cb; backdrop-filter:blur(8px) }
+dialog[open] { animation:open-modal .24s }
+@keyframes open-modal { from { opacity:0 } }
+.skeleton { min-height:100px; padding:24px; background:linear-gradient(115deg,#151521 30%,#252539 45%,#151521 60%) 0 0/250% 100%; border-radius:16px; animation:shimmer 1.5s linear infinite }
+@keyframes shimmer { to { background-position:170% 0 } }
+@media(max-width:1110px) {
+ .dock { display:grid; grid-template-columns:1fr auto; gap:0 8px; padding-top:6px }
+ .dock nav { grid-row:2; grid-column:1/-1; justify-content:space-around; gap:6px; border-top:1px solid #ffffff12; margin-top:6px }
+ .dock nav a.active:after { bottom:-3px }
+ .dock nav a { padding:10px 0; font-size:.89rem }
+}
+@media(max-width:680px) {
+ main { width:calc(100% - 20px); gap:15px; padding-top:9px }
+ .dock { padding-inline:7px; border-radius:14px }
+ .dock .brand-name { width:84px }
+ .dock .brand-mark { width:40px }
+ .dock .brand { gap:2px }
+ .dock .tools { gap:1px }
+ .tools button { min-width:28px; min-height:32px; padding:5px }
+ .tools .profile { width:30px; height:30px }
+ .dock nav a { font-size:clamp(.69rem,2.9vw,.88rem); flex-direction:column; gap:4px }
+ .portal-body .landscape { background-position:68% center; padding:21px; border-radius:15px; min-height:180px }
+ .landscape h2 { max-width:15ch }
+ .landscape .actions { gap:6px }
+ .landscape .actions a { padding:8px; font-size:.85rem }
+ .workspace iframe { height:calc(100dvh - 225px) }
+}
+@media(max-width:380px) { .dock .brand-mark { width:30px } .dock .brand-name { width:65px } .dock nav a { font-size:10px } }
+[data-reduced="true"] * , [data-reduced="true"] *::before { animation:none !important; transition:none !important; backdrop-filter:none !important }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important } }
