@@ -127,6 +127,11 @@
     });
     // Recalcular por marco mantém o valor original de Vida, PE, Treino e Outros.
     const steps = Math.min(20, sheet.progress?.nex >= 99 ? 20 : Math.floor((sheet.progress?.nex || 0) / 5));
+    const origin = sheet.trainingPlan?.originId;
+    const grant = (target,value,source) => modifications.push({ target, value, source, group:'Origem', key:'', op:'add', count:1, temporary:false });
+    if (origin === 'desgarrado') grant('hp',steps,'Calejado');
+    if (origin === 'policial') grant('defense',2,'Patrulha');
+    if (origin === 'universitario') grant('determination',Math.ceil(steps/2),'Dedicação');
     const injured = Number.isFinite(hp) && hp > 0 && hp * 2 <= combat.woundReference;
     const handled = new Set();
     for (const item of source.abilities) {

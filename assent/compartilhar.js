@@ -25,6 +25,10 @@
     if (!personal) {
       delete character.identity.player;
       delete character.notes;
+      if (character.trainingPlan?.originId === 'criminoso') delete character.trainingPlan.profession;
+      if (character.combat?.originUse) {
+        for (const key of ['meal','adaptation','person','work','conversion']) delete character.combat.originUse[key];
+      }
       for (const key of collections) for (const entry of character[key] || []) delete entry.notes;
     }
     return { version: 1, character };

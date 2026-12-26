@@ -5,6 +5,7 @@
   const mechanics = typeof module !== 'undefined' && module.exports ? require('./mecanicas.js') : window.LimiarMecanicas;
   const motor = typeof module !== 'undefined' && module.exports ? require('./motor.js') : window.LimiarMotor;
   const powers = typeof module !== 'undefined' && module.exports ? require('./poder-combate.js') : window.LimiarPoderCombate;
+  const origins = typeof module !== 'undefined' && module.exports ? require('./origens.js') : window.LimiarOrigens;
   const rituals = typeof module !== 'undefined' && module.exports ? require('./rituais.js') : window.LimiarRituais;
   const MAX_DICE = 100;
   const MAX_SIDES = 1000;
@@ -140,6 +141,7 @@
     return {
       turn: integer(raw?.turn, 1, 1, 1000000),
       scene: powers.normalize(raw?.scene),
+      originUse: origins.normalizeUse(raw?.originUse),
       ...(['FOR','AGI'].includes(raw?.ferver) ? { ferver: raw.ferver } : {}),
       spent: integer(raw?.spent, 0, 0, 999),
       initiativeBonus: integer(raw?.initiativeBonus, 0, -198, 198),
@@ -200,10 +202,17 @@
       combatAmount(amount, 'Custo', 1, 999);
       if (amount > combatBudget(sheet, command.ritual === true)) throw new Error('Determinação insuficiente ou limite de PD do turno atingido.');
       const use = Math.min(amount, powers.remaining(sheet));
-      state.scene.temporary -= use;
+      const sceneUse = Math.min(use,state.scene.temporary);
+      state.scene.temporary -= sceneUse;
+      state.originUse.temporary -= use - sceneUse;
       adjustCombatResource(sheet, 'determination', use - amount);
       state.spent += amount;
       return ['combat', 'determination'];
+    }
+    if (op === 'origin') {
+      if (command.action === 'test' && (!ATTRIBUTES.includes(command.attribute) ||
+        command.skill !== '' && !mechanics.skillIndex.has(command.skill))) throw new Error('Teste de origem inválido.');
+      return origins.action(sheet, command, amount => updateCombat(sheet, { op:'spend', amount }));
     }
     const powerAction = powers.additional(sheet, command, amount => updateCombat(sheet, { op: 'spend', amount }));
     if (powerAction) return powerAction;
@@ -564,6 +573,10 @@
       }
       const isCritical = hit && test.natural >= threshold && !!critical;
       const damage = hit && (isCritical ? critical : effect) ? rollFormula(isCritical ? critical : effect, random) : null;
+      if (damage && action.originDamage) {
+        damage.total += combatAmount(action.originDamage,'Bônus da origem',0,2);
+        damage.formula += ' + ' + action.originDamage;
+      }
       return { label, cost, test, damage, hit, critical: isCritical, difficulty };
     }
     if (action.kind === 'ritual') {
@@ -579,7 +592,8 @@
     const eligible = parts.filter((part) => part.condition === 'always' || part.condition === 'critical' && critical ||
       part.condition === 'manual' && action.includeConditional === true);
     const bonus = critical ? combatAmount(action.criticalBonus ?? 0, 'Bônus de crítico', -999, 999) : 0;
-    return damagePlan(eligible, critical ? action.multiplier ?? 2 : 1, critical ? action.criticalEffect : '', { sheet, bonus, weapon: true, critical });
+    const origin = combatAmount(action.originDamage ?? 0,'Bônus da origem',0,2);
+    return damagePlan(eligible, critical ? action.multiplier ?? 2 : 1, critical ? action.criticalEffect : '', { sheet, bonus, origin, weapon: true, critical });
   }
 
   function damagePlan(components, multiplier, criticalOverride, options) {
@@ -587,7 +601,8 @@
     return components.map((part, index) => {
       const override = index === 0 && criticalOverride;
       const plan = dicePlan(override || part.formula, part.critical && !override ? multiplier : 1);
-      const fixed = part.fixed + (options.sheet && part.attribute ? motor.attribute(options.sheet, part.attribute).total : 0) + (index ? 0 : options.bonus || 0);
+      const fixed = part.fixed + (options.sheet && part.attribute ? motor.attribute(options.sheet, part.attribute).total : 0) +
+        (index ? 0 : (options.bonus || 0) + (options.origin || 0));
       const apply = (value) => Math.max(0, !index && effects.length ? motor.calculate(value + fixed, effects, 'damage').total : value + fixed);
       const formula = fixed ? `${plan.text} ${fixed > 0 ? '+' : '−'} ${Math.abs(fixed)}` : plan.text;
       // A parcela normal usa os mesmos dados. Fórmulas substitutivas exigem conferência manual.
@@ -623,7 +638,7 @@
   function weaponCritical(sheet, weapon, advanced = true) {
     const luck = motor.power(sheet, 'golpe-de-sorte');
     const melee = weapon.weaponType === 'melee' || (!weapon.weaponType && weapon.range === 'melee');
-    const margin = (luck ? 1 : 0) + (melee && motor.power(sheet, 'tecnica-letal') ? 2 : 0);
+    const margin = (luck ? 1 : 0) + (melee && motor.power(sheet, 'tecnica-letal') ? 2 : 0) + origins.weapon(sheet,weapon).margin;
     const max = advanced ? mechanics.criticalLimits.attack : mechanics.criticalLimits.weapon;
     const threshold = combatAmount(weapon.criticalAt ?? 20, 'Margem de crítico', 2, 20);
     const multiplier = combatAmount(weapon.multiplier ?? 2, 'Multiplicador de crítico', 1, max);
@@ -637,16 +652,17 @@
     const skill = entry && motor.skill(sheet, entry.key, attribute);
     const locked = entry?.marks.includes('*') && !skill.training;
     if (locked && !['preview', 'damage', 'critical'].includes(mode)) throw new Error(`${entry.name} requer treino.`);
-    const attackBonus = combatAmount(weapon.attackBonus ?? 0, 'Bônus adicional', -999, 999);
+    const origin = origins.weapon(sheet,weapon);
+    const attackBonus = combatAmount((weapon.attackBonus ?? 0) + origin.attack, 'Bônus adicional', -999, 999);
     const other = skill ? skill.total : effects(sheet).filter((effect) => !effect.attribute || effect.attribute === attribute).reduce((sum, item) => sum + item.modifier, 0);
     const bonus = combatAmount(other + attackBonus, 'Modificador total', -BONUS_LIMIT, BONUS_LIMIT);
     return { kind: 'attack', name: weapon.name, attackMode: mode, cost: mode && mode !== 'full' ? 0 : weapon.pdCost,
       attribute, check: entry?.key || '', training: skill?.training, locked, finalBonus: true, attackBonus, bonus, totalModifier: bonus, difficulty,
       effect: weapon.damage, criticalEffect: weapon.criticalDamage, ...weaponCritical(sheet, weapon, !!mode),
-      criticalBonus: weapon.criticalBonus, components: weapon.components, includeConditional };
+      criticalBonus: weapon.criticalBonus, components: weapon.components, originDamage:origin.damage, includeConditional };
   }
 
-  const rules = { skillBonus, defenseFor, boundedResource, parseDice, rollFormula, rollCheck, rollSheetCheck, classRule, resourceValues,
+  const rules = { origins, skillBonus, defenseFor, boundedResource, parseDice, rollFormula, rollCheck, rollSheetCheck, classRule, resourceValues,
     normalizeResourceSheet, applyResourceCommand, reconcileResource, historyTarget, combatBudget, resolveAction, rollWeaponDamage, weaponAction, weaponCritical, weaponDamagePlan, progression, mechanics, motor, rituals, powers, effectiveNex, trainingIntellect, BONUS_LIMIT };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   else window.LimiarRules = rules;

@@ -4,7 +4,7 @@
   const motor = node ? require('./motor.js') : window.LimiarMotor;
   const { power } = motor;
   const rounds = ['resisted', 'extra', 'surged'];
-  const flags = [...rounds, 'escaped', 'regenerating', 'regenerated', 'surgeUsed'];
+  const flags = [...rounds, 'escaped', 'regenerating', 'regenerated', 'surgeUsed', 'clue', 'impostor', 'moved'];
   const normalize = raw => ({
     ...Object.fromEntries(flags.filter(key => raw?.[key] === true).map(key => [key, true])),
     temporary: Number.isInteger(raw?.temporary) ? Math.max(0, Math.min(999, raw.temporary)) : 0,
@@ -14,10 +14,11 @@
     const death = power(sheet, 'encarar-a-morte');
     const extra = death ? (death.enhanced ? 3 : 1) : 0;
     const presence = ritual && power(sheet, 'presenca-poderosa') ? motor.attribute(sheet, 'PRE').total : 0;
-    return Math.min(999, sheet.progress.pd + extra + presence);
+    return Math.min(999, sheet.progress.pd + extra + presence + (sheet.trainingPlan?.originId === 'universitario' ? 1 : 0));
   }
   function remaining(sheet) {
-    return power(sheet, 'potencial-reaproveitado') ? sheet.combat.scene?.temporary || 0 : 0;
+    return (power(sheet, 'potencial-reaproveitado') ? sheet.combat.scene?.temporary || 0 : 0) +
+      (sheet.trainingPlan?.originId === 'amnesico' ? sheet.combat.originUse?.temporary || 0 : 0);
   }
   const injured = sheet => sheet.resources.hp.current > 0 && sheet.resources.hp.current * 2 <= sheet.combat.woundReference;
 
@@ -94,6 +95,8 @@
       const value = resistance?.enhanced ? 20 : resistance || power(sheet,'inabalavel') ? 10 : 0;
       if (value) profile[type] = { ...profile[type], resistance: Math.max(value, profile[type]?.resistance || 0) };
     }
+    if (sheet.trainingPlan?.originId === 'teorico-da-conspiracao')
+      profile.mental = { ...profile.mental, resistance: Math.max(profile.mental?.resistance || 0, motor.attribute(sheet,'INT').total) };
     return profile;
   }
   function anatomy(sheet, die) {

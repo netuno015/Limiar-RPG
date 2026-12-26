@@ -169,7 +169,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
       if (command.kind === 'combat' && turn?.status === 'active' && turn.activeId !== sheetId && turn.participants.some(p => p.id === sheetId)) {
         const surge = command.op === 'ability-on' && rules.normalizeResourceSheet(JSON.parse(row.data)).effectSources.abilities
           .some(item => item.id === command.id && item.power?.key === 'surto-temporal');
-        if (surge || command.op === 'blood-extra') throw new ApiError(422, 'Aguarde o seu turno para usar este poder.');
+        if (surge || command.op === 'blood-extra' || command.op === 'origin' && command.action === 'movement') throw new ApiError(422, 'Aguarde o seu turno para usar este poder.');
       }
       const target = ['undo', 'redo'].includes(command.kind) && rules.historyTarget(events, command.kind, command.key);
       if (target?.actor?.startsWith('encounter:')) throw new ApiError(422, 'Este ajuste foi registrado pelo controle do encontro.');

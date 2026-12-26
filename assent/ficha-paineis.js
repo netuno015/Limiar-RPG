@@ -65,7 +65,9 @@
     const weapon = type === 'attacks';
     const tag = type + ':' + item.id;
     const kind = mechanics.weaponTypes[item.weaponType];
-    const category = mechanics.roman[mechanics.category(item.category)] || item.legacyCategory || item.category || 'Sem categoria';
+    const original = mechanics.roman[mechanics.category(item.category)] || item.legacyCategory || item.category || 'Sem categoria';
+    const category = item.effectiveCategory === undefined || item.category === item.effectiveCategory ? original :
+      `${original} → ${mechanics.roman[item.effectiveCategory] || '0'} · Ferramenta Favorita`;
     const load = weapon ? item.spaces || 0 : Math.round(quantity * item.weight * 100) / 100;
     const meta = `${category} · ${quantity} ${quantity === 1 ? 'unidade' : 'unidades'} · ${load} ${load === 1 ? 'espaço' : 'espaços'}`;
     const custom = host.thumbnail?.(tag);

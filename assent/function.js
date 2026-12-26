@@ -8,6 +8,9 @@
   const attackRules = window.LimiarAtaques;
   const { motor, rituals } = rules;
   const catalog = window.LimiarFichaEditor;
+  const origins = rules.origins;
+  const originUI = window.LimiarOrigensUI;
+  const originSheet = window.LimiarOrigemFicha;
   const panels = window.LimiarPaineis;
   const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
@@ -139,6 +142,11 @@
   const dialog = $('#dialog');
   const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId, pointsLabel: () => character.pointsLabel || 'PD' };
   const tabScroll = new Map();
+  const originActions = originUI.actions({...editorHost,agent:()=>character,edit:editOrigin,openForm,confirm:confirmAction,
+    change:resourceChange,recordRoll,roll:rollInTable,locked:skillLocked,myTurn:()=>{
+      const session=state.liveSessions[character.id], turn=session?.encounter?.state;
+      return turn?.status !== 'active' || !turn.participants.some(p=>p.id===session.id) || turn.activeId===session.id;
+    }});
   const strikeSubmissions = new WeakMap();
   const guide = window.LimiarGuia.create({ agent: () => character, nex: rules.effectiveNex, esc: escapeHtml, icon,
     save: () => { grantFinalRitual(character); return saveNow(); } });
@@ -382,7 +390,7 @@
     $('#identity-content').innerHTML = `<div class="identity-body">
       <div class="identity-profile"><button type="button" class="portrait" data-action="gallery" aria-label="Alterar retrato"><img src="${imageSource(identity.avatar)}" alt="Retrato de ${escapeHtml(identity.name)}"><span>${icon('image')}</span></button>
       <div><strong class="identity-name">${escapeHtml(identity.name)}</strong><span class="identity-class">${icon('spark')}${escapeHtml(identity.class || 'Sem classe')}</span></div></div>
-      <dl class="identity-meta"><div><dt>Origem</dt><dd>${escapeHtml(identity.origin || '—')}</dd></div><div><dt>Jogador</dt><dd>${escapeHtml(identity.player || '—')}</dd></div></dl>
+      <dl class="identity-meta"><div><dt>Origem</dt><dd><button type="button" class="origin-link" data-action="origin-library" aria-label="Biblioteca de origens">${escapeHtml(identity.origin || 'Escolher origem')} ${icon('book')}</button></dd></div><div><dt>Jogador</dt><dd>${escapeHtml(identity.player || '—')}</dd></div></dl>
       ${portal?.campaign || campaignFor()?.name ? `<small class="identity-campaign">${icon('map')} ${escapeHtml(portal?.campaign || campaignFor().name)}</small>` : ''}
     </div>`;
   }
@@ -558,7 +566,7 @@
     if (event.before.progress.pd !== event.after.progress.pd && event.after.progress.pd !== undefined) changes.push(`Limite de PD ${event.after.progress.pd}`);
     const operations = { 'next-turn': 'Início de turno', 'start-turn': 'Início de encontro', 'add-condition': 'Condição aplicada', 'remove-condition': 'Condição removida',
       'item-on': 'Bônus de perícias ativados', 'item-off': 'Bônus de perícias desativados',
-      'new-scene': 'Nova cena', 'blood-extra': 'Ataque adicional', 'blood-attribute': 'Sangue Fervente', 'resistance-success': 'Resistência bem-sucedida',
+      origin: 'Origem', 'new-scene': 'Nova cena', 'blood-extra': 'Ataque adicional', 'blood-attribute': 'Sangue Fervente', 'resistance-success': 'Resistência bem-sucedida',
       damage: 'Dano recebido', heal: 'Cura', spend: 'Gasto de pontos', recover: 'Recuperação', 'use-item': 'Consumo de item', 'initiative-bonus': 'Bônus de iniciativa', equip: 'Item equipado', unequip: 'Item retirado', 'ability-on': 'Habilidade ativada', 'ability-off': 'Habilidade desativada' };
     if (event.operation) changes.unshift([operations[event.operation], event.label].filter(Boolean).join(' · '));
     for (const [key, [label]] of Object.entries(resourceTypes)) {
@@ -573,7 +581,7 @@
     const content = $('#resource-log-list', dialog);
     const entries = [...character.resourceEvents].reverse();
     const archive = [...(character.resourceArchive || [])].reverse();
-    content.innerHTML = `${resourceLogList(entries)}${archive.length ? `<details><summary>Alterações anteriores ao vínculo</summary>${resourceLogList(archive)}</details>` : ''}
+    content.innerHTML = `${resourceLogList(entries)}${archive.length ? `<details><summary>Histórico anterior</summary>${resourceLogList(archive)}</details>` : ''}
       <div class="form-actions">${rules.historyTarget(character.resourceEvents, 'undo') ? makeButton('Desfazer alteração', 'resource-undo', '', 'undo') : ''}${rules.historyTarget(character.resourceEvents, 'redo') ? makeButton('Refazer alteração', 'resource-redo', '', 'redo') : ''}</div>`;
   }
 
@@ -821,7 +829,7 @@
         const image = view.images.find(row => Array.isArray(row) && row[0] === tag)?.[1];
         return attackImage(image);
       } };
-      const cards = [...list].sort((a,b) => order(a) - order(b)).map(item => panels.inventoryCard(host, type, item, type === 'attacks' ? 1 : itemStock(item),
+      const cards = [...list].sort((a,b) => order(a) - order(b)).map(item => panels.inventoryCard(host, type, type==='inventory' ? {...item,effectiveCategory:origins.category(character,item)} : item, type === 'attacks' ? 1 : itemStock(item),
         Object.hasOwn(character.combat.equipment, item.id), !items || opened.has(type + ':' + item.id), 'Ações de ' + item.name,
         type === 'inventory' && character.combat.activeItems?.includes(item.id)));
       return `<div class="entry-list">${cards.join('')}</div>`;
@@ -869,7 +877,7 @@
   function renderInventory() {
     const view = inventoryView();
     $('#inventory-cards').classList.toggle('inventory-grid', !!view.grid);
-    const matches = (item) => (!inventoryFilter.category || String(item.category) === inventoryFilter.category) && (!inventoryFilter.favorite || item.favorite) && item.name.toLowerCase().includes(inventoryFilter.search.toLowerCase());
+    const matches = (item) => (!inventoryFilter.category || String(origins.category(character,item)) === inventoryFilter.category) && (!inventoryFilter.favorite || item.favorite) && item.name.toLowerCase().includes(inventoryFilter.search.toLowerCase());
     const items = character.inventory.filter(matches);
     const weapons = character.attacks.filter(matches);
     const load = loadFor();
@@ -918,6 +926,16 @@
     const scene = character.combat.scene;
     const actions = [], status = [];
     const unit = editorHost.pointsLabel();
+    const origin = origins.current(character);
+    if (origin) {
+      actions.push(makeButton(origin.power,'origin-panel','','spark'));
+      if (origin.id==='mercenario' && myTurn && character.combat.turn===1) {
+        if (scene.moved) status.push('Posição de Combate · movimento extra concedido');
+        else actions.push(makeButton('Movimento adicional · 2 '+unit,'origin-special','movement','bolt'));
+      }
+      if (origin.id==='amnesico' && !has('potencial-reaproveitado')) status.push(`${rules.powers.remaining(character)} ${unit} temporários`);
+      if (origin.id==='policial') status.push('Patrulha · +2 na Defesa');
+    }
     if (has('potencial-reaproveitado')) {
       status.push(`${rules.powers.remaining(character)} ${unit} temporários`);
       if (!scene.resisted) actions.push(makeButton('Resistência bem-sucedida', 'resistance-success', '', 'check-circle'));
@@ -943,7 +961,8 @@
     }
     if (has('sangue-vivo') && scene.regenerating) status.push('Sangue Vivo · cura por turno');
     if (has('escapar-da-morte') && scene.escaped) status.push('Escapar da Morte já utilizado');
-    if (!coordinated && ['potencial-reaproveitado','sangue-vivo','escapar-da-morte','surto-temporal','arma-de-sangue'].some(has))
+    if (!coordinated && (['investigador','trambiqueiro','mercenario'].includes(origin?.id) ||
+        ['potencial-reaproveitado','sangue-vivo','escapar-da-morte','surto-temporal','arma-de-sangue'].some(has)))
       actions.push(makeButton('Nova cena', 'new-scene', '', 'history'));
     return (status.length ? `<p class="combat-turn-note">${escapeHtml(status.join(' · '))}</p>` : '') +
       (actions.length ? `<div class="combat-actions">${actions.join('')}</div>` : '');
@@ -1119,7 +1138,8 @@
     if (!skill) return;
     if (skillLocked(skill)) return toast(`${skill.name} requer treino.`, true);
     const calculation = motor.skill(character, key);
-    rollInTable(label || skill.name, { attribute: skill.attr, bonus: calculation.total, finalBonus: true, training: calculation.training }, { kind: 'skill', value: key });
+    originActions.ask(key,skill.attr,label || skill.name,()=>rollInTable(label || skill.name,
+      { attribute: skill.attr, bonus: calculation.total, finalBonus: true, training: calculation.training }, { kind: 'skill', value: key }));
   }
 
   async function rollInTable(label, payload, replay) {
@@ -1403,6 +1423,7 @@
     const [type, id, category] = tag.split(':');
     const list = records(type);
     const old = list.find((item) => item.id === id);
+    if (type === 'abilities' && old && id === character.trainingPlan?.grantId) return originActions.panel();
     if (!old && list.length >= 200) throw new Error('O limite de 200 registros foi atingido.');
     const save = (value) => {
       if (!value.name) throw new Error('Informe um nome.');
@@ -1620,18 +1641,22 @@
     const root = $('#module');
     root.hidden = false;
     closeWizard?.();
-    closeWizard = window.LimiarCriacao.open(root, { esc: escapeHtml, icon, fields: field, skills, toast, portal,
+    closeWizard = window.LimiarCriacao.open(root, { esc: escapeHtml, icon, fields: field, skills, toast, portal, editor:editorHost,
       draftOwner: portal?.owner || window.LimiarPlatform?.user?.id, player: () => portal?.name || window.LimiarPlatform?.user?.name || state.profile,
       exit: () => typeof onExit === 'function' ? onExit() : openPage('agentes') }, async (values) => {
       const fresh = initialAgent();
       fresh.id = makeId();
       fresh.identity = { name: values.name.trim(), player: values.player.trim(), age: values.age, origin: values.origin, class: values.className, avatar: values.avatar };
       fresh.attributes = values.attributes;
-      fresh.trainingPlan = mechanics.validateTrainingPlan({ selected: values.trained, origin: values.originSkills }, values.className, values.attributes.INT);
+      fresh.trainingPlan = mechanics.validateTrainingPlan({ ...values.originPlan, selected: values.trained, origin: values.originSkills }, values.className, values.attributes.INT);
       fresh.skills = Object.fromEntries(skills.map(({ key }) => [key, { training: 0, manualTraining: 0, others: 0 }]));
       for (const key of ['appearance', 'personality', 'description', 'notes']) fresh[key] = values[key];
       if (values.chosenAbility) fresh.abilities = [motor.ability({ id: makeId(), ...values.chosenAbility }, rituals.rich, rituals.fromPlain)];
       mergeResourceSheet(fresh, rules.normalizeResourceSheet(fresh));
+      if (values.originPlan) {
+        const library = values.originPlan.originId === 'cultista-arrependido' ? await catalog.powerLibrary() : null;
+        Object.assign(fresh,originSheet.apply(fresh,values.originPlan,makeId,library,true));
+      }
       fresh.campaignId = '';
       if (portal) await portal.create(portalData(fresh));
       else if (window.LimiarPlatform?.user) await window.LimiarPlatform.createAgent(fresh);
@@ -2237,13 +2262,39 @@
     openDialog('Retrato do agente', `<img class="gallery-image" src="${imageSource(character.identity.avatar)}" alt="Retrato de ${escapeHtml(character.identity.name)}"><label class="field"><span>Enviar imagem JPG, PNG ou WebP</span><input type="file" id="avatar-file" accept="image/jpeg,image/png,image/webp"></label>${character.identity.avatar ? `<div class="form-actions">${makeButton('Restaurar retrato', 'avatar-reset')}</div>` : ''}`);
   }
 
+  function editOrigin() {
+    const agent = character;
+    originUI.open(editorHost,agent,(plan,library)=>{
+      if (agent !== character) throw new Error('Abra a biblioteca na ficha atual.');
+      const changes = originSheet.apply(agent,plan,makeId,library);
+      const session = state.liveSessions[agent.id];
+      if (session && !session.platform) {
+        if (session.queue.length >= 100) throw new Error('Aguarde a sincronização antes de trocar a origem.');
+        session.queue.push({id:makeId(), command:{kind:'progression',patch:{trainingPlan:changes.trainingPlan,catalogEffects:changes.effectSources}}});
+        queueFlush(agent.id,350);
+      }
+      // Um desfazer anterior à troca restauraria o máximo ou o treino da outra origem.
+      if (!session && agent.resourceEvents.length && agent.trainingPlan?.originId !== changes.trainingPlan?.originId) {
+        agent.resourceArchive=[...agent.resourceArchive,...agent.resourceEvents].slice(-120);
+        agent.resourceEvents=[];
+      }
+      Object.assign(agent,changes);
+      refreshResources(true);
+      scheduleSave();
+      toast(plan ? 'Origem confirmada · ' + agent.identity.origin : 'Origem retirada.');
+    });
+  }
+
   function editIdentity() {
     const identity = character.identity;
-    openForm('Editar identidade', field('name', 'Personagem', identity.name, 'text', { required: true }) + fieldsFrom(identity, [['player', 'Jogador'], ['origin', 'Origem'], ['class', 'Classe']]), (values) => {
+    const selected = origins.current(character);
+    openForm('Editar identidade', field('name', 'Personagem', identity.name, 'text', { required: true }) +
+      fieldsFrom(identity, [['player', 'Jogador'], ...(!selected ? [['origin','Origem']] : []), ['class', 'Classe']]) +
+      makeButton(selected ? 'Trocar origem · ' + selected.name : 'Biblioteca de origens','origin-library','','book'), (values) => {
       if (portal && values.name.trim().length > 100) throw new Error('O nome na conta pode ter até 100 caracteres.');
       if (!values.name.trim()) throw new Error('Digite o nome do personagem.');
       return applyTrainingProgress({ name: values.name, className: values.class }, () => {
-        Object.assign(identity, { player: values.player, origin: values.origin }); renderIdentity(); scheduleSave();
+        Object.assign(identity, { player: values.player, origin: selected?.name || values.origin }); renderIdentity(); scheduleSave();
       });
     });
   }
@@ -2267,7 +2318,7 @@
     if (!plan || plan.remaining >= 0) { resourceChange({ kind: 'progression', patch }, true); complete?.(); return true; }
     openDialog('Revisar perícias de livre escolha', `<form><p>O novo limite permite ${plan.selectable} escolhas. Desmarque ${-plan.remaining} perícia(s). Os treinos automáticos e adicionais serão preservados.</p><div class="wizard-skills">${plan.chosen.map((key) => `<label class="wizard-skill"><input name="keep" type="checkbox" value="${key}" checked>${escapeHtml(mechanics.skillIndex.get(key).name)}</label>`).join('')}</div><p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button type="submit" class="button primary">Aplicar distribuição</button></div></form>`, () => {
       const kept = new FormData($('form', dialog)).getAll('keep');
-      const trainingPlan = { selected: [...plan.selected.filter((key) => !plan.chosen.includes(key)), ...kept], origin: plan.origin };
+      const trainingPlan = { ...character.trainingPlan, selected: [...plan.selected.filter((key) => !plan.chosen.includes(key)), ...kept], origin: plan.origin };
       resourceChange({ kind: 'progression', patch: { ...patch, trainingPlan } }, true);
       complete?.(); dialog.close();
     });
@@ -2300,7 +2351,7 @@
 
   function editResource(key) {
     const resource = rules.resourceValues(character)[key];
-    const sources = motor.activeEffects(character).filter(effect => effect.target === key && effect.group === 'Habilidade' && effect.op === 'add');
+    const sources = motor.activeEffects(character).filter(effect => effect.target === key && ['Habilidade','Origem'].includes(effect.group) && effect.op === 'add');
     const list = sources.map(effect => `${escapeHtml(effect.source)} · ${effect.value > 0 ? '+' : ''}${effect.value * effect.count}`);
     const note = key === 'hp' && character.hpMax ? 'A Vida máxima personalizada tem prioridade.' : '';
     const details = list.length ? `<p class="wide">${list.join('<br>')}${note && '<br>' + note}</p>` : '';
@@ -2407,11 +2458,14 @@
       openAgent(state.characters[0].id); openPage('agentes');
     }),
     identity: editIdentity,
+    'origin-library': editOrigin,
+    'origin-panel': originActions.panel,
+    'origin-special': originActions.special,
     attributes: editAttributes,
     progress: editProgress,
     gallery: showGallery,
     'avatar-reset': () => { character.identity.avatar = ''; renderIdentity(); scheduleSave(); showGallery(); },
-    'roll-attribute': (key) => rollInTable(abilities[key], { attribute: key }, { kind: 'attribute', value: key }),
+    'roll-attribute': (key) => originActions.ask('',key,abilities[key],()=>rollInTable(abilities[key], { attribute: key }, { kind: 'attribute', value: key })),
     'roll-skill': rollSkill,
     'skill-color': key => { if (mechanics.skillIndex.has(key)) window.LimiarPersonalizacao.open(key); },
     'skill-sort': () => choosePanelOption('Organizar perícias', 'order', panels.orders),
@@ -2571,6 +2625,7 @@
     'entry-delete': (tag) => {
       const [type, id] = tag.split(':'); const list = records(type); const index = list.findIndex((item) => item.id === id);
       if (index < 0) return;
+      if (type === 'abilities' && id === character.trainingPlan?.grantId) return editOrigin();
       confirmAction('Excluir registro', `Excluir ${list[index].name}?`, () => {
         if (['inventory', 'attacks'].includes(type)) {
           if (Object.hasOwn(character.combat.equipment, id)) resourceChange({ kind: 'combat', op: 'unequip', id, name: list[index].name });
@@ -2599,7 +2654,9 @@
       if (item) {
         const normal = item.components?.filter((part) => part.condition === 'always');
         if (item.components && !normal.length) throw new Error('Resolva o ataque para aplicar seus componentes condicionais.');
-        rollInTable(`${item.name} · dano`, normal ? { components: normal } : { expression: item.damage }, { kind: 'attack-damage', value: tag });
+        const {damage} = origins.weapon(character,item);
+        const components = damage && normal ? normal.map((part,i)=>i ? part : {...part,fixed:(part.fixed || 0) + damage}) : normal;
+        rollInTable(`${item.name} · dano`, components ? { components } : { expression: item.damage + (damage ? '+' + damage : '') }, { kind: 'attack-damage', value: tag });
       }
     },
     load: () => openForm('Ajustar carga', `<p class="wide">FOR final fornece ${loadFor().base} espaços. Equipamentos e benefícios legados podem acrescentar ajustes.</p>` + field('adjustment', 'Ajuste manual de capacidade', character.loadAdjustment, 'number', { min: -999, max: 99999, step: .01 }) + field('penalty', 'Penalidade de carga', character.loadPenalty, 'number', { max: 99 }), ({ adjustment, penalty }) => {

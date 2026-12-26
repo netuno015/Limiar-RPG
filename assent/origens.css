@@ -1,0 +1,57 @@
+.origin-link {
+  display:inline-flex; align-items:center; gap:6px; max-width:100%; padding:2px 0; text-align:left;
+  border:0; color:var(--accent); background:transparent; font:inherit; cursor:pointer; overflow-wrap:anywhere;
+}
+.origin-link svg { flex:none; width:15px; height:15px; }
+.origin-link:hover { text-decoration:underline; }
+.origin-inline { display:flex; align-items:end; flex-wrap:wrap; gap:8px; }
+.origin-inline .field { flex:1 1 9em; }
+.origin-inline strong { align-self:center; overflow-wrap:anywhere; }
+.origin-brief { margin:10px 0; border:1px solid var(--line); border-radius:12px; padding:12px; overflow-wrap:anywhere; }
+.origin-brief p, .origin-brief .field { margin:8px 0; }
+#dialog:has(.origin-book) { width:min(960px,96vw); max-height:96dvh; }
+.origin-book { color:var(--text); line-height:1.45; font-size:14px; height:clamp(410px,94dvh - 94px,740px);
+  display:grid; grid-template-rows:auto auto minmax(0,1fr); }
+.origin-book p { margin:10px 0; }
+.origin-search { display:grid; align-items:end; gap:12px; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto; }
+.origin-search .wide { grid-column:auto; }
+.origin-search .field { margin:0; }
+.origin-search .button { min-height:40px; }
+.origin-book [role=status] { font-size:13px; color:var(--accent); font-weight:600; }
+.origin-layout { display:grid; gap:18px; grid-template-columns:minmax(200px,30%) minmax(0,1fr); min-height:0; }
+.origin-list,.origin-page { min-height:0; overflow:auto; scrollbar-width:thin; padding-right:6px; overscroll-behavior:contain; }
+.origin-list button { border:1px solid var(--line); border-radius:11px; padding:11px 12px; width:100%; display:flex; align-items:center;
+  justify-content:space-between; text-align:left; color:inherit; background:transparent; margin:0 0 7px; font:inherit; cursor:pointer; gap:6px; }
+.origin-list button:hover,.origin-list [aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+.origin-list button span:last-child,.origin-range { color:var(--accent); font:600 12px var(--mono); white-space:nowrap; }
+.origin-list small,.origin-detail small { display:block; font-size:12px; margin-top:3px; opacity:.85; }
+.origin-layout form { display:grid; min-width:0; min-height:0; grid-template-rows:minmax(0,1fr) auto auto; gap:6px; }
+.origin-layout .form-actions { margin:0; padding:0; flex-wrap:wrap; }
+.origin-layout .form-error:empty { margin:0; }
+.origin-compare { display:grid; gap:10px; }
+.origin-compare.pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.origin-detail { border:1px solid var(--line); border-radius:14px; padding:16px; overflow-wrap:anywhere; }
+.origin-detail:first-child { border-top:2px solid var(--accent); }
+.origin-detail h3 { font-size:21px; margin:6px 0 0; line-height:1.2; }
+.origin-detail h4 { font-size:16px; margin:10px 0 0; }
+.origin-detail .origin-skills-text { padding-bottom:12px; border-bottom:1px solid var(--line); margin-top:6px; }
+.origin-detail summary { cursor:pointer; font-weight:600; color:var(--accent); }
+.origin-config { margin-top:12px; display:grid; gap:10px; overflow-wrap:anywhere; }
+.origin-config p { margin:0; }
+.origin-config small { opacity:.85; font-size:13px; }
+.origin-change { border-left:2px solid var(--accent); padding-left:10px; }
+.origin-tools { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.origin-tools button { flex:1 1 auto; }
+@media(max-width:700px){
+  dialog:has(.origin-book) .dialog-body { padding:10px; }
+  .origin-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:clamp(74px,14dvh,132px) minmax(0,1fr); gap:6px; }
+  .origin-list button { padding:8px; }
+  .origin-list button small { display:none; }
+  .origin-book { height:max(492px,95dvh - 80px); }
+  .origin-search { grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+  .origin-search label:first-child { grid-column:1 / -1; }
+  .origin-book .text-input { font-size:16px; }
+  .origin-detail { padding:10px; }
+  .origin-compare.pair { grid-template-columns:1fr; }
+  .origin-layout .form-actions .button { flex:1 1 auto; padding-inline:6px; font-size:13px; }
+}

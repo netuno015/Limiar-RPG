@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const origins = typeof module !== 'undefined' && module.exports ? require('./origens.js') : window.LimiarOrigens;
 
   const attributes = { AGI: 'Agilidade', FOR: 'Força', INT: 'Intelecto', PRE: 'Presença', VIG: 'Vigor' };
   const skills = [
@@ -44,19 +45,27 @@
   function trainingRank(training) { return ranks.findLast(([minimum]) => training >= minimum) || ranks[0]; }
 
   function skillAllowance(className, intellect, plan = {}) {
-    const [base, mandatory] = Object.hasOwn(classes, String(className).toLowerCase().trim()) ? classes[String(className).toLowerCase().trim()] : [0, []];
+    const job = String(className).toLowerCase().trim();
+    const [base, fixed] = Object.hasOwn(classes, job) ? classes[job] : [0, []];
     const list = (values) => [...new Set(Array.isArray(values) ? values.filter((key) => skillIndex.has(key)) : [])];
-    const origin = list(plan.origin);
+    const meta = origins?.planOptions(plan) || {};
+    const entry = origins?.get(meta.originId);
+    const mandatory = meta.manualOnly ? [] : entry && job === 'combatente' ? meta.classPicks : fixed;
+    const origin = entry?.skills.length ? [...entry.skills] : list(plan.origin);
     const selected = list(plan.selected);
-    const automatic = [...new Set([...mandatory, ...origin])];
+    const collisions = entry ? mandatory.filter(key => origin.includes(key)) : [];
+    const swaps = list(plan.swaps).filter(key => !mandatory.includes(key) && !origin.includes(key) && !selected.includes(key)).slice(0,collisions.length);
+    const automatic = [...new Set([...mandatory, ...origin, ...swaps])];
     const selectable = Math.max(0, base + Math.trunc(bounded(intellect, 0, 999)));
     const chosen = selected.filter((key) => !automatic.includes(key));
-    return { selectable, mandatory: [...mandatory], origin, selected, automatic, chosen, remaining: selectable - chosen.length };
+    return { selectable, mandatory: [...mandatory], origin, selected, automatic, collisions, swaps, chosen, remaining: selectable - chosen.length };
   }
 
   function validateTrainingPlan(plan, className, intellect) {
     if (plan == null) return null;
-    if (!Object.hasOwn(classes, String(className).toLowerCase().trim())) throw new Error('Escolha uma das classes com distribuição de perícias.');
+    const meta = origins?.planOptions(plan) || {};
+    if (!Object.hasOwn(classes, String(className).toLowerCase().trim()) && !meta.manualOnly) throw new Error('Escolha uma das classes com distribuição de perícias.');
+    if (plan.originId && !meta.originId) throw new Error('Origem inválida.');
     for (const group of ['selected', 'origin']) {
       const list = plan[group];
       if (!Array.isArray(list) || list.length > skills.length || list.some((key) => !skillIndex.has(key)) || new Set(list).size !== list.length) throw new Error('A distribuição contém perícias inválidas ou repetidas.');
@@ -64,7 +73,8 @@
     const result = skillAllowance(className, intellect, plan);
     if (result.remaining < 0) throw new Error(`Remova ${-result.remaining} perícia(s) de livre escolha para respeitar o limite.`);
     if (result.origin.length > 12) throw new Error('Informe até 12 treinamentos concedidos pela origem.');
-    return { selected: result.selected, origin: result.origin };
+    if (meta.originId === 'amnesico' && result.origin.length > 2) throw new Error('O mestre escolhe até duas perícias distintas.');
+    return { selected: result.selected, origin: result.origin, ...meta, ...(meta.originId ? {swaps:result.swaps} : {}) };
   }
 
   function skillTraining(records, className, intellect, plan) {
@@ -74,6 +84,7 @@
       const old = records?.[key] || {};
       const manualTraining = bounded(old.manualTraining ?? old.training, 0, 99);
       const sources = [allocation.mandatory.includes(key) && 'Classe', allocation.origin.includes(key) && 'Origem', allocation.selected.includes(key) && !allocation.mandatory.includes(key) && 'Livre escolha'].filter(Boolean);
+      if (allocation.swaps.includes(key)) sources.push('Classe · substituição');
       const training = Math.max(manualTraining, sources.length ? 5 : 0);
       if (manualTraining > 0) sources.push(old.manualSource || 'Treinamento adicional');
       return [key, { ...old, manualTraining, training, sources }];
