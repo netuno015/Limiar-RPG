@@ -164,7 +164,13 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
       const encounter = findEncounter.get(row.table_id);
       const turn = encounter && JSON.parse(encounter.data);
       if (command.kind === 'combat' && command.op === 'start-turn') throw new ApiError(422, 'A primeira rodada é preparada pelo encontro.');
-      if (command.kind === 'combat' && command.op === 'next-turn' && turn?.status === 'active' && turn.participants.some(({ id }) => id === sheetId)) throw new ApiError(422, 'O mestre controla os turnos neste encontro.');
+      if (command.kind === 'combat' && command.op === 'spend' && command.ritual) throw new ApiError(422, 'Use a ação de conjuração para gastar o limite exclusivo de rituais.');
+      if (command.kind === 'combat' && ['next-turn', 'new-scene'].includes(command.op) && turn?.status === 'active' && turn.participants.some(({ id }) => id === sheetId)) throw new ApiError(422, 'O mestre controla os turnos neste encontro.');
+      if (command.kind === 'combat' && turn?.status === 'active' && turn.activeId !== sheetId && turn.participants.some(p => p.id === sheetId)) {
+        const surge = command.op === 'ability-on' && rules.normalizeResourceSheet(JSON.parse(row.data)).effectSources.abilities
+          .some(item => item.id === command.id && item.power?.key === 'surto-temporal');
+        if (surge || command.op === 'blood-extra') throw new ApiError(422, 'Aguarde o seu turno para usar este poder.');
+      }
       const target = ['undo', 'redo'].includes(command.kind) && rules.historyTarget(events, command.kind, command.key);
       if (target?.actor?.startsWith('encounter:')) throw new ApiError(422, 'Este ajuste foi registrado pelo controle do encontro.');
       persistSheetChange(row, command, `${sheetId}:${key}`, auditActor || sheetId, events, auditActor);
@@ -201,6 +207,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
     let command = body.command;
     let damageRoll;
     let adjustedDamage;
+    let anatomyMessage;
     if (command.op === 'roll-damage') {
       if (!Number.isSafeInteger(command.rollId) || typeof command.id !== 'string') throw new ApiError(422, 'Selecione a rolagem e o alvo.');
       damageRoll = db.prepare('SELECT sequence, payload FROM table_rolls WHERE table_id = ? AND sequence = ?').get(tableId, command.rollId);
@@ -209,14 +216,23 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
       if (db.prepare('SELECT 1 FROM applied_damage WHERE roll_id = ? AND participant_id = ?').get(damageRoll.sequence, command.id)) throw new ApiError(409, 'Esta rolagem já foi aplicada a esse participante.');
       const target = view.state.participants.find((entry) => entry.id === command.id);
       if (roll.components) {
-        const profile = target?.kind === 'agent' ? JSON.parse(fromTable(target.id).data).damageProfile : target?.damageProfile;
-        adjustedDamage = target?.model ? creatures.adjustDamage(roll.components, creatures.phaseProtection(target.model, target.model.phases[target.phase]), damageRules, command.confirmed === true) : rules.mechanics.adjustDamage(roll.components, profile, damageRules);
+        const defender = target?.kind === 'agent' && rules.normalizeResourceSheet(JSON.parse(fromTable(target.id).data));
+        const profile = defender ? rules.powers.protection(defender) : target?.damageProfile;
+        const anatomy = defender && rules.motor.power(defender,'anatomia-insana');
+        let parts = roll.components;
+        if (anatomy && parts.some(p => p.baseTotal !== undefined)) {
+          const die = anatomy.enhanced ? null : rules.rollFormula('1d4').total;
+          const ignore = rules.powers.anatomy(defender,die);
+          if (ignore) parts = parts.map(p => ({ ...p, total: p.baseTotal ?? p.total }));
+          anatomyMessage = `Anatomia Insana · ${die || 'Afinidade'} · adicional ${ignore ? 'ignorado' : 'aplicado'}`;
+        }
+        adjustedDamage = target?.model ? creatures.adjustDamage(parts, creatures.phaseProtection(target.model, target.model.phases[target.phase]), damageRules, command.confirmed === true) : rules.mechanics.adjustDamage(parts, profile, damageRules);
       }
       const total = adjustedDamage?.total ?? roll.total;
       const limit = target?.model ? creatures.max : 999999;
       const requestedReduction = command.reduction ?? 0;
       if (!Number.isInteger(requestedReduction) || requestedReduction < 0 || requestedReduction > limit) throw new ApiError(422, 'A redução de dano não é válida.');
-      command = { op: 'damage', id: command.id, amount: Math.min(limit, Math.max(1, total)), reduction: total ? requestedReduction : 1 };
+      command = { op: 'damage', id: command.id, amount: Math.min(limit, Math.max(1, total)), reduction: total ? requestedReduction : 1, massive: command.massive === true };
     }
     let change;
     try { change = encounterStep(view.state, command, { getSheet: (id) => rules.normalizeResourceSheet(JSON.parse(fromTable(id).data)), newId: randomUUID, damageRules }); }
@@ -235,7 +251,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
     db.prepare('INSERT INTO encounters (table_id, version, data) VALUES (?, ?, ?) ON CONFLICT(table_id) DO UPDATE SET version = excluded.version, data = excluded.data')
       .run(tableId, version, JSON.stringify(change.state));
     const adjustment = adjustedDamage?.breakdown.filter((part) => part.adjusted !== part.raw).map((part) => `${creatures.damageLabel(part.type)} ${part.raw}→${part.adjusted}`).join(' · ');
-    db.prepare('INSERT INTO encounter_events (table_id, version, message) VALUES (?, ?, ?)').run(tableId, version, [change.message, adjustment].filter(Boolean).join(' · '));
+    db.prepare('INSERT INTO encounter_events (table_id, version, message) VALUES (?, ?, ?)').run(tableId, version, [change.message, adjustment, anatomyMessage].filter(Boolean).join(' · '));
     if (command.op === 'advance') db.prepare('INSERT INTO encounter_undo(table_id,version,data,sheet_id,sheet_version,event_id) VALUES(?,?,?,?,?,?)')
       .run(tableId, version, JSON.stringify(view.state), changedSheet?.id || null, changedSheet?.version ?? null, eventId || null);
     return { ...encounterView(tableId), ...(change.result ? { result: change.result } : {}) };
@@ -253,7 +269,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
           outcome = rules.resolveAction(sheet, savedAction ? savedAction(sheet) : action);
         }
         catch (error) { throw new ApiError(422, error.message); }
-        if (outcome.cost) persistSheetChange(fresh, { kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label }, randomUUID(), actor || sheetId, readEvents(sheetId), actor);
+        if (outcome.cost) persistSheetChange(fresh, { kind: 'combat', op: 'spend', ritual: !!outcome.ritual, amount: outcome.cost, name: outcome.label }, randomUUID(), actor || sheetId, readEvents(sheetId), actor);
         if (outcome.test) recordTableRoll(fresh, `${outcome.label} · ${outcome.test.critical ? 'ataque crítico' : 'teste'}`, outcome.test);
         if (outcome.damage) recordTableRoll(fresh, `${outcome.label} · ${outcome.critical ? 'dano crítico' : outcome.test || !outcome.ritual ? 'dano' : 'efeito'}`, outcome.damage, outcome.test || outcome.damage.components ? 'damage' : 'effect');
         else if (outcome.ritual) recordTableRoll(fresh, outcome.label, { total: 0, formula: 'Sem dados', detail: `DT ${outcome.dt} · ${outcome.cost} PD`, dt: outcome.dt }, 'effect');
@@ -360,7 +376,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
         const rolled = presence.formula && effect.kind !== 'custom' ? Math.max(0, rules.rollFormula(presence.formula).total) : 0;
         const base = effect.kind === 'custom' ? effect.amount : effect.kind === 'half' ? Math.floor(rolled / 2) : rolled;
         const type = presence.type;
-        damage = rules.mechanics.adjustDamage([{ type, total: base }], sheet.damageProfile, damageRules).total;
+        damage = rules.mechanics.adjustDamage([{ type, total: base }], rules.powers.protection(sheet), damageRules).total;
         if (damage) command = { kind: 'resource', key: presence.resource, mode: 'delta', value: -damage, name: 'Presença perturbadora' };
       }
       if (!requestOnly && effect.kind === 'condition') command = { kind: 'combat', op: 'add-condition', id: randomUUID(), name: effect.note || 'Presença perturbadora', source: 'Presença perturbadora', turns: effect.turns };

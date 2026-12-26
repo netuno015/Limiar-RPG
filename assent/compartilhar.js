@@ -4,7 +4,7 @@
   const maxHash = 100000;
   const maxDecoded = 512 * 1024;
   const collections = ['attacks', 'combatAttacks', 'abilities', 'inventory', 'rituals'];
-  const fields = ['identity', 'attributes', 'attributeAdjustments', 'progress', 'progression', 'classChoices',
+  const fields = ['identity', 'attributes', 'attributeAdjustments', 'progress', 'progression', 'classChoices', 'affinity',
     'bonuses', 'resourceRules', 'defense', 'skills', 'trainingPlan', 'skillFavorites', 'text', 'description',
     'appearance', 'personality', 'notes', 'loadAdjustment', 'loadPenalty', 'accent', 'dtBonus', 'pointsLabel',
     'graphScale', 'resources', 'combat', 'hpMax', 'damageProfile', ...collections];

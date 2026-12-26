@@ -183,4 +183,17 @@ dialog:has(.grimoire) { width:min(860px, calc(100% - 24px)); max-height:94dvh; }
 }
 
 .grimoire-category { font-size:12px; letter-spacing:.06em; font-weight:700; text-transform:uppercase; color:color-mix(in srgb, var(--element) 70%, white); }
+.power-tools { margin:10px 0; }
+.power-tools .button, .power-footer .button { width:100%; }
+.power-footer .button:disabled { cursor:not-allowed; opacity:.64; box-shadow:none; }
+.power-footer p, .power-footer .checkline { margin:0 0 7px; font-size:13px; line-height:1.4; }
+.power-book { --element:var(--accent); }
+.power-book .grimoire-page { grid-template-rows:minmax(130px,1fr) auto; }
+.power-book .grimoire-text .field { margin-bottom:12px; }
+.power-book .grimoire-search { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.25fr); }
+@media(max-width:640px) {
+  .power-book .grimoire-search { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .power-book .grimoire-search .field { align-self:end; }
+  .power-book .grimoire-list { height:clamp(78px, 14dvh, 134px); }
+}
 .grimoire-list button[aria-pressed="true"] b::after { content:"✓"; float:right; color:var(--element); }

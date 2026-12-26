@@ -43,7 +43,7 @@
       const check = `${pool || 2}d20 ${signed(action.bonus)}${!pool ? ' · menor' : ''}`;
       return `<div class="strike-check">
         <div><span>Ataque</span><b>${check}</b></div>
-        <div><span>Crítico</span><b>${attack.criticalAt}/x${attack.multiplier}</b></div></div>
+        <div><span>Crítico</span><b>${action.threshold}/x${action.multiplier}</b></div></div>
         <div class="strike-breakdown">${action.attribute} ${pool} · ${skill?.name || 'Modificadores'} ${signed(action.bonus - action.attackBonus)} · Ataque ${signed(action.attackBonus)}
         ${action.locked ? `<strong>${skill.name} requer treino.</strong>` : ''}</div>
         ${damagePreview('Dano', normal)}${damagePreview('Dano crítico', critical)}
@@ -52,6 +52,7 @@
 
     function card(entry, index) {
       const item = model.materialize(entry, agent().attacks);
+      const { multiplier } = window.LimiarRules.weaponCritical(agent(), item);
       const { id } = entry;
       const [kind, glyph] = Object.hasOwn(mechanics.weaponTypes, item.weaponType) ? mechanics.weaponTypes[item.weaponType] : ['Ataque', 'swords'];
       const range = Object.hasOwn(rituals.weaponRanges, item.range) ? rituals.weaponRanges[item.range] : item.range;
@@ -59,7 +60,7 @@
       const info = [kind, range !== kind && range, entry.weaponId && 'Vinculado', item.pdCost && `${item.pdCost} ${host.pointsLabel()}`].filter(Boolean).map(esc).join(' · ');
       const badges = item.components.map((part) => `<span class="strike-part">${weapons.badge(part.type, esc)}
         <small>${esc(part.formula)}${part.fixed ? ' ' + signed(part.fixed) : ''}${part.attribute ? ' + ' + esc(part.attribute) : ''}
-        ${part.critical ? ` · ×${item.multiplier}` : ''}${part.condition === 'manual' ? ' · Condicional' : part.condition === 'critical' ? ' · Só crítico' : ''}</small></span>`).join('');
+        ${part.critical ? ` · ×${multiplier}` : ''}${part.condition === 'manual' ? ' · Condicional' : part.condition === 'critical' ? ' · Só crítico' : ''}</small></span>`).join('');
       const more = [['Modificações', item.modifications], ['Efeitos', item.effects], ['Notas', item.notes], ['Crítico especial', item.critical]]
         .filter(([, value]) => value).map(([key, value]) => `<p><b>${key}</b> · ${esc(value)}</p>`).join('');
       const move = (key, label, disabled) => `<button class="small-icon" data-action="strike" data-value="${key}:${id}" type="button" aria-label="${label}" title="${label}" ${disabled ? 'disabled' : ''}>${key === 'up' ? '↑' : '↓'}</button>`;

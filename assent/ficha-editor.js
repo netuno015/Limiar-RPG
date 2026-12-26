@@ -274,12 +274,12 @@
     const category = Object.hasOwn(labels, filter.category) ? filter.category : '';
     const add = category === 'path' ? '+ Habilidade de trilha' : category === 'paranormal' ? '+ Poder paranormal' : '+ Nova habilidade';
     const tabs = [['', 'Todas'], ...options(labels), ['favorite', 'Favoritos']];
-    return `<div class="play-body catalog"><div class="section-row"><h3 class="play-section-title">${icon('spark')}Habilidades</h3>${button(add, 'catalog-edit', `abilities:new:${category}`, '', 'outline-accent')}</div><div class="catalog-tabs" role="group" aria-label="Categorias de habilidades">${tabs.map(([key, label]) => `<button class="button${filter.category === key ? ' primary' : ''}" type="button" aria-pressed="${filter.category === key}" data-action="catalog-category" data-value="${key}">${label}</button>`).join('')}</div>${toolbar(host, 'abilities')}<div class="catalog-items">${list.map((item) => {
+    return `<div class="play-body catalog"><div class="section-row"><h3 class="play-section-title">${icon('spark')}Habilidades</h3>${button(add, 'catalog-edit', `abilities:new:${category}`, '', 'outline-accent')}</div><div class="power-tools">${button('Biblioteca de habilidades', 'power-library', '', 'book', 'primary')}</div><div class="catalog-tabs" role="group" aria-label="Categorias de habilidades">${tabs.map(([key, label]) => `<button class="button${filter.category === key ? ' primary' : ''}" type="button" aria-pressed="${filter.category === key}" data-action="catalog-category" data-value="${key}">${label}</button>`).join('')}</div>${toolbar(host, 'abilities')}<div class="catalog-items">${list.map((item) => {
       const id = `abilities:${item.id}`;
       const active = (sheet.combat.activations?.[item.id] || []).length;
       const manual = item.mode === 'active' || item.effects.some((effect) => effect.manual || effect.duration);
       const requirements = [item.requirements.level && `Nível ${item.requirements.level}`, item.requirements.nex && `NEX ${item.requirements.nex}%`, item.requirements.attribute && `${item.requirements.attribute} ${item.requirements.value}`, item.requirements.notes].filter(Boolean);
-      return `<details class="catalog-card" data-active-effect="${!!active}" data-catalog-details="${esc(id)}"${detailsOpen.get(id) ? ' open' : ''}><summary><span class="catalog-glyph">${icon(item.category === 'paranormal' ? 'eye' : 'spark')}</span><span class="catalog-title"><b>${esc(item.name)}</b><small>${motor.abilityTypes[item.category]} · ${item.cost} PD · ${item.mode === 'active' ? 'Ativa' : 'Passiva'}${item.effects.length ? ' · Efeitos na ficha' : ''}${active ? ` · Ativa ×${active}` : ''}${item.favorite ? ' · ★' : ''}</small></span>${icon('chevron-right', 'catalog-arrow')}</summary><div class="catalog-card-body">${effectsSummary(host, item)}${item.description ? `<div class="catalog-rich">${rituals.rich(item.description)}</div>` : ''}<dl class="catalog-facts">${[['Requisitos', requirements.join(' · ')], ['Execução', item.execution], ['Duração', item.duration]].filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${item.effects.length ? `<ul class="effect-list">${item.effects.map((effect) => `<li>${icon(glyphs[effect.target] || 'spark')} ${motor.targets[effect.target]} ${esc(mechanics.skillIndex.get(effect.key)?.name || effect.key)} · ${motor.operationLabel(effect.op)} ${esc(effect.value)}${effect.duration ? ` · ${effect.duration} turnos` : ''}${effect.manual ? ' · Manual' : ''}</li>`).join('')}</ul>` : ''}${item.notes ? `<div class="catalog-rich"><b>Observações</b>${rituals.rich(item.notes)}</div>` : ''}<div class="action-row">${manual ? button('Ativar habilidade', 'ability-activate', item.id, 'bolt', 'outline-accent') : ''}${active ? button('Desativar', 'ability-deactivate', item.id) : ''}${button(item.favorite ? 'Remover favorito' : 'Favoritar', 'catalog-favorite', id)}${button('Editar', 'catalog-edit', id, 'pencil')}${button('Excluir', 'entry-delete', id, 'trash')}</div></div></details>`;
+      return `<details class="catalog-card" data-active-effect="${!!active}" data-catalog-details="${esc(id)}"${detailsOpen.get(id) ? ' open' : ''}><summary><span class="catalog-glyph">${icon(item.category === 'paranormal' ? 'eye' : 'spark')}</span><span class="catalog-title"><b>${esc(item.name)}</b><small>${motor.abilityTypes[item.category]}${item.power?.enhanced ? ' · Afinidade' : ''}${item.power && !item.cost ? '' : ` · ${item.cost} ${esc(host.pointsLabel())}`} · ${item.mode === 'active' ? 'Ativa' : item.power ? 'Aprendida' : 'Passiva'}${item.effects.length ? ' · Efeitos na ficha' : ''}${active ? ` · Ativa ×${active}` : ''}${item.favorite ? ' · ★' : ''}</small></span>${icon('chevron-right', 'catalog-arrow')}</summary><div class="catalog-card-body">${effectsSummary(host, item)}${item.description ? `<div class="catalog-rich">${rituals.rich(item.description)}</div>` : ''}<dl class="catalog-facts">${[['Requisitos', requirements.join(' · ')], ['Execução', item.execution], ['Duração', item.duration]].filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${item.effects.length ? `<ul class="effect-list">${item.effects.map((effect) => `<li>${icon(glyphs[effect.target] || 'spark')} ${motor.targets[effect.target]} ${esc(mechanics.skillIndex.get(effect.key)?.name || effect.key)} · ${motor.operationLabel(effect.op)} ${esc(effect.value)}${effect.duration ? ` · ${effect.duration} turnos` : ''}${effect.manual ? ' · Manual' : ''}</li>`).join('')}</ul>` : ''}${item.notes ? `<div class="catalog-rich"><b>Observações</b>${rituals.rich(item.notes)}</div>` : ''}<div class="action-row">${manual ? button('Ativar habilidade', 'ability-activate', item.id, 'bolt', 'outline-accent') : ''}${active ? button('Desativar', 'ability-deactivate', item.id) : ''}${button(item.favorite ? 'Remover favorito' : 'Favoritar', 'catalog-favorite', id)}${button('Editar', 'catalog-edit', id, 'pencil')}${button('Excluir', 'entry-delete', id, 'trash')}</div></div></details>`;
     }).join('') || '<p class="play-note">Nenhuma habilidade nesta seleção.</p>'}</div></div>`;
   }
 
@@ -296,22 +296,141 @@
     return `<span class="ritual-variable" style="--a:${ritual.colorA};--b:${ritual.colorB}" title="${esc(ritual.variable || 'Elemento variável')}"><i aria-hidden="true"></i>Varia</span>`;
   }
 
-  const libraryUrl = new URL('acervo.js?v=1', document.currentScript.src).href;
-  let libraryRequest;
-  function loadLibrary() {
-    if (!libraryRequest) libraryRequest = new Promise((resolve, reject) => {
+  const scriptBase = document.currentScript.src;
+  const requests = new Map();
+  function loadCatalog(file, read) {
+    if (!requests.has(file)) requests.set(file, new Promise((resolve, reject) => {
       const script = document.createElement('script');
       const fail = () => {
-        libraryRequest = undefined;
+        requests.delete(file);
         script.remove();
-        reject(new Error('Não foi possível carregar os rituais. Feche a biblioteca e tente novamente.'));
+        reject(new Error('Não foi possível carregar a biblioteca. Feche e tente novamente.'));
       };
-      script.src = libraryUrl;
+      script.src = new URL(file, scriptBase).href;
       script.onerror = fail;
-      script.onload = () => Array.isArray(window.LimiarAcervo) ? resolve(window.LimiarAcervo) : fail();
+      script.onload = () => read() ? resolve(read()) : fail();
       document.head.append(script);
+    }));
+    return requests.get(file);
+  }
+  const loadLibrary = () => loadCatalog('acervo.js?v=1', () => window.LimiarAcervo);
+
+  async function powerLibrary() {
+    const [book] = await Promise.all([loadLibrary(), loadCatalog('poderes.js?v=1', () => window.LimiarPoderes)]);
+    const model = await loadCatalog('aprendizado.js?v=1', () => window.LimiarAprendizado);
+    return { book, model };
+  }
+
+  async function finalRitual(sheet, makeId) {
+    const { book, model } = await powerLibrary();
+    return model.finalRitual(sheet, book, makeId);
+  }
+
+  async function openPowers(host, sheet, save) {
+    const { esc, openDialog, dialog, select } = host;
+    openDialog('Biblioteca de habilidades', '<section class="grimoire power-book"><p role="status">Carregando habilidades…</p></section>');
+    const root = dialog.querySelector('.power-book');
+    let model, book;
+    try {
+      ({ book, model } = await powerLibrary());
+    } catch (error) { root.textContent = error.message; return; }
+    if (!root.isConnected || !dialog.open) return;
+    const { entries, classes } = model;
+    const types = [['','Todas'],['paranormal','Poder paranormal'],['class','Classe'],['path','Trilha']];
+    const scope = e => e.path || e.job || e.element || 'Gerais';
+    const titles = e => [e.element, e.job, e.path, e.nex && `NEX ${e.nex}%`].filter(Boolean).join(' · ') || 'Poder geral';
+    const index = entries.map((entry, id) => ({ entry, id, title: fold(entry.name), text: fold([entry.name, titles(entry),
+      entry.description, entry.condition, entry.affinity, entry.hint].join(' ')) }));
+    root.innerHTML = `<div class="grimoire-search">
+      <label class="field"><span>Buscar habilidade</span><input type="search" class="text-input" maxlength="100" placeholder="Nome, trilha ou efeito"></label>
+      ${select('group','Categoria',types,'')}
+      ${select('scope','Elemento, classe ou trilha',[['','Todos']],'')}
+      </div>
+      <p role="status"></p>
+      <div class="grimoire-columns">
+        <div class="grimoire-list" role="group" aria-label="Habilidades disponíveis para consulta"></div>
+        <div class="grimoire-page"></div>
+      </div>`;
+    const search = root.querySelector('input');
+    const [category, target] = root.querySelectorAll('select');
+    const status = root.querySelector('[role=status]');
+    const list = root.querySelector('.grimoire-list'), page = root.querySelector('.grimoire-page');
+    const unit = esc(host.pointsLabel());
+    function show(id, selected) {
+      const entry = entries[id];
+      for (const button of list.children) button.setAttribute('aria-pressed', String(button.dataset.power === String(id)));
+      const plan = model.inspect(entry, sheet, book, selected);
+      const detail = value => rituals.fromPlain(value);
+      const choice = plan.options ? select('choice', entry.key === 'sangue-fervente' ? 'Atributo ao ficar machucado' :
+        ['aprender-ritual','ritual-predileto','lamina-maldita'].includes(entry.key) ? 'Ritual' : 'Elemento', plan.options, plan.choice) : '';
+      const cost = entry.cost ? `${entry.cost} ${unit} por ativação` : model.automatic.has(entry.key) ? 'Aplicação automática' : 'Consulte o efeito';
+      const group = entry.element ? fold(entry.element) : '';
+      const affinity = plan.enhanced && !plan.errors.length;
+      page.innerHTML = `<div class="grimoire-text" tabindex="0">
+        <div class="grimoire-category" data-element="${esc(group)}">${esc(titles(entry))}</div>
+        <h3>${esc(entry.name)}</h3>
+        <dl class="catalog-facts"><div><dt>Requisito ou uso</dt><dd>${esc(entry.condition)}</dd></div>
+          <div><dt>Na ficha</dt><dd>${cost}</dd></div>
+          ${entry.execution ? `<div><dt>Ativação</dt><dd>${esc(entry.execution)}</dd></div>` : ''}
+          ${entry.duration ? `<div><dt>Duração</dt><dd>${esc(entry.duration)}</dd></div>` : ''}</dl>
+        ${choice}
+        <section class="grimoire-version"><h4>Benefício</h4><div class="catalog-rich">${detail(entry.description)}</div></section>
+        <section class="grimoire-version"><h4>${entry.affinity ? 'Afinidade' : 'Uso na mesa'}</h4>
+          <div class="catalog-rich">${detail(entry.affinity || entry.hint)}</div></section>
+        ${plan.granted ? `<p>Inclui ${esc(plan.granted.name)} na aba Rituais sem custo de conjuração.</p>` : ''}
+        ${entry.job ? `<details><summary>Regras de ${esc(entry.job)}</summary><p>${esc(classes[entry.job])}</p></details>` : ''}
+        <p>Os custos em PE usam a reserva de ${unit} da ficha. Confirme escolhas de progressão, SAN e efeitos situacionais com o mestre.</p>
+      </div>
+      <div class="power-footer">
+        ${plan.errors.length ? `<p>${esc(plan.errors.join(' '))}</p>` : ''}
+        ${affinity ? `<label class="checkline"><input type="checkbox" name="affinity">Já transcendi com afinidade de ${esc(rituals.elements[plan.element])} e escolhi novamente este poder.</label>` : ''}
+        <button type="button" class="button primary" data-learn-power ${plan.errors.length || affinity ? 'disabled' : ''}>
+        ${plan.existing && !plan.enhanced && plan.errors.length ? 'Já está na ficha' :
+          plan.enhanced && plan.existing.power.enhanced ? 'Afinidade aplicada' :
+          plan.enhanced ? 'Aprimorar por afinidade' : 'Adicionar à ficha'}</button>
+      </div>`;
+      const option = page.querySelector('select');
+      option?.addEventListener('change', () => { show(id, option.value); page.querySelector('select').focus(); });
+      const add = page.querySelector('[data-learn-power]');
+      const check = page.querySelector('[name=affinity]');
+      check?.addEventListener('change', () => { add.disabled = !check.checked; });
+      add.addEventListener('click', () => {
+        if (!add.isConnected || add.disabled) return;
+        try {
+          const result = model.learn(entry, sheet, book, plan.choice, check?.checked, host.makeId);
+          save(result);
+          status.textContent = `${result.item.name} · ${result.replace ? 'Afinidade aplicada' : 'Adicionado à ficha'}${result.ritual ? ' e ritual aprendido' : ''}.`;
+          show(id, plan.choice);
+        } catch (error) { status.textContent = error.message; }
+      });
+    }
+    function filter() {
+      const term = fold(search.value);
+      const results = index.filter(({ entry, text }) => (!category.value || entry.category === category.value) &&
+        (!target.value || scope(entry) === target.value || entry.job === target.value) && text.includes(term));
+      if (term) results.sort((a, b) => Number(b.title.includes(term)) - Number(a.title.includes(term)));
+      status.textContent = results.length ? `${results.length} de ${entries.length} habilidades · NEX ${rules.effectiveNex(sheet)}%` : 'Nenhuma habilidade encontrada. Altere a busca ou os filtros.';
+      list.innerHTML = results.map(({entry, id}) => `<button type="button" data-power="${id}" data-element="${esc(fold(entry.element || ''))}">
+        <b>${esc(entry.name)}</b><small>${esc(titles(entry))}</small></button>`).join('');
+      list.scrollTop = 0;
+      if (results.length) show(results[0].id);
+      else page.replaceChildren();
+    }
+    function setScopes() {
+      const choices = new Set(entries.filter(e => !category.value || e.category === category.value).flatMap(e => [e.job, scope(e)]).filter(Boolean));
+      target.replaceChildren(new Option('Todos',''), ...Array.from(choices, c => new Option(c,c)));
+      filter();
+    }
+    list.addEventListener('click', event => {
+      const item = event.target.closest('[data-power]');
+      if (item) show(Number(item.dataset.power));
     });
-    return libraryRequest;
+    category.addEventListener('change', setScopes);
+    search.addEventListener('input', filter);
+    target.addEventListener('change', filter);
+    if (types.some(([key]) => key === filters.abilities.category)) category.value = filters.abilities.category;
+    setScopes();
+    search.focus();
   }
 
   async function openLibrary(host, sheet, save) {
@@ -426,10 +545,10 @@
     const { variant, failures, stats } = data;
     const { current } = rules.resourceValues(sheet).determination;
     const costLabel = host.pointsLabel?.() || 'PD';
-    const enough = data.cost <= rules.combatBudget(sheet);
-    const facts = [['DT atual', data.dt], ['Custo', `${data.cost} ${costLabel}`], ['Determinação disponível', current], ['Limite por turno', sheet.progress.pd], ['Disponível neste turno', rules.combatBudget(sheet)], ['Dados', data.effect || 'Sem rolagem'], ['Alcance', rituals.ranges[variant.range || ritual.range]], ['Área', variant.area || ritual.area], ['Duração', variant.duration || ritual.duration], ['Resistência', variant.resistance || ritual.resistance]];
+    const enough = data.cost <= rules.combatBudget(sheet, true);
+    const facts = [['DT atual', data.dt], ['Custo', `${data.cost} ${costLabel}`], ['Reserva disponível', current + rules.powers.remaining(sheet)], ['Limite para conjurar', rules.powers.limit(sheet, true)], ['Disponível neste turno', rules.combatBudget(sheet, true)], ['Dados', data.effect || 'Sem rolagem'], ['Alcance', rituals.ranges[variant.range || ritual.range]], ['Área', variant.area || ritual.area], ['Duração', variant.duration || ritual.duration], ['Resistência', variant.resistance || ritual.resistance]];
     openDialog(data.name, `<form><div class="cast-card"><dl class="catalog-facts">${facts.filter(([, value]) => value !== '' && value !== undefined).map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${window.LimiarArmas.badge(data.type, esc)}${stats ? `<p class="dice-preview">${statText(stats)}</p>` : ''}${ritual.effectText || variant.description ? `<div class="catalog-rich">${rituals.rich(ritual.effectText)}${rituals.rich(variant.description)}</div>` : ''}${variant.requirements.notes ? `<label class="checkline"><input type="checkbox" name="confirmed" required>Confirmo os requisitos narrativos: ${esc(variant.requirements.notes)}</label>` : ''}${failures.length || !enough ? `<p class="form-error">${esc([...failures, ...(!enough ? [`${costLabel} disponíveis insuficientes.`] : [])].join(' · '))}</p>` : ''}</div><p class="form-error" role="alert"></p><div class="form-actions">${button('Cancelar', 'close-dialog')}<button type="submit" class="button primary" ${failures.length || !enough ? 'disabled' : ''}>Confirmar conjuração</button></div></form>`, (values) => submit(values.confirmed === 'on'));
   }
 
-  window.LimiarFichaEditor = { filters, detailsOpen, openLibrary, renderAbilities, renderRituals, editAbility, editRitual, castPreview, resultFormula, effectEditor, wireEffects, readEffects, tabFields, wireTabs, richField, wireRich };
+  window.LimiarFichaEditor = { filters, detailsOpen, openLibrary, openPowers, finalRitual, renderAbilities, renderRituals, editAbility, editRitual, castPreview, resultFormula, effectEditor, wireEffects, readEffects, tabFields, wireTabs, richField, wireRich };
 })();

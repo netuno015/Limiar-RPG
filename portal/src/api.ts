@@ -39,6 +39,8 @@ const messages: Record<string, string> = {
   MEMBER_REQUIRED: 'Você não faz parte desta campanha.',
   CANNOT_REMOVE_GM: 'O mestre não pode ser removido.',
   CHARACTER_UNAVAILABLE: 'Selecione uma ficha da sua conta.',
+  LOCAL_CHANGED: 'Essa ficha já foi copiada. Reabra a seleção e escolha a cópia da conta.',
+  LOCAL_ACCESS: 'Não foi possível ler as fichas locais. Confira se o navegador permite armazenamento neste site.',
   AUTH_REQUIRED: 'Entre novamente para continuar.',
 }
 

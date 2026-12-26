@@ -6,7 +6,7 @@ import { campaigns, readCampaign } from './api'
 import type { Threat } from './database'
 import { Modal, Pentagram, attrs, record, safeImage } from './UI'
 import { image } from './CampaignWizard'
-import shadow from '../../assent/vulto.webp?no-inline'
+import shadow from '../../assent/retrato.jpg?no-inline'
 
 const fields = { element: 'Elemento', type: 'Tipo', size: 'Tamanho', vd: 'VD', hp: 'Vida', defense: 'Defesa',
   presence: 'Presença perturbadora', resist: 'Resistências', immune: 'Imunidades', phases: 'Fases', abilities: 'Habilidades' }

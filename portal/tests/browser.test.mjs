@@ -98,7 +98,7 @@ async function session(t, options = {}) {
         '/assets/index.css': 'conta/assets/index.css',
         '/assets/limiar.webp': 'conta/assets/limiar.webp',
         '/assets/eclipse.webp': 'conta/assets/eclipse.webp',
-        '/assets/vulto.webp': 'conta/assets/vulto.webp',
+        '/assets/retrato.jpg': 'conta/assets/retrato.jpg',
         '/assets/limiar.svg': 'conta/assets/limiar.svg',
       }
       const types = {
@@ -679,4 +679,50 @@ test('páginas de agentes, campanhas, regras e ameaças privadas em oito resolu�
   await check('ameacas')
   await page.getByRole('button',{name:'Apresentar criatura'}).click()
   assert.doesNotMatch(await page.getByRole('dialog').innerText(), /Informação privada|Vida|Defesa|VD/)
+})
+
+test('agente local só é copiado após confirmação, sem sessão de mesa, e pode ser vinculado sem duplicar', async t => {
+  const {page,sheets,group,calls} = await session(t,{master:true})
+  const local = {
+    id:'agente-local-1', identity:{name:'Nina',class:'Especialista'}, notes:'Notas da Nina',
+    campaignId:'outra-mesa', ownerToken:'segredo-local', progress:{level:1}, skills:{luta:{training:5}},
+    abilities:[{name:'Leitura',id:'leitura',category:'paranormal',power:{key:'sensitivo',element:'conhecimento'}}],
+  }
+  const stored = JSON.stringify({characters:[
+    local, {...local,id:'ficha-de-exemplo'}, {...local,id:'outra-conta',cloud:true},
+    {...local,id:'agente-alto',identity:{name:'NEX elevado'},progress:{level:20,nex:99}},
+  ],liveSessions:{[local.id]:{ownerToken:'segredo-local'}}})
+  group.settings.maxNex=30
+  await page.goto(root + '/')
+  await page.evaluate(raw=>localStorage.setItem('limiar-rpg-v1',raw),stored)
+  await login(page)
+  await page.getByRole('link',{name:'Campanhas',exact:true}).click()
+  await page.getByRole('link',{name:'Acessar',exact:true}).click()
+  const button = name=>page.getByRole('button',{name,exact:true})
+  await button('Adicionar agente').click()
+  await button('Usar agente local').click()
+  const nina=page.locator('.choice').filter({hasText:'Nina'})
+  await nina.waitFor()
+  assert.equal(await nina.count(),1)
+  assert.ok(await page.locator('.choice').filter({hasText:'NEX elevado'}).isDisabled())
+  await nina.click()
+  await button('Copiar para a conta e vincular').click()
+  await button('Cancelar').click()
+  assert.equal(sheets.length,0)
+  await button('Copiar para a conta e vincular').click()
+  await button('Copiar e vincular').click()
+  await page.getByText('Agente vinculado à campanha.').waitFor()
+  assert.equal(sheets.length,1)
+  assert.equal(sheets[0].owner_id,user.id)
+  assert.equal(sheets[0].data.notes,local.notes)
+  assert.equal(sheets[0].data.abilities[0].name,'Leitura')
+  assert.equal(sheets[0].data.abilities[0].power.key,'sensitivo')
+  assert.doesNotMatch(JSON.stringify(sheets),/segredo-local|outra-mesa|agente-local-1/)
+  assert.equal(group.agents[0].id,sheets[0].id)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('limiar-rpg-v1')),stored)
+  await button('Adicionar agente').click()
+  await button('Usar agente local').click()
+  await page.getByText(/Já copiado para a conta/).waitFor()
+  assert.equal(await page.locator('.choice:enabled').count(),0)
+  assert.equal(calls.filter(p=>p.endsWith('/campaign_action')).length,1)
 })

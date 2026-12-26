@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useResource } from './useResource'
 import { useUser } from './auth'
-import { base, isId } from './paths'
+import { editorUrl, isId } from './paths'
 import type { Character } from './database'
 import * as api from './api'
 import { Bars, Pentagram, person, record, safeImage } from './UI'
@@ -234,8 +234,6 @@ function Workspace({
       fail('Não foi possível carregar esta ficha. Os dados originais foram mantidos.')
     }
   }
-  const src =
-    base === '/Limiar-RPG/conta' ? '/Limiar-RPG/?local=1&editor=conta&v=estilos-1' : '/editor/?local=1&editor=conta'
   return (
     <div className="workspace stack">
       <div className="row">
@@ -278,7 +276,7 @@ function Workspace({
         </div>
       )}
       <iframe
-        src={src}
+        src={editorUrl}
         title={current ? 'Ficha completa' : 'Criação de agente'}
         onLoad={(e) => open(e.currentTarget)}
       />

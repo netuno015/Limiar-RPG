@@ -130,6 +130,7 @@ function cleanCharacter(raw, previous = {}) {
     identity: { ...core.identity, ...simple(['origin', 'player', 'age'], raw.identity), avatar: image(raw.identity.avatar) },
     progress: { ...core.progress, m: Number(raw.progress?.m) || 9, q: Number(raw.progress?.q) || 6 },
     classChoices: classes.normalizeChoices(Object.hasOwn(raw, 'classChoices') ? raw.classChoices : previous.classChoices, true),
+    ...(['sangue','morte','energia','conhecimento'].includes(raw.affinity) ? { affinity: raw.affinity } : {}),
     combatAttacks,
     defense: { equipment: Number(raw.defense?.equipment) || 0, others: Number(raw.defense?.others) || 0 },
     text: simple(['protection', 'resistances', 'proficiencies'], raw.text), accent: string(raw.accent, 20),

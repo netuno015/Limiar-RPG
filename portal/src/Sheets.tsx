@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useUser } from './auth'
 import { useResource } from './useResource'
 import * as api from './api'
+import { copyIntoAccount, isLocal, listLocal, onlineCopy } from './localSheets'
 import type { Campaign, Character } from './database'
 import { attrs, Bars, Icon, Modal, Pentagram, date, person } from './UI'
-import figure from '../../assent/vulto.webp?no-inline'
+import figure from '../../assent/retrato.jpg?no-inline'
 
 const classes = ['Combatente', 'Especialista', 'Ocultista']
 export const myLibrary = async (owner: string) => {
@@ -240,22 +241,45 @@ export function Picker({
     [confirm, setConfirm] = useState(!!initial)
   const [busy, wait] = useState(false),
     [error, fail] = useState('')
-  const sheet = value?.characters.find((c) => c.id === selected),
+  const [device, setDevice] = useState<Awaited<ReturnType<typeof listLocal>> | null>(null)
+  const [copied, setCopied] = useState<Character[]>([])
+  const online = [...copied, ...(value?.characters ?? [])]
+  const options = [...(device?.agents ?? []), ...online]
+  const sheet = options.find((c) => c.id === selected),
     a = sheet && person(sheet)
-  const reason = sheet && availability(sheet, group, user.id)
+  function blockedReason(c: Character) {
+    const existing = isLocal(c) && onlineCopy(c, online)
+    return existing ? 'Já copiado para a conta · ' + existing.name : availability(c, group, user.id)
+  }
+  const reason = sheet && blockedReason(sheet)
+  async function findLocal() {
+    if (busy) return
+    wait(true)
+    fail('')
+    try { setDevice(await listLocal(user.id)) }
+    catch (e) { fail(api.explain(e)) }
+    finally { wait(false) }
+  }
   async function link() {
     if (!sheet || busy || reason) return
     wait(true)
     fail('')
+    let created = false
     try {
-      await api.action(group.id, 'link', sheet.id)
+      const target = isLocal(sheet) ? await copyIntoAccount(user.id, sheet) : sheet
+      if (target !== sheet) {
+        setCopied(previous => [target, ...previous])
+        select(target.id)
+        created = true
+      }
+      await api.action(group.id, 'link', target.id)
       done(
         group.settings.manualAgents && group.gm_id !== user.id
           ? 'Vínculo enviado para aprovação.'
           : 'Agente vinculado à campanha.',
       )
     } catch (e) {
-      fail(api.explain(e))
+      fail((created ? 'A cópia foi salva na conta. Tente o vínculo novamente. ' : '') + api.explain(e))
       wait(false)
     }
   }
@@ -276,6 +300,8 @@ export function Picker({
               Você está prestes a adicionar <strong>{sheet!.name}</strong> à campanha <strong>{group.name}</strong>
               .
             </p>
+            {isLocal(sheet!) && <p>Uma cópia independente desta ficha local será salva na conta conectada.
+              O original ficará neste navegador. A cópia continuará na conta mesmo se o vínculo falhar ou for recusado.</p>}
             <p>
               O mestre poderá visualizar sua ficha completa, incluindo as anotações. Os demais jogadores terão
               acesso somente às informações públicas.
@@ -288,21 +314,28 @@ export function Picker({
                 Cancelar
               </button>
               <button disabled={busy} className="primary" onClick={link}>
-                Confirmar vinculação
+                {isLocal(sheet!) ? 'Copiar e vincular' : 'Confirmar vinculação'}
               </button>
             </div>
           </>
         ) : (
           <>
             <p>Selecione o personagem que participará desta campanha ou crie um novo agente.</p>
+            <button type="button" disabled={busy} onClick={findLocal}>
+              {busy ? 'Lendo fichas…' : device ? 'Atualizar agentes locais' : 'Usar agente local'}
+            </button>
+            {device && <p role="status">{device.agents.length
+              ? 'Agentes locais deste navegador aparecem primeiro. Se já houver uma cópia, selecione a ficha da conta.'
+              : 'Nenhum agente criado neste navegador. A ficha de exemplo não entra na lista. Abra o site no navegador em que criou o agente.'}
+              {device.invalid > 0 && ` Não foi possível ler ${device.invalid} ficha(s).`}</p>}
             <div className="picker">
               <div className="choices">
                 <button className="create-tile" onClick={() => navigate('/agentes/novo?campanha=' + group.id)}>
                   <Icon name="plus" /> Criar novo agente
                 </button>
-                {value.characters.map((c) => {
+                {options.map((c) => {
                   const p = person(c),
-                    blocked = availability(c, group, user.id),
+                    blocked = blockedReason(c),
                     chosen = selected === c.id
                   return (
                     <button
@@ -325,7 +358,7 @@ export function Picker({
                           Vida {p.hp.max ? p.hp.current + '/' + p.hp.max : '—'} · {group.settings.resource} {p.pd.max ? p.pd.current + '/' + p.pd.max : '—'}
                         </small>
                         <small>{attrs.map((k, i) => k + ' ' + p.attributes[i]).join(' · ')}</small>
-                        <small>{affiliation(c, value)}</small>
+                        <small>{isLocal(c) ? 'Agente local · neste navegador' : affiliation(c, value)}</small>
                         <span
                           className="availability"
                           data-state={
@@ -372,7 +405,7 @@ export function Picker({
                       Equipamentos · {a.gear.slice(0, 4).join(', ') || 'Nenhum'}
                     </p>
                     <button className="primary" disabled={!!reason} onClick={() => setConfirm(true)}>
-                      {reason || 'Vincular agente'}
+                      {reason || (sheet && isLocal(sheet) ? 'Copiar para a conta e vincular' : 'Vincular agente')}
                     </button>
                   </>
                 ) : (

@@ -50,12 +50,26 @@
     });
   }
 
+  // A origem é independente do nome editável e nunca contém código ou expressões.
+  function powerSource(data) {
+    if (!data || !safeId(data.key)) return {};
+    const element = ['sangue','morte','energia','conhecimento','medo'].includes(data.element) ? data.element : '';
+    return { power: { key: data.key, element, enhanced: data.enhanced === true,
+      choice: text(data.choice, 160), path: text(data.path, 80), job: text(data.job, 40) } };
+  }
+
+  function power(sheet, key, choice) {
+    const list = sheet.effectSources?.abilities || sheet.abilities || [];
+    return list.find(item => item.power?.key === key && (choice === undefined || item.power.choice === choice)
+      && !requirementFailures(sheet, item.requirements || {}, sheet.attributes, sheet.progress).length)?.power;
+  }
+
   function ability(input, rich, plain) {
     const structured = Array.isArray(input.effects);
     return { id: input.id, name: text(input.name, 120), category: own(abilityTypes, input.category) ? input.category : 'other', mode: input.mode === 'active' ? 'active' : 'passive',
       cost: integer(input.cost, 0, 999, 'Custo'), requirements: requirements(input.requirements), execution: text(input.execution, 120), duration: text(input.duration, 120),
       description: structured ? rich(input.description) : plain(input.description ?? input.notes), notes: structured ? rich(input.notes) : '',
-      favorite: input.favorite === true, effects: effects(structured ? input.effects : []), ...(Number.isInteger(input.carryBonus) ? { carryBonus: input.carryBonus } : {}) };
+      favorite: input.favorite === true, effects: effects(structured ? input.effects : []), ...powerSource(input.power), ...(Number.isInteger(input.carryBonus) ? { carryBonus: input.carryBonus } : {}) };
   }
 
   function inventoryItem(input, legacy = false) {
@@ -77,8 +91,8 @@
       const saved = raw.effectSources || {};
       return effectSources({ abilities: saved.abilities || [], inventory: saved.items || [] });
     }
-    const limited = (records) => Array.isArray(records) ? records.filter((item) => safeId(item?.id) && (item.mode === 'active' || Array.isArray(item.effects) && item.effects.length)).slice(0, 200) : [];
-    return { abilities: limited(raw.abilities).map((item) => ({ id: item.id, name: text(item.name, 120), category: own(abilityTypes, item.category) ? item.category : 'other', mode: item.mode === 'active' ? 'active' : 'passive', cost: integer(item.cost, 0, 999, 'Custo'), requirements: requirements(item.requirements), effects: effects(item.effects || []) })),
+    const limited = (records) => Array.isArray(records) ? records.filter((item) => safeId(item?.id) && (item.mode === 'active' || safeId(item.power?.key) || Array.isArray(item.effects) && item.effects.length)).slice(0, 200) : [];
+    return { abilities: limited(raw.abilities).map((item) => ({ id: item.id, name: text(item.name, 120), ...powerSource(item.power), category: own(abilityTypes, item.category) ? item.category : 'other', mode: item.mode === 'active' ? 'active' : 'passive', cost: integer(item.cost, 0, 999, 'Custo'), requirements: requirements(item.requirements), effects: effects(item.effects || []) })),
       items: limited(raw.inventory).map((item) => ({ id: item.id, name: text(item.name, 120), quantity: integer(item.quantity, 0, 999, 'Quantidade', 1),
         ...(item.consumable === 'sim' ? { consumable: 'sim' } : {}), effects: equipmentEffects(item.effects) })) };
   }
@@ -111,6 +125,46 @@
         return [{ ...effect, source: item.name, group: item.group, identity, temporary, count: Math.min(effect.stack ? effect.limit : 1, count) }];
       });
     });
+    // Recalcular por marco mantém o valor original de Vida, PE, Treino e Outros.
+    const steps = Math.min(20, sheet.progress?.nex >= 99 ? 20 : Math.floor((sheet.progress?.nex || 0) / 5));
+    const injured = Number.isFinite(hp) && hp > 0 && hp * 2 <= combat.woundReference;
+    const handled = new Set();
+    for (const item of source.abilities) {
+      const ref = item.power;
+      if (!ref || handled.has(ref.key) || requirementFailures(sheet, item.requirements, stats, sheet.progress).length) continue;
+      handled.add(ref.key);
+      const add = (target, value, key = '', temporary = false) => {
+        if (value && (!permanent || !temporary)) modifications.push({ target, key, value, op: 'add', count: 1,
+          source: item.name, group: 'Habilidade', temporary });
+      };
+      switch (ref.key) {
+        case 'sangue-de-ferro':
+          add('hp', 2 * steps);
+          if (ref.enhanced) add('skill', 5, 'fortitude');
+          break;
+        case 'sangue-fervente':
+          if (injured) add('attribute', ref.enhanced ? 2 : 1, combat.ferver || (ref.choice === 'AGI' ? 'AGI' : 'FOR'), true);
+          break;
+        case 'potencial-aprimorado': add('determination', steps * (ref.enhanced ? 2 : 1)); break;
+        case 'casca-grossa': add('hp', steps); break;
+        case 'inquebravel': if (injured) add('defense', 5, '', true); break;
+        case 'precognicao': case 'reflexos-defensivos':
+          add('defense', 2);
+          for (const skill of ['fortitude','reflexos','vontade']) add('skill', 2, skill);
+          break;
+        case 'sensitivo':
+          for (const skill of ['diplomacia','intimidacao','intuicao']) add('skill', 5, skill);
+          break;
+        case 'campo-protetor':
+          if (ref.enhanced) add('skill', 5, 'reflexos');
+          if (combat.activations?.[item.id]?.length) add('defense', 5, '', true);
+          break;
+        case 'visao-do-oculto': add('skill', 5, 'percepcao'); break;
+        case 'iniciativa-aprimorada': add('skill', 5, 'iniciativa'); break;
+        case 'gatuno': add('skill', 5, 'atletismo'); add('skill', 5, 'crime'); break;
+        case 'rituais-eficientes': add('dt', 5); break;
+      }
+    }
     if (!permanent) for (const condition of combat.conditions || []) {
       const options = [['attribute', condition.attribute, condition.attributeDelta], ['skill', condition.skillKey, condition.skillDelta], ['dt', '', condition.dtDelta]];
       for (const [target, key, value] of options) if (value && (target === 'dt' || key)) modifications.push({ target, key, op: 'add', value, source: condition.name, group: 'Condição', count: 1, temporary: true });
@@ -148,7 +202,9 @@
     return { base, manual, penalty, ...calc, total: clamp(calc.total, 0, 99) };
   }
   const attributes = (sheet, permanent) => Object.fromEntries(keys.map((key) => [key, attribute(sheet, key, permanent).total]));
-  const load = (sheet) => mechanics.loadOf({ ...sheet, attributes: { FOR: attribute(sheet, 'FOR').total } });
+  const load = (sheet) => mechanics.loadOf({ ...sheet, attributes: {
+    FOR: attribute(sheet, 'FOR').total + (power(sheet,'inventario-otimizado') ? attribute(sheet,'INT').total : 0),
+  } });
 
   function skill(sheet, key, attribute) {
     const record = sheet.skills?.[key] || {};
@@ -181,7 +237,7 @@
     return { total: result.total, lines: [{ label: 'Base', value: 10 }, { label: 'Limite por turno', value: limit }, { label: 'Presença final', value: presence }, { label: 'Ajuste manual', value: manual }, ...result.lines] };
   }
 
-  const api = { keys, targets, operations, operationLabel, effectLimit, hasManualSkills, abilityTypes, integer, text, safeId, requirements, effects, ability, inventoryItem, effectSources, requirementFailures, activeEffects, calculate, attributeAdjustments, attribute, attributes, load, skill, modifierGrade, difficulty };
+  const api = { power, keys, targets, operations, operationLabel, effectLimit, hasManualSkills, abilityTypes, integer, text, safeId, requirements, effects, ability, inventoryItem, effectSources, requirementFailures, activeEffects, calculate, attributeAdjustments, attribute, attributes, load, skill, modifierGrade, difficulty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.LimiarMotor = api;
 })();

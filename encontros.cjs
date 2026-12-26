@@ -193,10 +193,14 @@ function encounterStep(current, command, { getSheet, newId, random = Math.random
         break;
       }
       const delta = op === 'damage' ? -Math.max(0, amount - reduction) : amount;
-      const hp = selected.kind === 'agent' ? rules.resourceValues(getSheet(id)).hp : selected.hp;
-      const next = rules.boundedResource(hp.current + delta, hp.max);
+      const agent = selected.kind === 'agent' && getSheet(id);
+      const hp = agent ? rules.resourceValues(agent).hp : selected.hp;
+      let next = rules.boundedResource(hp.current + delta, hp.max);
       if (selected.kind === 'npc') selected.hp.current = next;
-      else sheetAction = { id, command: { kind: 'combat', op, amount, reduction } };
+      else {
+        sheetAction = { id, command: { kind: 'combat', op, amount, reduction, ...(command.massive === true ? { massive:true } : {}) } };
+        next = rules.applyResourceCommand(agent, sheetAction.command).sheet.resources.hp.current;
+      }
       message = `${selected.name} · Vida ${hp.current} → ${next}`;
       break;
     }

@@ -12,7 +12,7 @@
   const apiClient = window.LimiarApi;
   const storageKey = 'limiar-rpg-v1';
   const exampleId = 'ficha-de-exemplo';
-  const portrait = new URL('silhueta.webp', document.currentScript.src).href;
+  const portrait = new URL('retrato.jpg', document.currentScript.src).href;
   const icons = {
     book: '<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/>',
     compare: '<path d="M3 7h17l-4-4m5 14H4l4 4"/>',
@@ -140,7 +140,8 @@
   const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId, pointsLabel: () => character.pointsLabel || 'PD' };
   const tabScroll = new Map();
   const strikeSubmissions = new WeakMap();
-  const guide = window.LimiarGuia.create({ agent: () => character, nex: rules.effectiveNex, esc: escapeHtml, icon, save: saveNow });
+  const guide = window.LimiarGuia.create({ agent: () => character, nex: rules.effectiveNex, esc: escapeHtml, icon,
+    save: () => { grantFinalRitual(character); return saveNow(); } });
   const strikes = window.LimiarAtaquesUI.create({ ...editorHost, agent: () => character, save: saveNow, cleanImage: attackImage,
     confirm: confirmAction, execute: executeStrike, toast, results: strikeResults, showResult: showStrike });
 
@@ -219,6 +220,7 @@
     }
     base.identity.name ||= 'Agente sem nome';
     base.classChoices = classes.normalizeChoices(raw.classChoices);
+    if (['sangue','morte','energia','conhecimento'].includes(raw.affinity)) base.affinity = raw.affinity;
     base.identity.age = asText(raw.identity?.age, 40);
     const normalizedImage = imageSource(raw.identity?.avatar);
     base.identity.avatar = normalizedImage === portrait ? '' : normalizedImage;
@@ -479,6 +481,18 @@
     }).join('')}</div>`;
   }
 
+  async function grantFinalRitual(agent) {
+    if (agent.progress.nex < 99 || classes.keyFor(agent.identity.class) !== 'ocultista') return;
+    try {
+      const ritual = await catalog.finalRitual(agent, makeId);
+      if (!ritual || agent !== character || agent.rituals.some(r => r.element === ritual.element && r.name === ritual.name)) return;
+      agent.rituals.push(ritual);
+      renderPlay();
+      scheduleSave();
+      toast('Ritual de trilha aprendido · ' + ritual.name);
+    } catch (error) { if (agent === character) toast(error.message, true); }
+  }
+
   function resourceChange(command, announce = false) {
     const change = rules.applyResourceCommand(character, command, character.resourceEvents);
     if (!change.event) return;
@@ -496,6 +510,7 @@
     mergeResourceSheet(character, change.sheet);
     character.resourceEvents = [...character.resourceEvents, event].slice(-120);
     refreshResources(change.event.scope === 'progression');
+    if (change.event.before.progress.nex < 99 && character.progress.nex >= 99) grantFinalRitual(character);
     if (details.action?.startsWith('resource-') && details.value) {
       const replacement = $$('button[data-action]', $('#resources-content')).find(({ dataset }) => dataset.action === details.action && dataset.value === details.value);
       if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
@@ -543,6 +558,7 @@
     if (event.before.progress.pd !== event.after.progress.pd && event.after.progress.pd !== undefined) changes.push(`Limite de PD ${event.after.progress.pd}`);
     const operations = { 'next-turn': 'Início de turno', 'start-turn': 'Início de encontro', 'add-condition': 'Condição aplicada', 'remove-condition': 'Condição removida',
       'item-on': 'Bônus de perícias ativados', 'item-off': 'Bônus de perícias desativados',
+      'new-scene': 'Nova cena', 'blood-extra': 'Ataque adicional', 'blood-attribute': 'Sangue Fervente', 'resistance-success': 'Resistência bem-sucedida',
       damage: 'Dano recebido', heal: 'Cura', spend: 'Gasto de pontos', recover: 'Recuperação', 'use-item': 'Consumo de item', 'initiative-bonus': 'Bônus de iniciativa', equip: 'Item equipado', unequip: 'Item retirado', 'ability-on': 'Habilidade ativada', 'ability-off': 'Habilidade desativada' };
     if (event.operation) changes.unshift([operations[event.operation], event.label].filter(Boolean).join(' · '));
     for (const [key, [label]] of Object.entries(resourceTypes)) {
@@ -576,7 +592,8 @@
   }
 
   function renderProgress() {
-    const { level, pd, m, q } = character.progress;
+    const { level, m, q } = character.progress;
+    const pd = rules.powers.limit(character);
     const movement = Math.max(0, motor.calculate(m, motor.activeEffects(character), 'movement').total);
     const summary = { Nível: level, NEX: `${rules.effectiveNex(character)}%`, [`${character.pointsLabel || 'PD'} / Turno`]: pd, Deslocamento: `${movement} m / ${Math.max(0, Math.round(q + (movement - m) / 1.5))} q` };
     $('#progress-content').innerHTML = Object.entries(summary).map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
@@ -896,6 +913,42 @@
     } catch { toast('Não foi possível abrir essa miniatura.', true); }
   });
 
+  function powerControls(coordinated, myTurn) {
+    const has = key => motor.power(character, key);
+    const scene = character.combat.scene;
+    const actions = [], status = [];
+    const unit = editorHost.pointsLabel();
+    if (has('potencial-reaproveitado')) {
+      status.push(`${rules.powers.remaining(character)} ${unit} temporários`);
+      if (!scene.resisted) actions.push(makeButton('Resistência bem-sucedida', 'resistance-success', '', 'check-circle'));
+    }
+    if (has('sangue-fervente') && rules.powers.injured(character)) {
+      const attribute = character.combat.ferver || has('sangue-fervente').choice;
+      actions.push(makeButton('Sangue Fervente · ' + (attribute === 'AGI' ? 'AGI' : 'FOR'), 'blood-attribute', '', 'spark'));
+    }
+    if (has('anatomia-insana')) actions.push(makeButton('Anatomia Insana', 'anatomy', '', 'die'));
+    if (has('arma-de-sangue')) {
+      const arm = character.abilities.find(a => a.power?.key === 'arma-de-sangue');
+      if (arm && (arm.power.enhanced || character.combat.activations[arm.id]?.length)) {
+        actions.push(makeButton('Atacar com Arma de Sangue', 'blood-attack', '', 'swords'));
+        if (myTurn && !scene.extra) actions.push(makeButton(`Ataque adicional · 1 ${unit}`, 'blood-extra', '', 'swords'));
+        actions.push(makeButton('Dano da Arma de Sangue', 'blood-damage', '', 'die'));
+      } else if (arm) actions.push(makeButton('Manifestar Arma de Sangue', 'ability-activate', arm.id, 'swords'));
+    }
+    const surge = has('surto-temporal');
+    if (surge && scene.surged) status.push('Surto Temporal · ação extra concedida');
+    else if (surge && myTurn && (surge.enhanced || !scene.surgeUsed)) {
+      const item = character.abilities.find(a => a.power?.key === 'surto-temporal');
+      if (item) actions.push(makeButton(`Surto Temporal · ${item.cost} ${unit}`, 'ability-activate', item.id, 'bolt'));
+    }
+    if (has('sangue-vivo') && scene.regenerating) status.push('Sangue Vivo · cura por turno');
+    if (has('escapar-da-morte') && scene.escaped) status.push('Escapar da Morte já utilizado');
+    if (!coordinated && ['potencial-reaproveitado','sangue-vivo','escapar-da-morte','surto-temporal','arma-de-sangue'].some(has))
+      actions.push(makeButton('Nova cena', 'new-scene', '', 'history'));
+    return (status.length ? `<p class="combat-turn-note">${escapeHtml(status.join(' · '))}</p>` : '') +
+      (actions.length ? `<div class="combat-actions">${actions.join('')}</div>` : '');
+  }
+
   function renderCombatAutomation() {
     const region = $('#combat-automation');
     if (!region) return;
@@ -905,9 +958,10 @@
     const coordinated = encounter?.status === 'active' && encounter.participants.some(({ id }) => id === session.id);
     const active = coordinated && encounter.participants.find(({ id }) => id === encounter.activeId);
     const conditions = character.combat.conditions.map(({ id, name, turns, unit, source, description, modifier, defense, icon: symbol }) => `<span class="condition-tag" title="${escapeHtml([source, description, modifier ? `Testes ${modifier}` : '', defense ? `Defesa ${defense}` : ''].filter(Boolean).join(' · '))}">${icon({ alert: 'triangle', focus: 'eye' }[symbol] || 'spark')}${escapeHtml(name)}${turns !== null ? ` · ${turns} ${unit === 'round' ? (turns === 1 ? 'rodada' : 'rodadas') : (turns === 1 ? 'turno' : 'turnos')}` : ''}${smallButton('Remover ' + name, 'condition-remove', id, 'close')}</span>`).join('');
-    region.innerHTML = `<div class="section-row"><h3 class="play-section-title">${icon('activity')}Turno ${character.combat.turn}</h3><span class="combat-budget" title="PD disponíveis considerando o limite do turno e a Determinação atual">${rules.combatBudget(character)} / ${character.progress.pd} PD</span></div>
+    region.innerHTML = `<div class="section-row"><h3 class="play-section-title">${icon('activity')}Turno ${character.combat.turn}</h3><span class="combat-budget" title="Pontos disponíveis considerando o limite do turno e a reserva atual">${rules.combatBudget(character)} / ${rules.powers.limit(character)} ${editorHost.pointsLabel()}</span></div>
       ${coordinated ? `<p class="combat-turn-note">Rodada ${encounter.round} · ${active?.id === session.id ? 'Seu turno' : escapeHtml(active?.name || 'Aguardando próximo turno')}</p>` : ''}
       <div class="combat-actions">${makeButton('Iniciativa', 'roll-initiative', '', 'die')}${!coordinated ? makeButton('Novo turno', 'new-turn', '', 'history', 'outline-accent') : ''}${makeButton('Gastar PD', 'combat-adjust', 'spend', 'bolt')}${makeButton('Receber dano', 'combat-adjust', 'damage', 'swords')}${makeButton('Recuperar', 'combat-adjust', 'recover', 'heart')}</div>
+      ${powerControls(coordinated, !coordinated || active?.id === session.id)}
       <div class="combat-conditions">${conditions}${makeButton('Condição', 'condition-add', '', 'plus')}</div>`;
   }
 
@@ -1094,9 +1148,23 @@
     }
     const damage = op === 'damage';
     const title = damage ? 'Receber dano' : 'Gastar PD';
-    const extra = damage ? field('reduction', 'Redução de dano', 0, 'number', { max: 999999, required: true }) : `<p class="wide">${rules.combatBudget(character)} PD disponíveis neste turno.</p>`;
-    openForm(title, field('amount', damage ? 'Dano recebido' : 'PD a gastar', 1, 'number', { min: 1, max: damage ? 999999 : 999, required: true }) + extra, (values) => {
-      resourceChange({ kind: 'combat', op, amount: Number(values.amount), reduction: Number(values.reduction || 0) }, true);
+    const massive = damage && motor.power(character, 'escapar-da-morte') ?
+      '<label class="checkline"><input type="checkbox" name="massive">Dano massivo</label>' : '';
+    const anatomy = damage && motor.power(character,'anatomia-insana');
+    const damageType = damage && Object.keys(rules.powers.protection(character)).length ?
+      selectField('damageType', 'Tipo para aplicar resistências', [['','Dano já ajustado'], ...Object.entries(mechanics.damageTypes).map(([key,[label]]) => [key,label])], '') : '';
+    const bonus = anatomy ? field('additional', 'Adicional de crítico ou ataque furtivo', 0, 'number', { min:0, max:999999 }) +
+      '<p class="wide">Informe o dano base e o adicional separadamente. Anatomia Insana será verificada ao aplicar.</p>' : '';
+    const extra = damage ? bonus + damageType + field('reduction', 'Redução de dano', 0, 'number', { max: 999999, required: true }) + massive : `<p class="wide">${rules.combatBudget(character)} ${editorHost.pointsLabel()} disponíveis neste turno.</p>`;
+    openForm(title, field('amount', damage ? (anatomy ? 'Dano base' : 'Dano recebido') : 'PD a gastar', 1, 'number', { min: 1, max: damage ? 999999 : 999, required: true }) + extra, (values) => {
+      const additional = anatomy ? Number(values.additional || 0) : 0;
+      const amount = Number(values.amount) + additional;
+      if (!Number.isSafeInteger(additional) || additional < 0 || amount > 999999) throw new Error('Confira o total do dano.');
+      const roll = additional && !anatomy.enhanced ? rules.rollFormula('1d4') : null;
+      const ignored = additional && rules.powers.anatomy(character, roll?.total) ? additional : 0;
+      resourceChange({ kind: 'combat', op, amount: amount - ignored, reduction: Number(values.reduction || 0), massive: values.massive === 'on', damageType: values.damageType || '' }, true);
+      if (roll) recordRoll('Anatomia Insana · ' + (ignored ? 'adicional ignorado' : 'adicional aplicado'), roll);
+      else if (ignored) toast(`Anatomia Insana · ${ignored} de dano adicional ignorado.`);
     }, 'Aplicar');
   }
 
@@ -1154,7 +1222,7 @@
     };
     if (!apiClient.available || !session) {
       const outcome = rules.resolveAction(agent, command);
-      if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label });
+      if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', ritual: !!outcome.ritual, amount: outcome.cost, name: outcome.label });
       finish(outcome);
       return;
     }
@@ -1203,7 +1271,7 @@
       const spell = rituals.cast(agent, ritual, version, rules, confirmed);
       if (!session || !apiClient.available) {
         const outcome = rules.resolveAction(agent, spell);
-        if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', amount: outcome.cost, name: outcome.label });
+        if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', ritual: !!outcome.ritual, amount: outcome.cost, name: outcome.label });
         showActionResult(outcome, { kind: 'cast', value });
         return;
       }
@@ -2232,7 +2300,11 @@
 
   function editResource(key) {
     const resource = rules.resourceValues(character)[key];
-    openForm(`Editar ${resourceTypes[key][0]}`, field('current', 'Valor atual', resource.current, 'number', { max: resource.max, required: true, wide: true }), (values) => {
+    const sources = motor.activeEffects(character).filter(effect => effect.target === key && effect.group === 'Habilidade' && effect.op === 'add');
+    const list = sources.map(effect => `${escapeHtml(effect.source)} · ${effect.value > 0 ? '+' : ''}${effect.value * effect.count}`);
+    const note = key === 'hp' && character.hpMax ? 'A Vida máxima personalizada tem prioridade.' : '';
+    const details = list.length ? `<p class="wide">${list.join('<br>')}${note && '<br>' + note}</p>` : '';
+    openForm(`Editar ${resourceTypes[key][0]}`, details + field('current', 'Valor atual', resource.current, 'number', { max: resource.max, required: true, wide: true }), (values) => {
       resourceChange({ kind: 'resource', key, mode: 'set', value: Number(values.current) });
     });
   }
@@ -2361,6 +2433,24 @@
     'resource-settings': editResourceMax,
     'damage-profile': editDamageProfile,
     'catalog-edit': editCatalog,
+    'power-library': () => {
+      const agent = character;
+      catalog.openPowers(editorHost, agent, ({ item, ritual, affinity, replace }) => {
+        if (agent !== character) throw new Error('Abra a biblioteca na ficha atual.');
+        const previous = { abilities: agent.abilities, rituals: agent.rituals, affinity: agent.affinity, classChoices: agent.classChoices };
+        agent.abilities = replace ? agent.abilities.map(a => a === replace ? item : a) : [...agent.abilities, item];
+        if (ritual) agent.rituals = [...agent.rituals, ritual];
+        if (affinity) agent.affinity = affinity;
+        if (item.power.path) {
+          const id = `${classes.keyFor(agent.identity.class)}:${item.requirements.nex}:trail`;
+          if (!agent.classChoices[id]) agent.classChoices = classes.normalizeChoices({ ...agent.classChoices, [id]: item.power.path + ' · ' + item.name });
+        }
+        Object.assign(catalog.filters.abilities, { search: '', category: '' });
+        try { refreshCatalogEffects(); }
+        catch (error) { Object.assign(agent, previous); throw error; }
+        if (item.power.path && !ritual) grantFinalRitual(agent);
+      });
+    },
     'ritual-library': () => {
       const agent = character;
       catalog.openLibrary(editorHost, agent, (ritual) => {
@@ -2400,6 +2490,12 @@
       const authority = character;
       const item = authority.abilities.find((entry) => entry.id === id);
       if (!item) return;
+      if (item.power?.key === 'surto-temporal') {
+        const session = state.liveSessions[authority.id];
+        const turn = session?.encounter?.state;
+        if (turn?.status === 'active' && turn.participants.some(p => p.id === session.id) && turn.activeId !== session.id)
+          throw new Error('Surto Temporal só pode ser usado no seu turno.');
+      }
       openDialog(`Ativar ${item.name}`, `<form><p>Custo de ${item.cost} ${authority.pointsLabel || 'PD'}. ${rules.combatBudget(authority)} disponíveis.</p>${item.requirements.notes ? `<label class="checkline"><input type="checkbox" name="confirmed" required>${escapeHtml(item.requirements.notes)}</label>` : ''}<p class="form-error" role="alert"></p><div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button type="submit" class="button primary">Ativar</button></div></form>`, (input) => {
         const command = { kind: 'combat', op: 'ability-on', id, confirmed: input.confirmed === 'on' };
         const session = state.liveSessions[authority.id];
@@ -2420,6 +2516,30 @@
     'condition-add': editCondition,
     'condition-remove': (id) => resourceChange({ kind: 'combat', op: 'remove-condition', id, name: character.combat.conditions.find((entry) => entry.id === id)?.name }, true),
     'new-turn': () => resourceChange({ kind: 'combat', op: 'next-turn' }, true),
+    'new-scene': () => confirmAction('Iniciar nova cena?', 'O turno volta a 1. Os pontos temporários e as ativações de poderes da cena anterior expiram.', () =>
+      resourceChange({ kind: 'combat', op: 'new-scene' }, true)),
+    'resistance-success': () => openForm('Confirmar sucesso em resistência', selectField('skill', 'Teste bem-sucedido',
+      [['fortitude','Fortitude'],['reflexos','Reflexos'],['vontade','Vontade']], 'fortitude'),
+      ({ skill }) => resourceChange({ kind: 'combat', op: 'resistance-success', skill }, true), 'Confirmar sucesso'),
+    'blood-attribute': () => openForm('Sangue Fervente', selectField('attribute', 'Atributo enquanto machucado',
+      [['FOR','Força'],['AGI','Agilidade']], character.combat.ferver || motor.power(character,'sangue-fervente')?.choice),
+      ({ attribute }) => resourceChange({ kind: 'combat', op: 'blood-attribute', attribute }, true)),
+    'blood-extra': () => confirmAction('Arma de Sangue', `Ao agredir, gaste 1 ${editorHost.pointsLabel()} para fazer um ataque adicional de Luta com Força.`, () => {
+      resourceChange({ kind: 'combat', op: 'blood-extra' }, true);
+      rollInTable('Arma de Sangue · ataque adicional', { attribute: 'FOR', bonus: motor.skill(character, 'luta').total, finalBonus: true });
+    }),
+    'blood-attack': () => rollInTable('Arma de Sangue · ataque', { attribute: 'FOR', bonus: motor.skill(character,'luta').total, finalBonus: true }),
+    'blood-damage': () => {
+      const weapon = motor.power(character, 'arma-de-sangue');
+      if (weapon) rollInTable('Arma de Sangue · dano', { components: [{ type:'sangue', formula: weapon.enhanced ? '1d10' : '1d6', attribute:'FOR' }] });
+    },
+    'anatomy': () => {
+      const anatomy = motor.power(character, 'anatomia-insana');
+      if (!anatomy) return;
+      if (anatomy.enhanced) return toast('Anatomia Insana · ignore o dano adicional de crítico ou ataque furtivo.');
+      const roll = rules.rollFormula('1d4');
+      recordRoll('Anatomia Insana · ' + (rules.powers.anatomy(character, roll.total) ? 'ignore o dano adicional' : 'receba o dano adicional'), roll);
+    },
     'roll-initiative': () => rollSkill('iniciativa', 'Iniciativa'),
     tab: (next) => selectTab(next, true),
     column: setColumn,
@@ -2458,6 +2578,11 @@
           if (expandedInventory().delete(tag)) rememberInventory();
         }
         if (type === 'abilities' && character.combat.activations?.[id]?.length) resourceChange({ kind: 'combat', op: 'ability-off', id });
+        if (type === 'abilities' && list[index].power?.path) {
+          const item = list[index];
+          const key = `${classes.keyFor(item.power.job)}:${item.requirements.nex}:trail`;
+          if (character.classChoices[key] === item.power.path + ' · ' + item.name) delete character.classChoices[key];
+        }
         if (type === 'attacks') strikes.detach(id);
         list.splice(index, 1); if (['abilities', 'inventory', 'attacks'].includes(type)) refreshCatalogEffects(); else if (page === 'sheet') renderPlay(); else renderModule();
       });
@@ -2644,6 +2769,25 @@
     event.returnValue = true;
   });
   window.LimiarHost = {
+    localCopies() {
+      if (!embedded || portal) throw new Error('Abra o seletor da campanha.');
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      const copies = [];
+      let invalid = 0;
+      const seen = new Set();
+      for (const source of Array.isArray(saved?.characters) ? saved.characters : []) {
+        if (!source || source.cloud || source.id === exampleId) continue;
+        if (!motor.safeId(source.id) || seen.has(source.id) || !asText(source.identity?.name)) { invalid++; continue; }
+        try {
+          // A mesma validação da ficha, sem histórico local, dados da mesa ou vínculo anterior.
+          const agent = normalizeAgent({ ...source, resourceEvents: [], resourceArchive: [], effectSources: undefined });
+          const { id, campaignId, effectSources, resourceEvents, resourceArchive, ...data } = portalData(agent);
+          copies.push({ id, name: agent.identity.name.slice(0, 100), data });
+          seen.add(id);
+        } catch { invalid++; }
+      }
+      return { copies, invalid };
+    },
     mountPortal(adapter, entry) {
       if (!embedded || portal) throw new Error('Editor indisponível.');
       portal = adapter;

@@ -4,6 +4,7 @@
   const progression = typeof module !== 'undefined' && module.exports ? require('./progressao.js') : window.LimiarProgressao;
   const mechanics = typeof module !== 'undefined' && module.exports ? require('./mecanicas.js') : window.LimiarMecanicas;
   const motor = typeof module !== 'undefined' && module.exports ? require('./motor.js') : window.LimiarMotor;
+  const powers = typeof module !== 'undefined' && module.exports ? require('./poder-combate.js') : window.LimiarPoderCombate;
   const rituals = typeof module !== 'undefined' && module.exports ? require('./rituais.js') : window.LimiarRituais;
   const MAX_DICE = 100;
   const MAX_SIDES = 1000;
@@ -32,7 +33,7 @@
     return {
       defense,
       dodge: defense + motor.skill(character, 'reflexos').total,
-      block: motor.skill(character, 'fortitude').total,
+      block: motor.skill(character, 'fortitude').total + (motor.power(character,'casca-grossa') ? motor.attribute(character,'VIG').total : 0),
     };
   }
 
@@ -122,6 +123,7 @@
       next.resources[key].current = boundedResource(integer(raw.resources?.[key]?.current, max, 0, Number.MAX_SAFE_INTEGER), max);
     }
     if (Number.isSafeInteger(raw.resources?.hp?.current)) next.resources.hp.current = boundedResource(raw.resources.hp.current, resourceMaximum(next, 'hp'));
+    powers.reconcile(next);
     return next;
   }
 
@@ -137,6 +139,8 @@
     const conditions = Array.isArray(raw?.conditions) ? raw.conditions.filter((item) => actionId(item?.id) && shortName(item.name)).slice(0, 40) : [];
     return {
       turn: integer(raw?.turn, 1, 1, 1000000),
+      scene: powers.normalize(raw?.scene),
+      ...(['FOR','AGI'].includes(raw?.ferver) ? { ferver: raw.ferver } : {}),
       spent: integer(raw?.spent, 0, 0, 999),
       initiativeBonus: integer(raw?.initiativeBonus, 0, -198, 198),
       activeItems: Array.isArray(raw?.activeItems) ? [...new Set(raw.activeItems.slice(0, 200).filter(actionId))] : [],
@@ -162,8 +166,8 @@
     return rollCheck(motor.attribute(sheet, attr).total, bonus + extra, penalty, random);
   }
 
-  function combatBudget(sheet) {
-    return Math.max(0, Math.min(sheet.progress.pd - sheet.combat.spent, sheet.resources.determination.current));
+  function combatBudget(sheet, ritual = false) {
+    return Math.max(0, Math.min(powers.limit(sheet, ritual) - sheet.combat.spent, sheet.resources.determination.current + powers.remaining(sheet)));
   }
 
   function combatAmount(value, label, min = 0, max = 999999) {
@@ -181,17 +185,30 @@
     if (op === 'damage' || op === 'heal') {
       combatAmount(amount, 'Quantidade', 1);
       combatAmount(reduction, 'Redução');
-      adjustCombatResource(sheet, 'hp', op === 'damage' ? -Math.max(0, amount - reduction) : amount);
+      const typed = command.damageType;
+      if (typed && !own(mechanics.damageTypes, typed)) throw new Error('Tipo de dano inválido.');
+      const adjusted = typed ? mechanics.adjustDamage([{type:typed,total:amount}], powers.protection(sheet)).total : amount;
+      const armor = motor.power(sheet,'inquebravel') && powers.injured(sheet) ? 5 : 0;
+      const damage = Math.max(0, adjusted - reduction - armor);
+      const escaped = state.scene.escaped;
+      const taken = op === 'damage' ? powers.fatalDamage(sheet, damage, command.massive === true) : 0;
+      adjustCombatResource(sheet, 'hp', op === 'damage' ? -taken : amount);
+      if (escaped !== state.scene.escaped) return ['hp', 'combat'];
       return ['hp'];
     }
     if (op === 'spend') {
       combatAmount(amount, 'Custo', 1, 999);
-      if (amount > combatBudget(sheet)) throw new Error('Determinação insuficiente ou limite de PD do turno atingido.');
-      adjustCombatResource(sheet, 'determination', -amount);
+      if (amount > combatBudget(sheet, command.ritual === true)) throw new Error('Determinação insuficiente ou limite de PD do turno atingido.');
+      const use = Math.min(amount, powers.remaining(sheet));
+      state.scene.temporary -= use;
+      adjustCombatResource(sheet, 'determination', use - amount);
       state.spent += amount;
       return ['combat', 'determination'];
     }
-    if (op === 'start-turn') {
+    const powerAction = powers.additional(sheet, command, amount => updateCombat(sheet, { op: 'spend', amount }));
+    if (powerAction) return powerAction;
+    if (op === 'start-turn' || op === 'new-scene') {
+      powers.start(sheet);
       state.turn = 1;
       state.spent = 0;
       return ['combat'];
@@ -202,12 +219,13 @@
       state.conditions = state.conditions.filter(({ turns }) => turns !== 1).map((item) => item.turns === null ? item : { ...item, turns: item.turns - 1 });
       for (const [key, list] of Object.entries(state.activations)) {
         const source = sheet.effectSources.abilities.find((item) => item.id === key);
+        if (source?.power?.key === 'arma-de-sangue') continue;
         const triggered = source?.effects.filter((item) => item.manual || item.duration || source.mode === 'active') || [];
         const longest = triggered.some((item) => item.duration === 0) ? 1001 : Math.max(source?.mode === 'active' ? 1 : 0, ...triggered.map((item) => item.duration));
         state.activations[key] = list.map(({ age }) => ({ age: Math.min(1000, age + 1) })).filter(({ age }) => age < longest);
         if (!state.activations[key].length) delete state.activations[key];
       }
-      return ['combat'];
+      return powers.advance(sheet) ? ['combat', 'hp'] : ['combat'];
     }
     if (op === 'ability-on' || op === 'ability-off') {
       const source = sheet.effectSources.abilities.find((item) => item.id === id);
@@ -221,6 +239,7 @@
       const current = own(state.activations, id) ? state.activations[id] : [];
       const limit = Math.min(20, Math.max(1, ...trigger.map((item) => item.stack ? item.limit : 1)));
       if (current.length >= limit) throw new Error('Limite de aplicações simultâneas atingido.');
+      powers.activate(sheet, source);
       if (source.cost) updateCombat(sheet, { op: 'spend', amount: source.cost });
       state.activations[id] = [...current, { age: 0 }];
       return source.cost ? ['combat', 'determination'] : ['combat'];
@@ -420,6 +439,9 @@
       if (max !== previous[resource].max && !affected.includes(resource)) affected.push(resource);
       next.resources[resource].current = reconcileResource({ ...previous[resource], current: next.resources[resource].current }, max, kind === 'progression' ? 'follow-delta' : 'preserve').current;
     }
+    powers.reconcile(next);
+    if (!target && !affected.includes('combat') && (JSON.stringify(before.combat.scene) !== JSON.stringify(next.combat.scene) ||
+      before.combat.ferver !== next.combat.ferver)) affected.push('combat');
     if (JSON.stringify(before) === JSON.stringify(next)) return { sheet: before, event: null };
     return {
       sheet: next,
@@ -466,12 +488,13 @@
     return { text: expanded, terms };
   }
 
-  function rollTerms({ text, terms }, random) {
+  function rollTerms({ text, terms }, random, observe) {
     const groups = terms.map(({ sign, value, count, sides }) => {
       if (value !== undefined) return { sign, value };
       const dice = Array.from({ length: count }, () => Math.floor(random() * sides) + 1);
       return { sign, value: dice.reduce((sum, die) => sum + die, 0), dice };
     });
+    observe?.(groups);
     return {
       total: groups.reduce((sum, group) => sum + group.value * group.sign, 0),
       formula: text,
@@ -495,7 +518,7 @@
     const label = shortName(action.name);
     if (!label) throw new Error('Nome da ação obrigatório.');
     const cost = combatAmount(action.cost ?? 0, 'Custo', 0, 999);
-    if (cost > combatBudget(sheet)) throw new Error('Determinação insuficiente ou limite de PD do turno atingido.');
+    if (cost > combatBudget(sheet, action.kind === 'ritual')) throw new Error('Determinação insuficiente ou limite de PD do turno atingido.');
     const expression = (value) => {
       if (value == null || value === '') return '';
       if (typeof value !== 'string' || value.length > 100) throw new Error('Fórmula de dados inválida.');
@@ -545,7 +568,7 @@
     }
     if (action.kind === 'ritual') {
       if (action.failures?.length) throw new Error(action.failures.join(' · '));
-      const dt = motor.difficulty(sheet).total;
+      const dt = rituals.difficulty(sheet, action.element);
       const damage = effect ? action.type && action.type !== 'generic' ? rollWeaponDamage([{ type: action.type, formula: effect, critical: false }], random, 1, '', { sheet, weapon: true }) : rollFormula(effect, random) : null;
       return { label, cost, dt, damage: damage && { ...damage, dt }, ritual: true };
     }
@@ -556,7 +579,7 @@
     const eligible = parts.filter((part) => part.condition === 'always' || part.condition === 'critical' && critical ||
       part.condition === 'manual' && action.includeConditional === true);
     const bonus = critical ? combatAmount(action.criticalBonus ?? 0, 'Bônus de crítico', -999, 999) : 0;
-    return damagePlan(eligible, critical ? action.multiplier ?? 2 : 1, critical ? action.criticalEffect : '', { sheet, bonus, weapon: true });
+    return damagePlan(eligible, critical ? action.multiplier ?? 2 : 1, critical ? action.criticalEffect : '', { sheet, bonus, weapon: true, critical });
   }
 
   function damagePlan(components, multiplier, criticalOverride, options) {
@@ -567,7 +590,16 @@
       const fixed = part.fixed + (options.sheet && part.attribute ? motor.attribute(options.sheet, part.attribute).total : 0) + (index ? 0 : options.bonus || 0);
       const apply = (value) => Math.max(0, !index && effects.length ? motor.calculate(value + fixed, effects, 'damage').total : value + fixed);
       const formula = fixed ? `${plan.text} ${fixed > 0 ? '+' : '−'} ${Math.abs(fixed)}` : plan.text;
-      return { part, plan, apply, formula };
+      // A parcela normal usa os mesmos dados. Fórmulas substitutivas exigem conferência manual.
+      const baseDamage = options.critical && !override ? groups => {
+        if (part.condition === 'critical') return 0;
+        const normal = groups.reduce((sum, { dice, sign, value }) => {
+          const raw = dice && part.critical ? dice.slice(0, dice.length / multiplier).reduce((a,b) => a + b, 0) : value;
+          return sum + sign * raw;
+        }, 0);
+        return apply(normal - (index ? 0 : options.bonus || 0));
+      } : null;
+      return { part, plan, apply, formula, baseDamage };
     });
   }
 
@@ -577,13 +609,25 @@
 
   function rollDamagePlan(parts, random) {
     if (!parts.length) throw new Error('Nenhum dano aplicável a esta rolagem.');
-    const rolled = parts.map(({ part, plan, apply, formula }) => {
-      const result = rollTerms(plan, random);
+    const rolled = parts.map(({ part, plan, apply, formula, baseDamage }) => {
+      let base;
+      const result = rollTerms(plan, random, baseDamage ? groups => { base = baseDamage(groups); } : undefined);
       const adjusted = apply(result.total);
-      return { type: part.type, label: part.label, ...result, formula, detail: adjusted !== result.total ? `${result.detail} · ajustes ${adjusted - result.total}` : result.detail, total: Math.max(0, adjusted) };
+      return { type: part.type, label: part.label, ...result, formula, detail: adjusted !== result.total ? `${result.detail} · ajustes ${adjusted - result.total}` : result.detail, total: Math.max(0, adjusted),
+        ...(base !== undefined && base < adjusted ? { baseTotal: base } : {}) };
     });
     return { total: rolled.reduce((sum, part) => sum + part.total, 0), formula: rolled.map((part) => part.formula).join(' + '),
       detail: `${rolled.length} componente(s) de dano`, components: rolled };
+  }
+
+  function weaponCritical(sheet, weapon, advanced = true) {
+    const luck = motor.power(sheet, 'golpe-de-sorte');
+    const melee = weapon.weaponType === 'melee' || (!weapon.weaponType && weapon.range === 'melee');
+    const margin = (luck ? 1 : 0) + (melee && motor.power(sheet, 'tecnica-letal') ? 2 : 0);
+    const max = advanced ? mechanics.criticalLimits.attack : mechanics.criticalLimits.weapon;
+    const threshold = combatAmount(weapon.criticalAt ?? 20, 'Margem de crítico', 2, 20);
+    const multiplier = combatAmount(weapon.multiplier ?? 2, 'Multiplicador de crítico', 1, max);
+    return { threshold: Math.max(2, threshold - margin), multiplier: Math.min(max, multiplier + (luck?.enhanced ? 1 : 0)) };
   }
 
   function weaponAction(sheet, weapon, difficulty, includeConditional = false, mode) {
@@ -598,12 +642,12 @@
     const bonus = combatAmount(other + attackBonus, 'Modificador total', -BONUS_LIMIT, BONUS_LIMIT);
     return { kind: 'attack', name: weapon.name, attackMode: mode, cost: mode && mode !== 'full' ? 0 : weapon.pdCost,
       attribute, check: entry?.key || '', training: skill?.training, locked, finalBonus: true, attackBonus, bonus, totalModifier: bonus, difficulty,
-      effect: weapon.damage, criticalEffect: weapon.criticalDamage, threshold: weapon.criticalAt, multiplier: weapon.multiplier,
+      effect: weapon.damage, criticalEffect: weapon.criticalDamage, ...weaponCritical(sheet, weapon, !!mode),
       criticalBonus: weapon.criticalBonus, components: weapon.components, includeConditional };
   }
 
   const rules = { skillBonus, defenseFor, boundedResource, parseDice, rollFormula, rollCheck, rollSheetCheck, classRule, resourceValues,
-    normalizeResourceSheet, applyResourceCommand, reconcileResource, historyTarget, combatBudget, resolveAction, rollWeaponDamage, weaponAction, weaponDamagePlan, progression, mechanics, motor, rituals, effectiveNex, trainingIntellect, BONUS_LIMIT };
+    normalizeResourceSheet, applyResourceCommand, reconcileResource, historyTarget, combatBudget, resolveAction, rollWeaponDamage, weaponAction, weaponCritical, weaponDamagePlan, progression, mechanics, motor, rituals, powers, effectiveNex, trainingIntellect, BONUS_LIMIT };
   if (typeof module !== 'undefined' && module.exports) module.exports = rules;
   else window.LimiarRules = rules;
 })();

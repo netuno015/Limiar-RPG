@@ -77,16 +77,23 @@
       return stats;
     }, { min: 0, max: 0, mean: 0, variance: 0 });
   }
+  function difficulty(sheet, element) {
+    return motor.difficulty(sheet).total + (element && motor.power(sheet,'especialista-em-elemento',element) ? 2 : 0);
+  }
   function cast(sheet, ritual, version, rules, confirmed = false) {
     const variant = Object.hasOwn(versions, version) && ritual.versions?.[version];
     if (!variant) throw new Error('Esta versão do ritual ainda não foi configurada.');
-    const { formula, extra, modifier, requirements: req, cost, type } = variant;
+    const { formula, extra, modifier, requirements: req, type } = variant;
+    const preferred = motor.power(sheet, 'ritual-predileto', ritual.id);
+    const ordinary = motor.power(sheet, 'mestre-em-elemento', ritual.element) ||
+      (motor.power(sheet, 'tatuagem-ritualistica') && (variant.range || ritual.range) === 'pessoal' &&
+       /^(próprio )?conjurador$|^você$/i.test(ritual.target));
+    const cost = variant.cost ? Math.max(1, variant.cost - Number(!!preferred) - Number(!!ordinary)) : 0;
     const failures = motor.requirementFailures(sheet, req, motor.attributes(sheet), { ...sheet.progress, nex: rules.effectiveNex(sheet) });
     if (req.notes && !confirmed) failures.push('Confirme os requisitos narrativos.');
     const expression = combinedDice(formula, extra, modifier);
     const stats = diceStats(expression, rules.parseDice);
-    const dt = motor.difficulty(sheet);
-    return { name: version === 'normal' ? ritual.name : `${ritual.name} · ${versions[version]}`, kind: 'ritual', cost, effect: expression, type, dt: dt.total, stats, failures, variant };
+    return { name: version === 'normal' ? ritual.name : `${ritual.name} · ${versions[version]}`, kind: 'ritual', element: ritual.element, cost, effect: expression, type, dt: difficulty(sheet, ritual.element), stats, failures, variant };
   }
 
   // O acervo contém texto puro. Cada aprendizado cria uma cópia editável e independente.
@@ -100,7 +107,7 @@
       notes: fromPlain(data.notes) }, parse);
   }
 
-  const api = { versions, elements, executions, ranges, weaponRanges, rich, fromPlain, normalize, learn, combinedDice, diceStats, cast };
+  const api = { versions, elements, executions, ranges, weaponRanges, rich, fromPlain, normalize, learn, combinedDice, diceStats, difficulty, cast };
   if (node) module.exports = api;
   else window.LimiarRituais = api;
 })();

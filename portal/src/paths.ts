@@ -2,6 +2,8 @@ import { appUrl, confirmationPath, isId } from './urls'
 
 export { isId }
 export const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+export const editorUrl = base === '/Limiar-RPG/conta'
+  ? '/Limiar-RPG/?local=1&editor=conta&v=poderes-1' : '/editor/?local=1&editor=conta'
 export function portalUrl() {
   return appUrl(import.meta.env.VITE_APP_URL, window.location.origin, base, import.meta.env.DEV)
 }
