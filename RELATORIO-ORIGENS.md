@@ -8,11 +8,17 @@ A busca aceita nomes de origens, perícias e poderes, inclusive sem acentos. **C
 
 O campo livre das fichas antigas permanece disponível. Um nome digitado não concede bônus automaticamente. Ao confirmar a troca, o LIMIAR remove as concessões vinculadas à origem anterior e recalcula os valores. As habilidades manuais e os treinos independentes são preservados. O histórico anterior à troca fica arquivado na ficha local para evitar que a ação de desfazer recupere modificadores antigos.
 
+Cada origem mostra sua probabilidade no sorteio. As 400 combinações de dois d20 dão pesos diferentes a cada soma. Investigador, por exemplo, corresponde a 37 combinações, ou 9,25%.
+
+Em fichas existentes, clique em **Ver mudanças** para conferir os treinos e os recursos que mudariam antes de confirmar. **Retirar origem** também mostra uma prévia, com a opção de voltar sem alterar a ficha.
+
 ## Treinamento
 
 A origem concede duas perícias com treino de +5. Um treino concedido por duas fontes continua em +5. O treino manual mais alto prevalece e o campo Outros continua separado. Na criação de um Combatente com origem do catálogo, escolha Luta ou Pontaria e Fortitude ou Reflexos. O assistente separa as substituições das escolhas livres.
 
 Um Ocultista Cultista Arrependido com INT 3 pode concluir a criação com dez perícias distintas. A origem concede Ocultismo e Religião. A classe concede Vontade e uma substituta para Ocultismo, além das seis livres. A seleção do poder paranormal usa os requisitos da biblioteca de habilidades. Para Amnésico, as duas escolhas do mestre podem ficar pendentes.
+
+As escolhas de classe do Combatente continuam na ficha se a origem for retirada. Ao trocar de origem, uma substituição continua vinculada à mesma perícia de classe enquanto a repetição persistir. Se a origem passar a conceder um treino de livre escolha, o jogador pode manter a escolha ou transferi-la para outra perícia disponível. A prévia do Cultista inclui o poder selecionado e seu efeito nos recursos, inclusive ao retomar o rascunho.
 
 ## Usar os poderes
 

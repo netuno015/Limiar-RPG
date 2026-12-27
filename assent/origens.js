@@ -399,22 +399,32 @@
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : '';
   const oneOf = (value,values) => values.includes(value) ? value : values[0];
   const classOptions = [['luta','pontaria'],['fortitude','reflexos']];
+  function classPicks(plan) {
+    const picks = plan?.classPicks;
+    if (!get(plan?.originId) && !(Array.isArray(picks) && classOptions.every((valid,i) => valid.includes(picks[i])))) return {};
+    return { classPicks: classOptions.map((options,i) => oneOf(picks?.[i],options)) };
+  }
   function draw(random = Math.random) {
     const dice = [1,2].map(() => Math.floor(random() * 20) + 1);
     const total = dice[0] + dice[1];
     return { dice, total, entry: entries.find(item => item.min <= total && item.max >= total) };
   }
+  function chance(entry) {
+    let pairs = 0;
+    for (let sum = entry.min; sum <= entry.max; sum++) pairs += 20 - Math.abs(21 - sum);
+    return pairs / 400;
+  }
 
   // O texto livre em identity.origin nunca ativa regras. A troca é sempre explícita.
   function planOptions(plan) {
     const entry = get(plan?.originId);
-    if (!entry) return {};
+    if (!entry) return classPicks(plan);
     const worker = entry.id === 'operario';
     const inventory = worker || entry.id === 'engenheiro' || entry.id === 'criminoso';
     const cultist = entry.id === 'cultista-arrependido';
     return {
       originId: entry.id, grantId:id(plan.grantId),
-      classPicks: classOptions.map((options,i) => oneOf(plan.classPicks?.[i],options)),
+      ...classPicks(plan),
       profession: entry.id === 'chef' ? 'Cozinheiro' : inventory ? text(plan.profession) : '',
       gear: inventory ? id(plan.gear) : '', approved: worker && plan.approved === true,
       giftId: cultist ? id(plan.giftId) : '', ritualId: cultist ? id(plan.ritualId) : '',
@@ -523,7 +533,7 @@
     return ['combat', ...(kind === 'movement' || kind === 'test' ? ['determination'] : [])];
   }
 
-  const api = { entries, get, current, steps, draw, classOptions, planOptions, sanity, weapon, category, normalizeUse, offer, action };
+  const api = { entries, get, current, steps, draw, chance, classOptions, classPicks, planOptions, sanity, weapon, category, normalizeUse, offer, action };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.LimiarOrigens = api;
 })();

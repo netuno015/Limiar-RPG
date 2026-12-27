@@ -1648,7 +1648,7 @@
       fresh.id = makeId();
       fresh.identity = { name: values.name.trim(), player: values.player.trim(), age: values.age, origin: values.origin, class: values.className, avatar: values.avatar };
       fresh.attributes = values.attributes;
-      fresh.trainingPlan = mechanics.validateTrainingPlan({ ...values.originPlan, selected: values.trained, origin: values.originSkills }, values.className, values.attributes.INT);
+      fresh.trainingPlan = mechanics.validateTrainingPlan({ ...origins.classPicks(values), ...values.originPlan, selected:values.trained, origin:values.originSkills }, values.className,values.attributes.INT);
       fresh.skills = Object.fromEntries(skills.map(({ key }) => [key, { training: 0, manualTraining: 0, others: 0 }]));
       for (const key of ['appearance', 'personality', 'description', 'notes']) fresh[key] = values[key];
       if (values.chosenAbility) fresh.abilities = [motor.ability({ id: makeId(), ...values.chosenAbility }, rituals.rich, rituals.fromPlain)];

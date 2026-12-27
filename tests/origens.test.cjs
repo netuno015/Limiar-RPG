@@ -30,6 +30,7 @@ test('as 400 combinações de 2d20 resolvem exatamente uma das 26 origens',()=>{
   assert.equal(frequency.get('vitima'),3);
   assert.equal(frequency.get('executivo'),20);
   for (const e of origins.entries) {
+    assert.equal(origins.chance(e),frequency.get(e.id)/400);
     assert.ok(e.description && e.usage && e.example && e.power);
     for (const k of e.skills) assert.ok(mechanics.skillIndex.has(k));
     const s=choose(agent(),e.id,{giftKey:'sensitivo'});
@@ -74,6 +75,51 @@ test('Combatente escolhe as duas perícias de classe e resolve repetições sepa
   assert.deepEqual(plan.swaps,['crime','intuicao']);
   assert.equal(s.skills.luta.training,5);
   assert.equal(s.skills.intuicao.training,5);
+});
+
+test('Combatente mantém as perícias de classe e as substituições ainda válidas ao trocar ou retirar a origem',()=>{
+  const initial=agent('Combatente');
+  const classPicks=['luta','reflexos'];
+  const partial=choose(initial,'lutador',{classPicks,swaps:['','artes']});
+  assert.deepEqual(partial.trainingPlan.swaps,['','artes']);
+  const full=choose(partial,'lutador',{swaps:['crime','artes']});
+  const next=choose(full,'vitima');
+  assert.deepEqual(next.trainingPlan.classPicks,classPicks);
+  assert.deepEqual(next.trainingPlan.swaps,['artes']);
+  assert.equal(next.skills.artes.training,5);
+  assert.equal(next.skills.crime.training,0);
+  assert.equal(next.skills.reflexos.training,5);
+  const removed=choose(next,null);
+  assert.deepEqual(removed.trainingPlan.classPicks,classPicks);
+  assert.equal(removed.skills.luta.training,5);
+  assert.equal(removed.skills.reflexos.training,5);
+  assert.equal(removed.skills.artes.training,0);
+  assert.equal(removed.skills.vontade.training,0);
+  const reloaded=rules.normalizeResourceSheet(JSON.parse(JSON.stringify(removed)));
+  assert.deepEqual(reloaded.trainingPlan,removed.trainingPlan);
+  assert.deepEqual(choose(removed,'academico').trainingPlan.classPicks,classPicks);
+});
+
+test('escolha livre em comum pode ser transferida sem mudar os treinos manuais ou somar dois +5',()=>{
+  const s=agent('Especialista');
+  s.trainingPlan.selected=['investigacao','luta'];
+  s.skills.investigacao={training:10,manualTraining:10,others:-2};
+  const keep=choose(s,'universitario');
+  assert.deepEqual(keep.trainingPlan.selected,s.trainingPlan.selected);
+  const moved=choose(keep,'universitario',{replacements:{investigacao:'artes'}});
+  assert.deepEqual(moved.trainingPlan.selected,['artes','luta']);
+  assert.equal(moved.skills.artes.training,5);
+  assert.equal(moved.skills.investigacao.training,10);
+  assert.equal(moved.skills.investigacao.others,-2);
+  assert.throws(()=>choose(keep,'universitario',{replacements:{luta:'crime'}}),/substituição/);
+  assert.throws(()=>choose(keep,'universitario',{replacements:{investigacao:'atualidades'}}),/substituição/);
+  assert.throws(()=>choose(keep,'universitario',{replacements:{investigacao:'luta'}}),/repetidas/);
+  const manual=choose({...s,trainingPlan:null},'universitario');
+  const removed=choose(manual,null);
+  removed.skills.artes.training=15;
+  const back=choose(removed,'artista');
+  assert.equal(back.skills.artes.training,15);
+  assert.equal(choose(back,null).skills.artes.training,15);
 });
 
 test('trocar e retirar a origem mantém dano, treinos independentes e habilidades manuais',()=>{
@@ -287,11 +333,61 @@ test('criação guiada conclui um Ocultista Cultista com dez perícias, duas hab
   await create();
   assert.equal(await q('[name=swap0]').inputValue(),'artes');
   assert.equal(await q('[name=trained]:checked').count(),10);
+  await q('[data-origin-gift]').filter({hasText:'Sangue de Ferro'}).waitFor();
+  assert.equal(await q('.wizard-stats b').first().innerText(),'15');
   await next();await q('[data-wizard=create]').click();
   await page.getByRole('heading',{name:'Marina',exact:true}).waitFor();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('limiar-rpg-v1'))?.characters?.some(s=>s.identity.name==='Marina'));
   const sheet=await page.evaluate(()=>JSON.parse(localStorage.getItem('limiar-rpg-v1')).characters.find(s=>s.identity.name==='Marina'));
   assert.equal(Object.values(sheet.skills).filter(s=>s.training===5).length,10);
   assert.deepEqual(sheet.abilities.map(a=>a.name),['Traços do Outro Lado','Sangue de Ferro']);
+  assert.equal(resourceValues(rules.normalizeResourceSheet(sheet)).hp.max,15);
   assert.equal(sheet.trainingPlan.originId,'cultista-arrependido');
+});
+
+test('a prévia no celular mostra mudanças reais, permite cancelar e preserva as escolhas após recarregar',async t=>{
+  const {chromium}=require(process.env.LIMIAR_PLAYWRIGHT || 'playwright');
+  const browser=await chromium.launch(process.env.LIMIAR_BROWSER ? {executablePath:process.env.LIMIAR_BROWSER}:{});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:360,height:740}});
+  page.setDefaultTimeout(12000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const s=agent('Combatente',5);
+  s.id='agente-32';
+  s.trainingPlan.selected=['crime','investigacao'];
+  const local=choose(s,'lutador',{classPicks:['luta','reflexos'],swaps:['artes','intuicao']});
+  await page.addInitScript(sheet=>{
+    const key='limiar-rpg-v1';
+    if (!localStorage.getItem(key)) localStorage.setItem(key,JSON.stringify({characters:[sheet],active:sheet.id}));
+  },local);
+  const q=sel=>page.locator(sel);
+  await page.goto(require('node:url').pathToFileURL(require('node:path').resolve(__dirname,'../index.html')).href);
+  await q('.origin-link').click();
+  await q('[data-origin=vitima]').click();
+  assert.equal(await q('[name=swap0]').inputValue(),'intuicao');
+  await q('[data-origin=universitario]').click();
+  await q('[name=free-investigacao]').selectOption('artes');
+  await q('[data-review]').click();
+  assert.match(await q('.origin-diff').innerText(),/PD por turno · 5 → 6/);
+  assert.ok(await q('.origin-page').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await q('[data-remove]').click();
+  await page.locator('.origin-book').getByRole('button',{name:'Voltar'}).click();
+  assert.equal(await q('[name=free-investigacao]').inputValue(),'artes');
+  await q('.origin-book [type=submit]').click();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('limiar-rpg-v1')).characters.find(a=>a.id==='agente-32').trainingPlan.originId==='universitario');
+  await page.reload();
+  await q('.origin-link').click();
+  await q('[data-remove]').click();
+  assert.doesNotMatch(await q('.origin-diff').innerText(),/Luta|Reflexos|Artes/);
+  await q('[data-remove]').click();
+  await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('limiar-rpg-v1')).characters.find(a=>a.id==='agente-32').trainingPlan.originId);
+  await page.reload();
+  await q('.origin-link').waitFor();
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('limiar-rpg-v1')).characters.find(a=>a.id==='agente-32'));
+  assert.deepEqual(saved.trainingPlan.classPicks,['luta','reflexos']);
+  assert.deepEqual(saved.trainingPlan.selected,['crime','artes']);
+  for (const key of ['luta','reflexos','crime','artes']) assert.equal(saved.skills[key].training,5);
+  assert.equal(saved.skills.investigacao.training,0);
+  assert.deepEqual(errors,[]);
 });

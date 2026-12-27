@@ -485,6 +485,12 @@ async function capture(page, name) {
 test('login, sessão restaurada, criação dentro da campanha, confirmação, edição e desvinculação sem excluir', async (t) => {
   const { page, calls, sheets } = await session(t, { master: true })
   const button = (name) => page.getByRole('button', { name, exact: true })
+  // O aviso de uma gravação anterior ainda pode estar visível durante o próximo evento do iframe.
+  const saved = (matches) => page.waitForResponse(response => {
+    const request = response.request()
+    return response.ok() && request.method() === 'PATCH' &&
+      new URL(response.url()).pathname === '/rest/v1/characters' && matches(request.postDataJSON().data)
+  })
   await page.goto(root + '/')
   await login(page)
   await page.waitForURL(root + '/agentes')
@@ -544,7 +550,10 @@ test('login, sessão restaurada, criação dentro da campanha, confirmação, ed
   await editor.locator('#character-title').getByText('Iara da Ponte').waitFor()
   const training = editor.getByRole('combobox', { name: 'Treino de Luta', exact: true })
   await training.selectOption('15')
-  await editor.locator('[data-free=protection]').fill('Colete')
+  await Promise.all([
+    saved(data => data.text.protection === 'Colete' && data.skills.luta.manualTraining === 15),
+    editor.locator('[data-free=protection]').fill('Colete'),
+  ])
   await page.getByText('Salvo na conta').waitFor()
   assert.equal(sheets[0].data.text.protection, 'Colete')
   assert.equal(sheets[0].data.skills.luta.manualTraining, 15)
@@ -553,7 +562,10 @@ test('login, sessão restaurada, criação dentro da campanha, confirmação, ed
   const book = editor.locator('.grimoire')
   await book.locator('[data-entry]').first().waitFor()
   await book.getByLabel('Buscar ritual').fill('eletrocussao')
-  await book.getByText('Adicionar à ficha', { exact: true }).click()
+  await Promise.all([
+    saved(data => data.rituals?.some(item => item.name === 'Eletrocussão')),
+    book.getByText('Adicionar à ficha', { exact: true }).click(),
+  ])
   await book.getByText('Já está na ficha').waitFor()
   await page.keyboard.press('Escape')
   await page.getByText('Salvo na conta').waitFor()
@@ -565,10 +577,22 @@ test('login, sessão restaurada, criação dentro da campanha, confirmação, ed
   assert.equal(await editor.locator('[data-free=protection]').inputValue(), 'Colete')
   assert.equal(await editor.locator('#identity-content .origin-link').innerText(), 'Investigador')
   assert.equal(await training.inputValue(), '15')
+  await editor.locator('.origin-link').click()
+  await editor.locator('[data-origin=policial]').click()
+  assert.match(await editor.locator('.origin-diff').innerText(), /Defesa/)
+  await Promise.all([
+    saved(data => data.trainingPlan?.originId === 'policial'),
+    editor.getByRole('button', { name: 'Confirmar origem' }).click(),
+  ])
+  await page.getByText('Salvo na conta').waitFor()
+  assert.equal(sheets[0].data.skills.pontaria.training,5)
+  assert.equal(sheets[0].data.skills.investigacao.training,0)
+  assert.equal(sheets[0].data.rituals[0].versions.normal.formula, '3d6')
   await button('Sair').click()
   await login(page)
   await page.getByRole('link', { name: 'Acessar ficha' }).click()
   assert.equal(await training.inputValue(), '15')
+  assert.equal(await editor.locator('#identity-content .origin-link').innerText(), 'Policial')
 })
 
 test('ficha básica mantém notas longas ao editar, mestre só lê e jogador alheio é bloqueado', async (t) => {

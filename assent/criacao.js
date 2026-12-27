@@ -103,20 +103,33 @@
     if (!origins.get(draft.originPlan?.originId)) draft.originPlan = null;
     else {
       const old = draft.originPlan;
-      draft.originPlan = {...origins.planOptions(old),manualOnly:false,swaps:Array.isArray(old.swaps) ? old.swaps.filter(k=>mechanics.skillIndex.has(k)) : [],
+      draft.originPlan = {...origins.planOptions(old),manualOnly:false,swaps:Array.isArray(old.swaps) ? old.swaps.slice(0,2).map(k=>mechanics.skillIndex.has(k) ? k : '') : [],
         giftKey:typeof old.giftKey === 'string' ? old.giftKey : '', giftChoice:typeof old.giftChoice === 'string' ? old.giftChoice : ''};
       const entry=origins.get(old.originId);
       draft.origin = entry.name;
       draft.originSkills = entry.skills.length ? entry.skills : [...new Set(draft.originSkills)].slice(0,2);
     }
-    const distribution = () => ({ ...draft.originPlan, selected: draft.trained, origin: draft.originSkills });
+    draft.classPicks = origins.classPicks(draft.originPlan || draft).classPicks;
+    const distribution = () => ({ ...origins.classPicks(draft), ...draft.originPlan, selected: draft.trained, origin: draft.originSkills });
     const allocation = () => mechanics.skillAllowance(draft.className,draft.attributes.INT,distribution());
     const selection = () => origins.get(draft.originPlan?.originId);
+    let library;
+    function previewGift(sheet) {
+      if (selection()?.id !== 'cultista-arrependido') return '';
+      if (!library) return 'Carregando poder paranormal…';
+      try {
+        const {item} = window.LimiarOrigemFicha.cultistPower({...sheet,abilities:[],rituals:[],skills:{}},draft.originPlan,library,host.editor.makeId);
+        sheet.effectSources = window.LimiarMotor.effectSources({abilities:[item]});
+        return item.name;
+      } catch (error) { return error.message; }
+    }
     function chooseOrigin() {
       const sheet = previewSheet();
       Object.assign(sheet,{abilities:[],rituals:[],attacks:[],inventory:[],skills:{},trainingPlan:distribution()});
       sheet.identity.origin = draft.origin;
-      ui.open(host.editor,sheet,(plan)=>{
+      ui.open(host.editor,sheet,(plan,catalog)=>{
+        if (catalog) library=catalog;
+        draft.classPicks=origins.classPicks(plan || draft.originPlan).classPicks;
         draft.originPlan=plan;
         draft.originSkills=plan?.origin || [];
         draft.origin=selection()?.name || '';
@@ -138,9 +151,10 @@
     function summary() {
       const rule = currentClass();
       const sheet = previewSheet();
+      const gift = previewGift(sheet);
       const resources = window.LimiarRules.resourceValues(sheet);
       const entry = selection(), san = origins.sanity(sheet);
-      return `<aside class="wizard-preview"><div class="wizard-portrait" data-crop-preview>${icon('contact')}</div><div><h2>${esc(draft.name || 'Novo agente')}</h2><p>${esc(draft.className || 'Classe por escolher')}</p></div>${pentagon(draft.attributes)}<div class="wizard-stats"><span>Vida <b>${resources.hp.max}</b></span><span>Determinação <b>${resources.determination.max}</b></span></div>${rule ? `<p>${esc(rule.attributes)}</p>` : ''}${entry ? `<div class="origin-brief"><b>${esc(entry.name)} · ${esc(entry.power)}</b><p>${esc(entry.training)}</p>${san && ['cultista-arrependido','vitima'].includes(entry.id) ? `<small>SAN inicial com origem · ${san.max} · separada de PD</small>` : ''}</div>` : ''}</aside>`;
+      return `<aside class="wizard-preview"><div class="wizard-portrait" data-crop-preview>${icon('contact')}</div><div><h2>${esc(draft.name || 'Novo agente')}</h2><p>${esc(draft.className || 'Classe por escolher')}</p></div>${pentagon(draft.attributes)}<div class="wizard-stats"><span>Vida <b>${resources.hp.max}</b></span><span>Determinação <b>${resources.determination.max}</b></span></div>${rule ? `<p>${esc(rule.attributes)}</p>` : ''}${entry ? `<div class="origin-brief"><b>${esc(entry.name)} · ${esc(entry.power)}</b><p>${esc(entry.training)}</p>${gift ? `<p data-origin-gift>${esc(gift)}</p>` : ''}${san && ['cultista-arrependido','vitima'].includes(entry.id) ? `<small>SAN inicial com origem · ${san.max} · separada de PD</small>` : ''}</div>` : ''}</aside>`;
     }
     function choices() {
       const area = root.querySelector('#wizard-skills');
@@ -175,13 +189,13 @@
         content = `<div class="form-grid">${labels.map(([key, title], index) => key === 'origin' ? `<div class="origin-inline">${selection() ? `<strong>${esc(draft.origin)}</strong>` : fields(key,'Origem livre',draft.origin)}${button(selection() ? 'Trocar origem' : 'Escolher origem','origin','','outline-accent')}</div>` : fields(key, title, draft[key], index >= 4 ? 'textarea' : 'text', { required: index === 0, placeholder: key === 'player' ? 'Nome do jogador' : '' })).join('')}</div><label class="field wizard-upload"><span>Avatar</span><input type="file" name="avatar" accept="image/jpeg,image/png,image/webp"></label>${draft.source ? `<div class="wizard-crop">${[['zoom', 'Escala', 100, 240], ['x', 'Posição horizontal', -100, 100], ['y', 'Posição vertical', -100, 100]].map(([key, label, min, max]) => `<label>${label}<input name="${key}" type="range" min="${min}" max="${max}" value="${draft[key]}"></label>`).join('')}${button('Remover imagem', 'clear-avatar')}</div>` : ''}`;
       } else if (draft.step === 1) {
         content = `<div class="wizard-classes" role="group" aria-label="Escolha de classe">${Object.entries(classes).map(([key, item]) => {
-          const plan = mechanics.skillAllowance(key, draft.attributes.INT);
+          const plan = mechanics.skillAllowance(key, draft.attributes.INT, distribution());
           return `<button type="button" class="wizard-class ${item.color}" aria-pressed="${draft.className === key}" data-wizard="class" data-option="${key}">${icon(item.icon)}<strong>${key}</strong><span>${esc(item.description)}</span><small>${esc(item.attributes)} · ${plan.selectable} escolhas${plan.mandatory.length ? ` + ${plan.mandatory.length} de classe` : ''}</small><small>${esc(item.benefit)}</small></button>`;
         }).join('')}</div>`;
       } else if (draft.step === 2) {
         content = `<div class="section-row"><b>${points()} pontos disponíveis</b><div class="action-row">${button('Sugestão da classe', 'suggest')}${button('Redefinir', 'reset')}</div></div><div class="wizard-attrs">${Object.entries(attributes).map(([key, [name, help]]) => `<div class="wizard-attr"><span><b>${name}</b><small>${help}</small></span><div class="action-row">${button('−', 'attribute', `${key}:-1`)}<input name="attr-${key}" aria-label="${name}" class="text-input" inputmode="numeric" type="number" min="0" max="3" value="${draft.attributes[key]}">${button('+', 'attribute', `${key}:1`)}</div></div>`).join('')}</div>`;
       } else if (draft.step === 3) {
-        content = `<div class="training-summary" id="training-count" aria-live="polite"></div><div class="origin-brief">${button('Biblioteca de origens','origin')}${selection() ? `<p>${esc(selection().name)} · ${esc(selection().power)} · ${esc(listNames(draft.originSkills))}</p>${selection().id==='amnesico' && draft.originSkills.length<2 ? '<small>Há escolhas pendentes do mestre.</small>' : ''}${ui.classChoices(host.editor,draft.className,draft.attributes,distribution())}` : ''}</div><details class="origin-skills" ${selection()?'hidden':''}><summary>Treinamentos concedidos pela origem</summary><p>Marque apenas as perícias que a origem conceder conforme a sua mesa.</p><div class="wizard-skills">${skills.map(({ key, name }) => `<label class="wizard-skill"><input type="checkbox" name="origin-trained" value="${key}" ${draft.originSkills.includes(key) ? 'checked' : ''}>${esc(name)}</label>`).join('')}</div></details><div class="filter-bar"><input class="text-input" type="search" name="search" value="${esc(query)}" placeholder="Pesquisar perícias" aria-label="Pesquisar perícias"><select name="filter" class="text-input" aria-label="Atributo da perícia"><option value="">Todos os atributos</option>${Object.entries(attributes).map(([key, [label]]) => `<option ${filter === key ? 'selected' : ''} value="${key}">${label}</option>`).join('')}</select><select name="training" class="text-input" aria-label="Treinamento"><option value="">Todas</option><option value="trained" ${training === 'trained' ? 'selected' : ''}>Selecionadas</option><option value="available" ${training === 'available' ? 'selected' : ''}>Disponíveis</option></select></div><div id="wizard-skills" class="wizard-skills"></div><label class="wizard-skill"><input name="ability" type="checkbox" ${draft.ability ? 'checked' : ''}><span>${esc(rule.benefit)}<small>${esc(rule.benefitText)} Requer ${esc(draft.className)}.</small></span></label>`;
+        content = `<div class="training-summary" id="training-count" aria-live="polite"></div><div class="origin-brief">${button('Biblioteca de origens','origin')}${selection() ? `<p>${esc(selection().name)} · ${esc(selection().power)} · ${esc(listNames(draft.originSkills))}</p>${selection().id==='amnesico' && draft.originSkills.length<2 ? '<small>Há escolhas pendentes do mestre.</small>' : ''}` : ''}${ui.classChoices(host.editor,draft.className,draft.attributes,distribution())}</div><details class="origin-skills" ${selection()?'hidden':''}><summary>Treinamentos concedidos pela origem</summary><p>Marque apenas as perícias que a origem conceder conforme a sua mesa.</p><div class="wizard-skills">${skills.map(({ key, name }) => `<label class="wizard-skill"><input type="checkbox" name="origin-trained" value="${key}" ${draft.originSkills.includes(key) ? 'checked' : ''}>${esc(name)}</label>`).join('')}</div></details><div class="filter-bar"><input class="text-input" type="search" name="search" value="${esc(query)}" placeholder="Pesquisar perícias" aria-label="Pesquisar perícias"><select name="filter" class="text-input" aria-label="Atributo da perícia"><option value="">Todos os atributos</option>${Object.entries(attributes).map(([key, [label]]) => `<option ${filter === key ? 'selected' : ''} value="${key}">${label}</option>`).join('')}</select><select name="training" class="text-input" aria-label="Treinamento"><option value="">Todas</option><option value="trained" ${training === 'trained' ? 'selected' : ''}>Selecionadas</option><option value="available" ${training === 'available' ? 'selected' : ''}>Disponíveis</option></select></div><div id="wizard-skills" class="wizard-skills"></div><label class="wizard-skill"><input name="ability" type="checkbox" ${draft.ability ? 'checked' : ''}><span>${esc(rule.benefit)}<small>${esc(rule.benefitText)} Requer ${esc(draft.className)}.</small></span></label>`;
       } else {
         const plan = allocation();
         content = `<dl class="wizard-review"><dt>Jogador</dt><dd>${esc(draft.player)}</dd><dt>Origem</dt><dd>${esc(draft.origin || '—')}</dd>${selection()?`<dt>Poder de origem</dt><dd>${esc(selection().power)} · ${esc(selection().usage)}<br>${esc(selection().description)}</dd>`:''}<dt>Perícias de livre escolha</dt><dd>${esc(listNames(plan.chosen))}</dd><dt>Perícias de classe</dt><dd>${esc(listNames([...plan.mandatory,...plan.swaps]))}</dd><dt>Perícias de origem</dt><dd>${esc(listNames(plan.origin))}</dd><dt>Habilidade inicial</dt><dd>${esc(draft.ability ? rule.benefit : '—')}</dd>${[['appearance', 'Aparência'], ['personality', 'Personalidade'], ['description', 'História'], ['notes', 'Observações']].filter(([key]) => draft[key]).map(([key, label]) => `<dt>${label}</dt><dd>${esc(draft[key])}</dd>`).join('')}</dl>`;
@@ -218,7 +232,9 @@
       if (name === 'training') { training = value; choices(); return; }
       if (name === 'trained') {
         if (checked && allocation().remaining <= 0) { event.target.checked = false; host.toast('Todas as escolhas de perícia foram usadas.', true); return; }
-        draft.trained = checked ? [...draft.trained, value] : draft.trained.filter((key) => key !== value);
+        // Uma escolha livre reatribuída não deve reaparecer como excesso ao trocar a origem.
+        const available = draft.originPlan && draft.trained.length >= allocation().selectable ? allocation().chosen : draft.trained;
+        draft.trained = checked ? [...available, value] : draft.trained.filter((key) => key !== value);
         refreshTraining();
         if (training) choices();
         else {
@@ -241,8 +257,13 @@
     };
     const onChange = async (event) => {
       const { name, value, files } = event.target;
-      if (draft.originPlan && ui.changeClassPick(draft.originPlan,name,value)) {
-        draft.originPlan.swaps = allocation().swaps;
+      const previous = distribution();
+      if ((draft.originPlan || draft.classPicks) && ui.changeClassPick(draft.originPlan || draft,name,value)) {
+        if (draft.originPlan) {
+          draft.classPicks = draft.originPlan.classPicks;
+          draft.originPlan.swaps = name.startsWith('classPick')
+            ? mechanics.retainSwaps(draft.className,draft.attributes.INT,previous,distribution()) : allocation().slots;
+        }
         save(); render(); return;
       }
       if (name?.startsWith('attr-')) { updateAttr(name.slice(5), Number(value)); return; }
@@ -266,7 +287,7 @@
       }
       if (action === 'class' && Object.hasOwn(classes, option) && option !== draft.className) {
         draft.className = option; draft.ability = false;
-        if (draft.originPlan) draft.originPlan.swaps=allocation().swaps;
+        if (draft.originPlan) draft.originPlan.swaps=[];
       }
       if (action === 'clear-avatar') draft.source = '';
       if (action === 'reset') draft.attributes = blankPoints();
@@ -293,6 +314,15 @@
     root.addEventListener('change', onChange, options);
     root.addEventListener('click', onClick, options);
     render();
+    if (selection()?.id === 'cultista-arrependido') {
+      window.LimiarFichaEditor.powerLibrary().then(result=>{
+        if (controller.signal.aborted || selection()?.id!=='cultista-arrependido') return;
+        library=result;
+        root.querySelector('.wizard-preview').outerHTML=summary();
+        drawGraph(root,draft.attributes);
+        previewImage();
+      }).catch(error=>{ if (!controller.signal.aborted) host.toast(error.message,true); });
+    }
     return close;
   }
 

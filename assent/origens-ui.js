@@ -5,18 +5,19 @@
   const integration = window.LimiarOrigemFicha;
   const fold = value => value.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
   const range = item => item.min === item.max ? String(item.min) : item.min + '–' + item.max;
+  const percent = new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:2});
   const trained = key => mechanics.skillIndex.get(key)?.name || 'Pendente';
   const label = item => item ? item.name + ' · ' + item.power : 'Sem origem de catálogo';
   const options = [['','A definir'], ...mechanics.skills.map(s => [s.key,s.name])];
 
   function classChoices(host, job, attrs, raw) {
-    if (!raw?.originId || raw.manualOnly) return '';
+    if ((!raw?.originId && !raw?.classPicks) || raw.manualOnly) return '';
     const plan = mechanics.skillAllowance(job,attrs.INT,raw);
     const pairs = job.trim().toLowerCase() === 'combatente' ? origins.classOptions.map((keys,i) =>
       host.select('classPick'+i, i ? 'Resistência da classe' : 'Combate da classe',keys.map(key=>[key,trained(key)]),plan.mandatory[i])).join('') : '';
     return pairs + plan.collisions.map((key,i) => host.select('swap'+i, 'Substituir ' + trained(key) + ' da classe',
       options.filter(([k])=> !k || (!plan.mandatory.includes(k) && !plan.origin.includes(k) && !plan.selected.includes(k) &&
-        (!plan.swaps.includes(k) || plan.swaps[i]===k))),plan.swaps[i] || '')).join('');
+        (!plan.swaps.includes(k) || plan.slots[i]===k))),plan.slots[i] || '')).join('');
   }
 
   function changeClassPick(plan,name,value) {
@@ -37,42 +38,96 @@
     const { gift, ritual } = integration.linked(sheet);
     const previous = before ? label(before) : sheet.identity.origin || 'Sem origem';
     const library = window.LimiarFichaEditor;
-    let selected = before || origins.entries[0], compare = '', state, catalog, pending, roll;
+    let selected = before || origins.entries[0], compare = '', state, catalog, pending, roll, removing = false;
     openDialog('Biblioteca de origens',`<section class="origin-book">
       <header class="origin-search"><label class="field"><span>Buscar origem</span>
         <input autofocus type="search" class="text-input" maxlength="100" placeholder="Nome, perícia ou poder"></label>
         ${select('compare','Comparar com',[['','Sem comparação'],...origins.entries.map(e=>[e.id,e.name])],'')}
         <button type="button" data-draw class="button outline-accent">Sortear 2d20</button>
       </header>
-      <p role="status"></p>
+      <div class="origin-status"><p role="status"></p><button type="button" data-review hidden>Ver mudanças ↓</button></div>
       <div class="origin-layout"><div class="origin-list" role="group" aria-label="26 origens"></div>
       <form><div class="origin-page"></div><p class="form-error" role="alert"></p>
       <div class="form-actions">${before ? '<button type="button" class="button" data-remove>Retirar origem</button>' : ''}
         <button class="button primary" type="submit">Confirmar origem</button></div></form></div>
     </section>`,() => {
-      if (pending) throw new Error('Aguarde o carregamento.');
+      if (removing || pending || page.hidden) throw new Error('Selecione uma origem disponível.');
       const invalid = errorText();
-      if (invalid) throw new Error(invalid);
-      save({...state,origin:[...state.origin]},catalog);
+      if (invalid) {
+        const slot = allocation().slots.indexOf('');
+        if (slot >= 0) page.querySelector(`select[name="swap${slot}"]`)?.focus();
+        throw new Error(invalid);
+      }
+      const {master, ...settings} = state;
+      save({...settings,origin:[...state.origin]},catalog);
       dialog.close();
     });
     const root = dialog.querySelector('.origin-book');
     const list = root.querySelector('.origin-list'), page = root.querySelector('.origin-page');
     const search = root.querySelector('input'), status = root.querySelector('[role=status]');
     const warn = root.querySelector('.form-error');
+    const review = root.querySelector('[data-review]');
+    review.onclick=()=>{
+      const target = page.querySelector('.origin-change');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'start'});
+    };
     const apply = root.querySelector('[type=submit]');
     const remove = root.querySelector('[data-remove]');
     const selectedSkills = prior.selected || [];
     const job = sheet.identity.class;
     const attrs = {...sheet.attributes,INT:rules.trainingIntellect(sheet)};
+    const allocation = () => mechanics.skillAllowance(job,attrs.INT,{...state,selected:selectedSkills});
     function errorText() {
       if (state.originId === 'cultista-arrependido' && !gift && !state.giftKey) return 'Escolha um poder paranormal elegível.';
       if (state.originId === 'operario' && state.gear && (!state.approved || !state.profession)) return 'Informe o ofício e o aval do mestre.';
       if (state.originId === 'amnesico' && new Set(state.origin).size !== state.origin.length) return 'Escolha perícias diferentes.';
+      if (!creating && allocation().slots.includes('')) return 'Escolha uma substituta para cada perícia de classe repetida.';
       return '';
     }
+    function freeChoices(dist) {
+      if (creating || state.manualOnly) return '';
+      const overlaps = selectedSkills.filter(key => dist.automatic.includes(key));
+      const replacements = {};
+      for (const key of overlaps) {
+        const value = state.replacements[key];
+        if (value && !dist.automatic.includes(value) && !selectedSkills.includes(value)) replacements[key]=value;
+      }
+      state.replacements = replacements;
+      if (!overlaps.length) return '';
+      return '<p>A origem ou a classe já concede este treino. Você pode transferir a escolha livre sem perder o +5.</p>' +
+        overlaps.map(key => select('free-'+key, 'Escolha livre de ' + trained(key),
+          [['','Manter a escolha atual'],...options.filter(([k]) => k && !selectedSkills.includes(k) &&
+            !dist.automatic.includes(k) && (!Object.values(replacements).includes(k) || replacements[key]===k))],
+          replacements[key] || '')).join('');
+    }
+    function preview(settings) {
+      if (creating || pending || (settings && errorText())) return '';
+      const agent = {...sheet,resourceEvents:[],resourceArchive:[]};
+      let next;
+      try {
+        next = {...agent,...integration.apply(agent,settings,host.makeId,catalog)};
+      } catch (error) {
+        return `<p>${esc(error.message)}</p>`;
+      }
+      const lines = [];
+      const unit = sheet.pointsLabel === 'PE' ? 'PE' : 'PD';
+      const change = (title,a,b) => { if (a !== b) lines.push(`${title} · ${a} → ${b}`); };
+      const old = rules.resourceValues(sheet), updated = rules.resourceValues(next);
+      const bar = s => s.current + '/' + s.max;
+      change('Vida',bar(old.hp),bar(updated.hp));
+      change(unit,bar(old.determination),bar(updated.determination));
+      change(unit+' por turno',rules.powers.limit(sheet),rules.powers.limit(next));
+      change('Defesa',rules.defenseFor(sheet).defense,rules.defenseFor(next).defense);
+      const san = origins.sanity(sheet);
+      if (san) change('SAN',bar(san),bar(origins.sanity(next)));
+      for (const {key,name} of mechanics.skills) {
+        change(name, '+'+(sheet.skills[key]?.training || 0), '+'+(next.skills[key]?.training || 0));
+      }
+      return lines.length ? `<div class="origin-diff"><strong>Mudanças na ficha</strong><ul>${lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul></div>` : '';
+    }
     function details(entry) {
-      return `<article class="origin-detail"><div class="origin-range">2d20 · ${range(entry)}</div>
+      return `<article class="origin-detail"><div class="origin-range">2d20 · ${range(entry)} · ${percent.format(origins.chance(entry))} de chance</div>
         <h3>${esc(entry.name)}</h3><p class="origin-skills-text">${esc(entry.training)}</p>
         <h4>${esc(entry.power)}</h4><small>${esc(entry.usage)}</small><p>${esc(entry.description)}</p>
         <details><summary>Exemplo na ficha</summary><p>${esc(entry.example)}</p></details></article>`;
@@ -105,12 +160,13 @@
       const id = state.originId;
       let body = '';
       if (id === 'amnesico') body += '<p>O mestre escolhe duas perícias distintas. Pode deixar as escolhas pendentes.</p>' +
-        [0,1].map(i=>select('amnesia'+i,`Perícia ${i+1} do mestre`,options,state.origin[i] || '')).join('');
+        [0,1].map(i=>select('amnesia'+i,`Perícia ${i+1} do mestre`,options,state.master[i] || '')).join('');
       const plan = {...state,selected:selectedSkills};
       const dist = mechanics.skillAllowance(job,attrs.INT,plan);
-      state.swaps = dist.swaps;
+      state.swaps = dist.slots;
       body += classChoices(host,job,attrs,plan);
       if (dist.collisions.length) body += '<small>O treino repetido vale +5. A substituição é separada das escolhas livres.</small>';
+      body += freeChoices(dist);
       if (id === 'cultista-arrependido') body += powerChoice();
       if (['engenheiro','operario','criminoso'].includes(id)) {
         const worker = id==='operario', crime = id==='criminoso';
@@ -124,30 +180,36 @@
       const san = origins.sanity({...sheet,trainingPlan:plan});
       if (san && ['cultista-arrependido','vitima'].includes(id)) body += `<p>SAN inicial ${san.initial} · máxima ${san.max}${san.bonus?' · +'+san.bonus+' da origem':''}</p>`;
       const leaving = before && before.id !== id ? [before.power,gift?.name,ritual?.name].filter(Boolean).join(' · ') : '';
-      const note = leaving ? `<b>Saem</b> ${esc(before.name)} · ${esc(leaving)} · ${esc((prior.origin||[]).map(trained).join(', '))}<br>` :
+      const note = leaving ? `<b>Origem anterior</b> ${esc(before.name)} · ${esc((prior.origin||[]).map(trained).join(', '))}<br><b>Saem</b> ${esc(leaving)}<br>` :
         `<b>Atual</b> ${esc(previous)}<br>`;
       const unit = sheet.pointsLabel === 'PE' ? 'PE' : 'PD';
       const local = sheet.combat?.originUse?.conversion;
       return `<div class="origin-config">${body}
-        <p class="origin-change">${note}<b>Após confirmar</b> ${esc(label(selected))} · ${esc(state.origin.map(trained).join(', ') || 'Treinos pendentes')}</p>
+        <p class="origin-change" tabindex="-1">${note}<b>Após confirmar</b> ${esc(label(selected))} · ${esc(state.origin.map(trained).join(', ') || 'Treinos pendentes')}</p>
+        <div data-preview>${preview(state)}</div>
         <small>Custos em PE usam a reserva de ${unit} da ficha. SAN é separada. ${esc(local || 'Sem conversão automática de SAN.')} NEX 99% conta como a etapa 20.</small></div>`;
     }
     function show() {
       warn.textContent = '';
-      apply.disabled = !!pending;
+      if (removing) return;
+      apply.disabled = !!pending || page.hidden;
+      if (remove) remove.textContent='Retirar origem';
       for (const button of list.children) button.setAttribute('aria-pressed',String(button.dataset.origin === selected.id));
       const other = origins.get(compare);
       const both = other && other !== selected;
       const scroll = page.scrollTop;
       page.innerHTML = `<div class="origin-compare ${both?'pair':''}">${details(selected)}${both?details(other):''}</div>${configure()}`;
+      review.hidden=creating || page.hidden;
       page.scrollTop = scroll;
     }
     function choose(entry) {
       selected = entry;
       const same = entry===before;
       state = { ...origins.planOptions({ ...(same ? prior : {}), originId:entry.id, classPicks:prior.classPicks, manualOnly:!prior.selected || prior.manualOnly }),
-        origin:entry.skills.length ? [...entry.skills] : same ? [...prior.origin] : [], swaps:same ? prior.swaps || [] : [],
+        origin:entry.skills.length ? [...entry.skills] : same ? [...prior.origin] : [], replacements:{},
         giftKey:same ? prior.giftKey || '' : '', giftChoice:same ? prior.giftChoice || '' : '' };
+      state.master = [...state.origin];
+      state.swaps = mechanics.retainSwaps(job,attrs.INT,prior,{...state,selected:selectedSkills});
       if (entry.id === 'cultista-arrependido' && !catalog && !gift && !pending) {
         pending = library.powerLibrary().then(result=>{catalog=result;}).catch(error=>{warn.textContent=error.message;}).finally(()=>{
           pending=null;
@@ -160,13 +222,14 @@
     }
     function listEntries() {
       const query = fold(search.value);
-      const found = origins.entries.filter(e=>fold([e.name,e.power,e.training,e.description,e.usage].join(' ')).includes(query));
+      const found = origins.entries.filter(e=>fold([e.name,e.id,e.power,e.training,e.description,e.usage].join(' ')).includes(query));
       status.textContent = roll || (found.length ? `${found.length} de 26 origens · Livro básico 1.3` : 'Nenhuma origem encontrada.');
       list.innerHTML = found.map(e=>`<button type="button" data-origin="${e.id}" aria-pressed="${e===selected}">
         <span><b>${esc(e.name)}</b><small>${esc(e.power)}</small></span><span>${range(e)}</span></button>`).join('');
       if (found.length && !found.includes(selected)) choose(found[0]);
       if (!found.length) { page.hidden=true; apply.disabled=true; }
       else { page.hidden=false; apply.disabled=!!pending; }
+      review.hidden=creating || page.hidden;
     }
     search.addEventListener('input',()=>{roll='';listEntries();});
     list.addEventListener('click',event=>{
@@ -180,23 +243,64 @@
       list.querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'});
     };
     root.querySelector('[name=compare]').onchange=e=>{ compare=e.target.value; show(); page.scrollTop=0; };
-    page.addEventListener('input',e=>{ if(e.target.name==='profession') state.profession=e.target.value.trim(); });
+    page.addEventListener('input',e=>{
+      if (e.target.name!=='profession') return;
+      state.profession=e.target.value.trim();
+      const approval=page.querySelector('[name=approved]');
+      if (approval && state.approved) {
+        state.approved=false;
+        approval.checked=false;
+        page.querySelector('[data-preview]').replaceChildren();
+      }
+    });
     page.addEventListener('change',e=>{
       const {name,value,checked}=e.target;
-      if (name==='approved') {state.approved=checked;return;}
+      if (name==='approved') {state.approved=checked;page.querySelector('[data-preview]').innerHTML=preview(state);return;}
       if (name==='profession') return;
-      if (name.startsWith('amnesia')) state.origin=[...page.querySelectorAll('[name^=amnesia]')].map(n=>n.value).filter(Boolean);
+      const previousPlan = {...state,selected:selectedSkills};
+      if (name.startsWith('amnesia')) {
+        state.master=[...page.querySelectorAll('[name^=amnesia]')].map(n=>n.value);
+        state.origin=state.master.filter(Boolean);
+      }
+      else if (name.startsWith('free-')) state.replacements[name.slice(5)]=value;
       else if (['giftKey','giftChoice','gear'].includes(name)) {
         if (name==='gear') state.approved=false;
         state[name]=value;
       }
       else if (!changeClassPick(state,name,value)) return;
+      if (name.startsWith('classPick') || name.startsWith('amnesia')) {
+        state.swaps=mechanics.retainSwaps(job,attrs.INT,previousPlan,{...state,selected:selectedSkills});
+      }
       show();page.querySelector(`[name="${name}"]`)?.focus({preventScroll:true});
     });
     if (remove) remove.onclick=()=>{
-      if (remove.dataset.confirm !== 'yes') {
-        remove.textContent='Confirmar retirada'; remove.dataset.confirm='yes';
-        warn.textContent='Serão retirados os treinos da origem e ' + [before.power,gift?.name,ritual?.name].filter(Boolean).join(', ') + '.';
+      if (!removing) {
+        removing = true;
+        review.hidden=true;
+        remove.textContent='Confirmar retirada';
+        warn.textContent='';
+        page.hidden=false;
+        page.innerHTML=`<div class="origin-config"><p>Serão retirados os treinos da origem e ${esc([before.power,gift?.name,ritual?.name].filter(Boolean).join(', '))}.</p>${preview(null)}</div>`;
+        page.scrollTop=0;
+        apply.disabled=true;
+        apply.hidden=true;
+        const controls=root.querySelectorAll('.origin-search input,.origin-search button,.origin-search select,.origin-list button');
+        for (const input of controls) input.disabled=true;
+        const cancel=document.createElement('button');
+        cancel.type='button';
+        cancel.className='button';
+        cancel.textContent='Voltar';
+        cancel.onclick=()=>{
+          removing=false;
+          cancel.remove();
+          for (const input of controls) input.disabled=false;
+          apply.hidden=false;
+          listEntries();
+          show();
+          remove.focus();
+        };
+        remove.before(cancel);
+        remove.focus();
         return;
       }
       try { save(null);dialog.close(); } catch(error) {warn.textContent=error.message;}

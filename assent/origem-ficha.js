@@ -8,13 +8,23 @@
     const entry = origins.get(settings?.originId);
     if (!entry) throw new Error('Escolha uma origem da biblioteca.');
     const previous = sheet.trainingPlan;
-    const plan = { ...origins.planOptions(settings),
+    const plan = { ...origins.planOptions({ ...origins.classPicks(previous), ...settings }),
       selected: [...(previous?.selected || [])],
       origin: entry.skills.length ? entry.skills : settings.origin || [],
       manualOnly: !previous || !!previous.manualOnly,
-      swaps: settings.swaps || [],
     };
-    return mechanics.validateTrainingPlan(plan,sheet.identity.class,rules.trainingIntellect(sheet));
+    const job = sheet.identity.class, intellect = rules.trainingIntellect(sheet);
+    plan.swaps = settings.swaps ?? mechanics.retainSwaps(job,intellect,previous,plan);
+    // Só substitua escolhas livres cobertas pela nova origem e confirmadas pelo jogador.
+    const { automatic } = mechanics.skillAllowance(job,intellect,plan);
+    plan.selected = plan.selected.map(key => {
+      const replacement = settings.replacements?.[key];
+      if (!replacement) return key;
+      if (!automatic.includes(key) || automatic.includes(replacement) || !mechanics.skillIndex.has(replacement))
+        throw new Error('Confira a substituição da perícia de livre escolha.');
+      return replacement;
+    });
+    return mechanics.validateTrainingPlan(plan,job,intellect);
   }
 
   function linked(sheet) {
@@ -24,6 +34,15 @@
     const gift = entry?.id === 'cultista-arrependido' && sheet.abilities.find(a => a.id === plan.giftId && a.category === 'paranormal');
     const ritual = gift?.power?.key === 'aprender-ritual' && sheet.rituals.find(r => r.id === plan.ritualId);
     return { grant, gift, ritual };
+  }
+
+  function cultistPower(sheet, settings, library, makeId) {
+    const {model,book} = library || {};
+    const power = model?.entries.find(e => e.category === 'paranormal' && e.key === settings.giftKey);
+    if (!power) throw new Error('Escolha o poder paranormal do Cultista Arrependido.');
+    const result = model.learn(power,sheet,book,settings.giftChoice,false,makeId);
+    if (result.replace) throw new Error('Selecione um poder paranormal novo.');
+    return result;
   }
 
   function apply(sheet, settings, makeId, library, creating = false) {
@@ -57,11 +76,7 @@
       copy.identity.origin = entry.name;
       copy.trainingPlan = plan;
       if (entry.id === 'cultista-arrependido' && !plan.giftId) {
-        const {model,book} = library || {};
-        const power = model?.entries.find(e => e.category === 'paranormal' && e.key === settings.giftKey);
-        if (!power) throw new Error('Escolha o poder paranormal do Cultista Arrependido.');
-        const result = model.learn(power,copy,book,settings.giftChoice,false,makeId);
-        if (result.replace) throw new Error('Selecione um poder paranormal novo.');
+        const result = cultistPower(copy,settings,library,makeId);
         copy.abilities.push(result.item);
         plan.giftId = result.item.id;
         if (result.ritual) {
@@ -71,12 +86,17 @@
       }
     } else {
       copy.identity.origin = '';
-      copy.trainingPlan = sheet.trainingPlan?.manualOnly ? null : { selected:sheet.trainingPlan?.selected || [], origin:[] };
+      copy.trainingPlan = sheet.trainingPlan?.manualOnly ? null :
+        { ...origins.classPicks(sheet.trainingPlan), selected:sheet.trainingPlan?.selected || [], origin:[] };
     }
     if (copy.abilities.length > 200) throw new Error('Libere espaço na lista de habilidades.');
     // Refaça os valores com o treinamento independente, nunca a partir dos +5 já concedidos.
-    const base = Object.fromEntries(Object.entries(sheet.skills).map(([key,skill]) =>
-      [key,{...skill,training:skill.manualTraining ?? skill.training,sources:[]}]));
+    const base = Object.fromEntries(Object.entries(sheet.skills).map(([key,skill]) => {
+      const training = sheet.trainingPlan ? skill.manualTraining ?? skill.training : skill.training;
+      const record = {...skill,training,manualTraining:training,sources:[]};
+      if (!copy.trainingPlan) delete record.manualTraining;
+      return [key,record];
+    }));
     const core = rules.normalizeResourceSheet(copy);
     const next = rules.resourceValues(core);
     for (const key of ['hp','determination']) {
@@ -92,7 +112,7 @@
       effectSources:core.effectSources, resources:core.resources, combat:core.combat };
   }
 
-  const api = { planFor, linked, apply };
+  const api = { planFor, linked, apply, cultistPower };
   if (node) module.exports = api;
   else window.LimiarOrigemFicha = api;
 })();

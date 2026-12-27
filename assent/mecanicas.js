@@ -50,15 +50,30 @@
     const list = (values) => [...new Set(Array.isArray(values) ? values.filter((key) => skillIndex.has(key)) : [])];
     const meta = origins?.planOptions(plan) || {};
     const entry = origins?.get(meta.originId);
-    const mandatory = meta.manualOnly ? [] : entry && job === 'combatente' ? meta.classPicks : fixed;
+    const mandatory = meta.manualOnly ? [] : meta.classPicks && job === 'combatente' ? meta.classPicks : fixed;
     const origin = entry?.skills.length ? [...entry.skills] : list(plan.origin);
     const selected = list(plan.selected);
     const collisions = entry ? mandatory.filter(key => origin.includes(key)) : [];
-    const swaps = list(plan.swaps).filter(key => !mandatory.includes(key) && !origin.includes(key) && !selected.includes(key)).slice(0,collisions.length);
+    // Manter o índice da vaga mesmo quando a segunda é preenchida primeiro.
+    const reserved = new Set([...mandatory,...origin,...selected]);
+    const slots = collisions.map((_,index) => {
+      const key = Array.isArray(plan.swaps) && plan.swaps[index];
+      if (!skillIndex.has(key) || reserved.has(key)) return '';
+      reserved.add(key);
+      return key;
+    });
+    const swaps = slots.filter(Boolean);
     const automatic = [...new Set([...mandatory, ...origin, ...swaps])];
     const selectable = Math.max(0, base + Math.trunc(bounded(intellect, 0, 999)));
     const chosen = selected.filter((key) => !automatic.includes(key));
-    return { selectable, mandatory: [...mandatory], origin, selected, automatic, collisions, swaps, chosen, remaining: selectable - chosen.length };
+    return { selectable, mandatory: [...mandatory], origin, selected, automatic, collisions, slots, swaps, chosen, remaining: selectable - chosen.length };
+  }
+
+  function retainSwaps(job, intellect, previous, next) {
+    const before = skillAllowance(job,intellect,previous || {});
+    const after = skillAllowance(job,intellect,next);
+    const swaps = after.collisions.map(key => before.slots[before.collisions.indexOf(key)] || '');
+    return skillAllowance(job,intellect,{...next,swaps}).slots;
   }
 
   function validateTrainingPlan(plan, className, intellect) {
@@ -74,7 +89,7 @@
     if (result.remaining < 0) throw new Error(`Remova ${-result.remaining} perícia(s) de livre escolha para respeitar o limite.`);
     if (result.origin.length > 12) throw new Error('Informe até 12 treinamentos concedidos pela origem.');
     if (meta.originId === 'amnesico' && result.origin.length > 2) throw new Error('O mestre escolhe até duas perícias distintas.');
-    return { selected: result.selected, origin: result.origin, ...meta, ...(meta.originId ? {swaps:result.swaps} : {}) };
+    return { selected: result.selected, origin: result.origin, ...meta, ...(meta.originId ? {swaps:result.slots} : {}) };
   }
 
   function skillTraining(records, className, intellect, plan) {
@@ -216,7 +231,7 @@
     return { total: breakdown.reduce((sum, part) => sum + part.adjusted, 0), breakdown };
   }
 
-  const api = { attributes, skills, skillIndex, ranks, trainingRank, skillAllowance, validateTrainingPlan, skillTraining, loadAdjustment,
+  const api = { attributes, skills, skillIndex, ranks, trainingRank, skillAllowance, retainSwaps, validateTrainingPlan, skillTraining, loadAdjustment,
     itemStock, loadOf, damageTypes, genericDamage, damageComponents, damageProfile, damageRules, adjustDamage, weapon, weaponTypes, criticalLimits, roman, category, threatChance };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.LimiarMecanicas = api;
