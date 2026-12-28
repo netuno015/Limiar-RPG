@@ -258,9 +258,12 @@ async function session(t, options = {}) {
     if (path === '/rest/v1/users') return respond([{ id: user.id, display_name: 'Júlia' }])
     if (path === '/rest/v1/characters') {
       const id = url.searchParams.get('id')?.slice(3)
+      const marker = url.searchParams.get('data->>localImport')?.slice(3)
       if (req.method() === 'GET') {
         if (!id && url.searchParams.get('owner_id') !== 'eq.' + user.id)
           unexpected.push('sem filtro de proprietário')
+        if (id && options.failReadback) return respond({ message:'offline' }, 500)
+        if (marker) return respond(sheets.filter(s => s.owner_id === user.id && s.data.localImport === marker))
         return respond(
           sheets.filter((s) =>
             !id ? s.owner_id === user.id : s.id === id && (options.master || s.owner_id === user.id),
@@ -268,6 +271,13 @@ async function session(t, options = {}) {
         )
       }
       const row = id ? sheets.find((s) => s.id === id) : { id: randomUUID(), owner_id: user.id }
+      if (req.method() === 'DELETE') {
+        if (url.searchParams.get('owner_id') !== 'eq.' + user.id) unexpected.push('exclusão sem proprietário')
+        if (!id || row?.owner_id !== user.id || url.searchParams.get('updated_at') !== 'eq.' + row.updated_at)
+          return respond([])
+        sheets.splice(sheets.indexOf(row),1)
+        return respond({id})
+      }
       if (id && url.searchParams.get('updated_at') !== 'eq.' + row.updated_at)
         unexpected.push('sem controle de versão')
       Object.assign(row, req.postDataJSON(), { updated_at: new Date().toISOString() })
@@ -741,6 +751,7 @@ test('agente local só é copiado após confirmação, sem sessão de mesa, e po
   await page.goto(root + '/')
   await page.evaluate(raw=>localStorage.setItem('limiar-rpg-v1',raw),stored)
   await login(page)
+  await page.getByRole('button',{name:'Agora não'}).click()
   await page.getByRole('link',{name:'Campanhas',exact:true}).click()
   await page.getByRole('link',{name:'Acessar',exact:true}).click()
   const button = name=>page.getByRole('button',{name,exact:true})
@@ -770,6 +781,169 @@ test('agente local só é copiado após confirmação, sem sessão de mesa, e po
   await page.getByText(/Já copiado para a conta/).waitFor()
   assert.equal(await page.locator('.choice:enabled').count(),0)
   assert.equal(calls.filter(p=>p.endsWith('/campaign_action')).length,1)
+})
+
+const localKey = 'limiar-rpg-v1'
+const avatar = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yUxkAAAAASUVORK5CYII='
+function deviceAgent(id, name) {
+  return {
+    id, identity:{name, class:'Ocultista',avatar}, notes:'Sala 17', ownerToken:'local-privado',
+    attributes:{AGI:2,FOR:1,INT:3,PRE:2,VIG:1}, skills:{luta:{training:5,others:2}},
+    abilities:[{id:'talento',name:'Leitura'}], rituals:[{id:'ritual',name:'Sinal'}],
+    inventory:[{id:'item',name:'Amuleto',quantity:2}],
+  }
+}
+async function importSession(t,options={}) {
+  const result = await session(t,options)
+  const {page}=result
+  const device = {active:'local-luz',profile:'Maria',characters:[
+    deviceAgent('local-luz','Luz'), deviceAgent('local-sol','Sol'), deviceAgent('ficha-de-exemplo','Exemplo')
+  ]}
+  await page.setViewportSize({width:320,height:690})
+  await page.goto(root+'/')
+  await page.evaluate(([key,device])=>localStorage.setItem(key, JSON.stringify(device)),[localKey,device])
+  await login(page)
+  const dialog=page.getByRole('dialog',{name:'Importar fichas locais'})
+  await dialog.waitFor()
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),localKey)
+  return {...result,button,dialog,device,stored}
+}
+
+test('transferência individual e em lote preserva conteúdo e remove somente o original autorizado',async t=>{
+  const {page,button,dialog,device,stored,sheets}=await importSession(t)
+  assert.equal(sheets.length,0)
+  assert.equal(await dialog.getByRole('checkbox').count(),2)
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+  await dialog.getByLabel('Luz').check()
+  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:'.limiar/transfer-mobile.png',animations:'disabled'})
+  await button('Transferir selecionadas (1)').click()
+  await dialog.getByText('Salva e conferida na conta').waitFor()
+  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:'.limiar/transferred-mobile.png',animations:'disabled'})
+  assert.deepEqual(await stored(),device)
+  assert.equal(sheets.length,1)
+  const {data}=sheets[0]
+  assert.equal(data.identity.avatar,avatar)
+  assert.equal(data.attributes.INT,3)
+  assert.equal(data.skills.luta.training,5)
+  assert.equal(data.skills.luta.others,2)
+  assert.equal(data.abilities[0].name,'Leitura')
+  assert.equal(data.rituals[0].name,'Sinal')
+  assert.equal(data.inventory[0].quantity,2)
+  assert.equal(data.notes,'Sala 17')
+  assert.doesNotMatch(JSON.stringify(sheets),/local-privado|local-luz/)
+  await button('Remover cópia local').click()
+  await button('Cancelar').click()
+  assert.deepEqual(await stored(),device)
+  await button('Remover cópia local').click()
+  await button('Excluir permanentemente').click()
+  await dialog.getByText(/Cópia local removida/).waitFor()
+  assert.deepEqual(await stored(),{...device,active:'local-sol',characters:device.characters.slice(1)})
+  await button('Transferir todas (1)').click()
+  await dialog.getByText('Salva e conferida na conta').waitFor()
+  await button('Fechar janela').click()
+  await button('Gerenciar Sol').waitFor()
+  await button('Gerenciar Luz').waitFor()
+  assert.equal(sheets.length,2)
+  await button('Importar fichas locais').click()
+  await dialog.getByText('Salva e conferida na conta').waitFor()
+  assert.equal(await dialog.getByRole('checkbox').count(),0)
+  assert.equal(sheets.length,2)
+  await button('Fechar janela').click()
+  await page.reload()
+  await button('Gerenciar Sol').waitFor()
+  assert.equal(sheets.length,2)
+})
+
+test('transferir todas mantém originais e isola falhas de tamanho na conta', async t=>{
+  const {page,button,dialog,device,stored,sheets}=await importSession(t)
+  await button('Agora não').click()
+  await page.setViewportSize({width:1280,height:800})
+  device.characters[0].identity.avatar='data:image/png;base64,'+'A'.repeat(1600000)
+  await page.evaluate(([key,device])=>localStorage.setItem(key, JSON.stringify(device)),[localKey,device])
+  await button('Importar fichas locais').click()
+  await button('Transferir todas (2)').click()
+  await dialog.getByText(/excedeu o limite da conta/).waitFor()
+  await dialog.getByText('Salva e conferida na conta').waitFor()
+  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:'.limiar/transfer-desktop.png',animations:'disabled'})
+  assert.equal((await stored()).characters[0].identity.avatar.length,device.characters[0].identity.avatar.length)
+  assert.equal(sheets.length,1)
+  assert.equal(sheets[0].name,'Sol')
+})
+
+test('importação reconhece cópia antiga da campanha sem sobrescrever as edições online', async t=>{
+  const localImport=randomUUID()
+  const existing={id:randomUUID(),name:'Luz editada',owner_id:user.id,data:{localImport,notes:'Nova'},updated_at:new Date().toISOString()}
+  const {page,sheets}=await session(t,{sheets:[existing]})
+  await page.goto(root+'/')
+  await page.evaluate(([source, key, marker])=>{
+    localStorage.setItem('limiar-rpg-v1',JSON.stringify({characters:[source]}))
+    localStorage.setItem(key,marker)
+  },[deviceAgent('local-luz','Luz'),'limiar-copia-v1:'+user.id+':local:local-luz',localImport])
+  await login(page)
+  await page.getByRole('button',{name:'Importar fichas locais'}).click()
+  const dialog=page.getByRole('dialog',{name:'Importar fichas locais'})
+  await dialog.getByText(/As versões são diferentes/).waitFor()
+  assert.equal(await dialog.getByRole('checkbox').count(),0)
+  assert.equal(await dialog.getByRole('button',{name:'Remover cópia local'}).count(),0)
+  assert.equal(sheets.length,1)
+  assert.equal(sheets[0].data.notes,'Nova')
+})
+
+test('falha na conferência e nova tentativa não duplicam a ficha e edições impedem apagar o original',async t=>{
+  const options={failReadback:true}
+  const {page,button,dialog,device,stored,sheets}=await importSession(t,options)
+  await dialog.getByLabel('Luz').check()
+  await button('Transferir selecionadas (1)').click()
+  await dialog.getByRole('alert').waitFor({timeout:15000})
+  assert.equal(sheets.length,1)
+  assert.deepEqual(await stored(),device)
+  assert.equal(await button('Remover cópia local').count(),0)
+  options.failReadback=false
+  await button('Transferir selecionadas (1)').click()
+  await button('Remover cópia local').click()
+  assert.equal(sheets.length,1)
+  sheets[0].data.notes='Mudou na conta'
+  await button('Excluir permanentemente').click()
+  await dialog.getByText(/confirmar uma cópia idêntica/).waitFor()
+  assert.deepEqual(await stored(),device)
+  sheets[0].data.notes='Sala 17'
+  await button('Remover cópia local').click()
+  device.characters[0].notes='Mudou localmente'
+  await page.evaluate(([key,device])=>localStorage.setItem(key, JSON.stringify(device)),[localKey,device])
+  await button('Excluir permanentemente').click()
+  await dialog.getByText(/A ficha local mudou/).waitFor()
+  assert.deepEqual(await stored(),device)
+})
+
+test('exclusão online exige confirmação, trata versão desatualizada e atualiza a lista',async t=>{
+  const make=name=>({id:randomUUID(),name,owner_id:user.id,data:{},updated_at:new Date().toISOString()})
+  const {page,sheets}=await session(t,{sheets:[make('Luz'),make('Sol')]})
+  await page.goto(root+'/')
+  await login(page)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  async function ask() {
+    await button('Gerenciar Luz').click()
+    await button('Excluir agente').click()
+    await page.getByText('Tem certeza de que deseja excluir o agente “Luz”? Todos os dados dessa ficha serão perdidos permanentemente.').waitFor()
+  }
+  await ask()
+  await button('Cancelar').click()
+  assert.equal(sheets.length,2)
+  await ask()
+  const version=sheets[0].updated_at
+  sheets[0].updated_at='2025-11-17T10:00:00Z'
+  await button('Excluir permanentemente').click()
+  await page.getByText(/A ficha mudou ou não está mais disponível/).waitFor()
+  assert.equal(sheets.length,2)
+  await button('Cancelar').click()
+  sheets[0].updated_at=version
+  await ask()
+  await button('Excluir permanentemente').click()
+  await page.getByText(/foi excluído da conta/).waitFor()
+  await button('Gerenciar Sol').waitFor()
+  assert.equal(await button('Gerenciar Luz').count(),0)
+  assert.deepEqual(sheets.map(s=>s.name),['Sol'])
 })
 
 test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair da campanha', async t=>{

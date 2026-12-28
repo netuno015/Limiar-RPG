@@ -56,6 +56,27 @@ button:hover, .button:hover { border-color: var(--accent); text-decoration: none
 button:disabled { opacity: .55; cursor: wait }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
 [role=alert], .danger { color: #ff9fb0 }
+dialog button.danger { color: #ff9fb0; background: #ff456515; border-color: #ff456559; white-space: normal }
+dialog button.danger:hover { color: #fff; background: #9f2542 }
+.transfer-list { overflow-y: auto; max-height: 43dvh; border-block: 1px solid var(--line) }
+.transfer-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 13px 3px }
+.transfer-row + .transfer-row { border-top: 1px solid var(--line) }
+.transfer-row label { display: flex; align-items: center; flex: 1 1 130px; gap: 10px; min-width: 0; cursor: pointer }
+.transfer-row strong, dialog p, dialog h2 { overflow-wrap: anywhere }
+.transfer-row input[type=checkbox] { flex: 0 0 20px; height: 20px; width: 20px; accent-color: var(--accent) }
+.transfer-row small { flex-basis: 100% }
+.transfer-row button { font-size: .85rem }
+dialog:has(.transfer-actions) > .row { flex-wrap: nowrap; gap: 8px }
+dialog:has(.transfer-actions) > .row h2 { font-size: clamp(1.15rem, 5.5vw, 1.5rem) }
+dialog:has(.transfer-actions) > .row .square { flex: 0 0 38px }
+dialog:has(.transfer-actions) :is(p,small) { line-height: 1.45 }
+.transfer-actions { justify-content: flex-end }
+@media (max-width: 480px) {
+  dialog:has(.transfer-actions) { gap: 11px; font-size: .92rem }
+  .transfer-row { padding-block: 8px }
+  .transfer-actions { gap: 8px }
+  .transfer-actions button { flex: 1 1 100%; padding-inline: 6px }
+}
 [role=status] { color: #98e6c0 }
 @media (max-width: 480px) {
   nav { gap: 12px }

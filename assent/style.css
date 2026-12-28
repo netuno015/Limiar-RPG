@@ -282,6 +282,10 @@ dialog:has(#master-content) { width: min(calc(100% - 26px), 610px); }
 .module .panel + .panel { margin-top: 12px; }
 .agent-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
 .agent-card:hover { border-color: var(--accent); }
+.local-agent-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.local-agent-row .agent-card { min-width: 0; overflow-wrap: anywhere; }
+.local-agent-row .agent-more { flex: 0 0 44px; min-height: 44px; padding: 0; letter-spacing: 2px; }
+.form-actions .button.danger { white-space: normal; }
 .agent-card img { width: 47px; height: 47px; border-radius: 6px; object-fit: cover; }
 dialog { width: min(calc(100% - 26px), 450px); max-height: 85vh; margin: auto; background: #201d29; border: 1px solid #4a405b; border-radius: 12px; color: var(--text); padding: 0; box-shadow: 0 18px 80px #08060dbb; }
 dialog::backdrop { background: #0b0912b3; backdrop-filter: blur(3px); }

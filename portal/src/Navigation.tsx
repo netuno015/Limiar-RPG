@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useUser, Logout } from './auth'
 import { LiveMurals } from './Murals'
+import { DeviceTransfers } from './Transfers'
 import { Icon, Modal, date, record } from './UI'
 import { useResource } from './useResource'
 import { myLibrary } from './Sheets'
@@ -147,7 +148,7 @@ export function Frame() {
         <Logout />
       </div>
     </header>
-    <div className="portal-body"><LiveMurals><Outlet /></LiveMurals></div>
+    <div className="portal-body"><DeviceTransfers key={user.id}><LiveMurals><Outlet /></LiveMurals></DeviceTransfers></div>
     {modal && <Modal title={modal} close={() => open('')}>
       {modal === 'Perfil e configurações' ? <>
         <h3>{name}</h3>

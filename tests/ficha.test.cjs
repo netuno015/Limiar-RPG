@@ -9,6 +9,69 @@ const { createLimiarServer } = require('../server.cjs');
 const site = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 const launchOptions = process.env.LIMIAR_BROWSER ? { executablePath: process.env.LIMIAR_BROWSER } : {};
 
+test('exclusão local confirma o nome, preserva as outras fichas e não ressuscita dados de outra aba', async t => {
+  const browser = await chromium.launch(launchOptions);
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 790 } });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  const initial = { active: 'local-1', profile: 'Investigadora', characters: [
+    { id: 'local-1', identity: { name: 'Ana' }, notes: 'Pista' },
+    { id: 'local-2', identity: { name: 'Nina <B>' } },
+  ], history: [{ context: 'local-2', total: 12 }, { context: 'local-1', total: 9 }] };
+  await page.goto(site);
+  await page.evaluate(data => localStorage.setItem('limiar-rpg-v1', JSON.stringify(data)), initial);
+  await page.reload();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('limiar-rpg-v1')));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const list = () => page.getByRole('navigation', { name: 'Menu principal' }).getByRole('button', { name: 'Agentes' }).click();
+  const ask = async name => {
+    await button('Gerenciar ' + name).click();
+    await button('Excluir agente').click();
+    await page.getByText(`Tem certeza de que deseja excluir o agente “${name}”? Todos os dados dessa ficha serão perdidos permanentemente.`).waitFor();
+  };
+  await list();
+  await ask('Nina <B>');
+  await button('Cancelar').click();
+  assert.deepEqual((await read()).characters.map(c => c.id), ['local-1','local-2']);
+  await ask('Nina <B>');
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'limiar-rpg-v1') throw new DOMException('Sem espaço', 'QuotaExceededError');
+      return write.call(this,key,value);
+    };
+    window.restoreStorage = () => { Storage.prototype.setItem = write; };
+  });
+  await button('Excluir permanentemente').click();
+  await page.getByText(/Falha ao excluir/).waitFor();
+  assert.equal((await read()).characters.length,2);
+  await page.evaluate(() => window.restoreStorage());
+  await button('Excluir permanentemente').click();
+  assert.equal(await button('Gerenciar Nina <B>').count(),0);
+  const saved = await read();
+  assert.equal(saved.active, 'local-1');
+  assert.equal(saved.characters[0].notes, 'Pista');
+  assert.equal(saved.characters.length,1);
+  assert.equal(saved.history.length,1);
+  await page.reload();
+  await list();
+  await ask('Ana');
+  const latest = {...saved,profile:'Outra aba'};
+  await page.evaluate(data => localStorage.setItem('limiar-rpg-v1',JSON.stringify(data)),latest);
+  await button('Excluir permanentemente').click();
+  await page.getByText(/As fichas locais mudaram/).waitFor();
+  assert.deepEqual(await read(),latest);
+  await page.reload();
+  await list();
+  await ask('Ana');
+  await button('Excluir permanentemente').click();
+  await button('Gerenciar Ficha de exemplo').waitFor();
+  assert.equal((await read()).characters.length,0);
+  assert.deepEqual(errors, []);
+});
+
 // Os cenários com gastos maiores de PD e progressão usam uma ficha já salva.
 async function savedLevelFour(page) {
   await page.addInitScript(() => {

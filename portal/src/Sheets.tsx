@@ -2,6 +2,7 @@ import { useCallback, useState, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useUser } from './auth'
 import { useResource } from './useResource'
+import { useTransfers } from './Transfers'
 import * as api from './api'
 import { copyIntoAccount, isLocal, listLocal, onlineCopy } from './localSheets'
 import type { Campaign, Character } from './database'
@@ -27,13 +28,37 @@ function tone(color: string) {
 }
 export function Sheets() {
   const user = useUser()
-  const { value, fallback } = useResource(useCallback(() => myLibrary(user.id), [user.id]))
+  const { open, revision } = useTransfers()
+  const { value, fallback, refresh } = useResource(useCallback(() => myLibrary(user.id), [user.id, revision]))
   const [query, search] = useState(''),
     [job, filter] = useState(''),
     [order, sort] = useState('recentes'),
     [list, toggle] = useState(false)
   const [manage, select] = useState<Character | null>(null),
     [rules, show] = useState(false)
+  const [confirm, ask] = useState(false)
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  const [notice, inform] = useState('')
+  function close() {
+    if (busy) return
+    select(null)
+    ask(false)
+    fail('')
+  }
+  async function remove() {
+    if (!manage || !confirm || busy) return
+    wait(true)
+    fail('')
+    try {
+      await api.deleteCharacter(user.id, manage)
+      inform(`“${manage.name}” foi excluído da conta.`)
+      select(null)
+      ask(false)
+      refresh()
+    } catch (e) { fail(api.explain(e)) }
+    finally { wait(false) }
+  }
   const name = user.user_metadata?.display_name
   if (!value) return fallback
   const { characters, campaigns } = value
@@ -53,16 +78,18 @@ export function Sheets() {
             {characters.length} agente{characters.length === 1 ? '' : 's'} · {campaigns.length} campanha
             {campaigns.length === 1 ? '' : 's'}
           </p>
-        {!!characters.length && (
           <div className="actions">
-          <Link className="button primary" to="/agentes/novo">
-            <Icon name="plus" /> Novo agente
-          </Link>
-          <Link className="button" to="/campanhas">Minhas campanhas</Link>
+            {!!characters.length && <>
+              <Link className="button primary" to="/agentes/novo">
+                <Icon name="plus" /> Novo agente
+              </Link>
+              <Link className="button" to="/campanhas">Minhas campanhas</Link>
+            </>}
+            <button onClick={open}>Importar fichas locais</button>
           </div>
-        )}
         </div>
       </div>
+      {notice && <p role="status">{notice}</p>}
       {!characters.length ? (
         <section className="welcome card">
           <Icon name="seal" />
@@ -151,8 +178,20 @@ export function Sheets() {
           </div>
         </>
       )}
-      {manage && (
-        <Modal title={manage.name} close={() => select(null)}>
+      {manage && confirm && (
+        <Modal title="Excluir agente" close={close}>
+          <p>Tem certeza de que deseja excluir o agente “{manage.name}”? Todos os dados dessa ficha serão perdidos permanentemente.</p>
+          {error && <p role="alert">{error}</p>}
+          <div className="actions">
+            <button disabled={busy} onClick={close}>Cancelar</button>
+            <button className="danger" disabled={busy} onClick={() => void remove()}>
+              {busy ? 'Excluindo…' : 'Excluir permanentemente'}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {manage && !confirm && (
+        <Modal title={manage.name} close={close}>
           <p>{affiliation(manage, value)}</p>
           <Link className="button primary" to={'/fichas/' + manage.id}>
             Editar ficha
@@ -185,6 +224,7 @@ export function Sheets() {
           >
             Baixar backup pessoal
           </button>
+          {manage.owner_id === user.id && <button className="danger" onClick={() => ask(true)}>Excluir agente</button>}
         </Modal>
       )}
       {rules && (

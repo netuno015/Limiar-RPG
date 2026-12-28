@@ -41,6 +41,10 @@ const messages: Record<string, string> = {
   CHARACTER_UNAVAILABLE: 'Selecione uma ficha da sua conta.',
   LOCAL_CHANGED: 'Essa ficha já foi copiada. Reabra a seleção e escolha a cópia da conta.',
   LOCAL_ACCESS: 'Não foi possível ler as fichas locais. Confira se o navegador permite armazenamento neste site.',
+  LOCAL_STALE: 'A ficha local mudou. Reabra a importação para conferir a versão mais recente.',
+  LOCAL_SESSION: 'Há uma mesa vinculada a esta ficha local. Desvincule a mesa antes de remover a cópia.',
+  VERIFY_COPY: 'Não foi possível confirmar uma cópia idêntica na conta. A ficha local foi mantida.',
+  DELETE_CONFLICT: 'A ficha mudou ou não está mais disponível. Atualize a lista antes de tentar novamente.',
   AUTH_REQUIRED: 'Entre novamente para continuar.',
 }
 
@@ -169,6 +173,22 @@ export async function character(id: string): Promise<Character> {
   if (error) throw error
   if (!data) throw new Error('CHARACTER_UNAVAILABLE')
   return data
+}
+
+export async function importedCharacter(owner: string, marker: string) {
+  const { data, error } = await supabase().from('characters').select('*')
+    .eq('owner_id', owner).eq('data->>localImport', marker).maybeSingle()
+  if (error) throw error
+  return data
+}
+
+export async function deleteCharacter(owner: string, agent: Character) {
+  if (agent.owner_id !== owner || !isId(agent.id) || !agent.updated_at) throw new Error('CHARACTER_UNAVAILABLE')
+  const { data, error } = await supabase().from('characters').delete()
+    .eq('owner_id', owner).eq('id', agent.id).eq('updated_at', agent.updated_at)
+    .select('id').maybeSingle()
+  if (error) throw error
+  if (data?.id !== agent.id) throw new Error('DELETE_CONFLICT')
 }
 
 export async function saveCharacter(

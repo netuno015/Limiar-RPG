@@ -1,6 +1,14 @@
 # LIMIAR RPG · Portal de contas e campanhas
 
-O [portal React](https://netuno015.github.io/Limiar-RPG/conta/) usa Supabase Auth, PostgREST e PostgreSQL com RLS. O [editor local](https://netuno015.github.io/Limiar-RPG/?local=1) e a versão Node com SQLite mantêm seus próprios registros. A conta usa o mesmo criador de cinco etapas e o mesmo motor do editor, com gravação no Supabase e verificação da versão ao salvar. As fichas básicas do portal mantêm o nome e as anotações. Não há importação automática de dados locais.
+O [portal React](https://netuno015.github.io/Limiar-RPG/conta/) usa Supabase Auth, PostgREST e PostgreSQL com RLS. O [editor local](https://netuno015.github.io/Limiar-RPG/?local=1) e a versão Node com SQLite mantêm seus próprios registros. A conta usa o mesmo criador de cinco etapas e o mesmo motor do editor, com gravação no Supabase e verificação da versão ao salvar.
+
+## Importar e excluir fichas
+
+Entre na conta pelo mesmo navegador, perfil e endereço do site onde criou as fichas locais. O portal oferece a transferência ao detectar fichas novas. Marque as desejadas ou escolha **Transferir todas**. Também é possível usar **Agentes → Importar fichas locais** a qualquer momento. A ficha de exemplo, credenciais, sessões e vínculos locais com mesas ficam fora da importação.
+
+Cada transferência lê novamente a ficha gravada e compara os dados. Um identificador estável por conta e ficha impede duplicação, inclusive ao usar o seletor de campanha. Se as versões divergirem, o portal conserva ambas. Para remover o original, escolha **Remover cópia local** e confirme. A remoção exige versões idênticas e uma ficha local sem sessão de mesa. Se o limite de 1.600.000 bytes do banco for excedido, o original permanece no aparelho. Faça um backup antes de reduzir imagens.
+
+Em **Agentes → ••• → Excluir agente**, confira o nome e escolha **Excluir permanentemente**. Essa ação afeta apenas a versão que estiver usando. A exclusão na conta desfaz os vínculos da ficha com as campanhas e mantém a participação do jogador. O banco exige a identidade do dono e o portal confere se a versão continua atual.
 
 ## Agentes e campanhas
 
@@ -44,7 +52,7 @@ flowchart TD
 
 | Responsabilidade | Implementação |
 | --- | --- |
-| Tabelas, políticas e funções em ordem de aplicação | [Base](../supabase/migrations/202612180001_portal.sql) e [agentes e campanhas](../supabase/migrations/20261222221531_portal_agentes_campanhas.sql) |
+| Tabelas, políticas e funções em ordem de aplicação | [Todas as migrações em ordem pelo nome do arquivo](../supabase/migrations/), incluindo [transferências e exclusão](../supabase/migrations/20261228183342_transferir_excluir_agentes.sql) |
 | Tipos, cliente e operações | [database.ts](src/database.ts), [supabase.ts](src/supabase.ts), [api.ts](src/api.ts) |
 | Rotas, autenticação e retorno seguro | [main.tsx](src/main.tsx), [auth.tsx](src/auth.tsx), [paths.ts](src/paths.ts), [urls.ts](src/urls.ts), [return.ts](src/return.ts) |
 | Convites e gestão de participantes | [Invitation.tsx](src/Invitation.tsx), [Campaigns.tsx](src/Campaigns.tsx) |

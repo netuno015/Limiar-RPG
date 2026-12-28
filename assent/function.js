@@ -86,6 +86,7 @@
     return { ...agent, resources: rules.resourceValues(agent) };
   }
   if (embedded) document.documentElement.dataset.portal = 'true';
+  let storageVersion;
   const storage = readStorage();
   const state = storage;
   // Preservar credenciais de mesas locais sem reabrir conexões na inicialização.
@@ -288,7 +289,11 @@
 
   function readStorage() {
     let saved;
-    try { saved = embedded ? null : JSON.parse(localStorage.getItem(storageKey)); } catch { saved = null; }
+    try {
+      const raw = embedded ? null : localStorage.getItem(storageKey);
+      saved = JSON.parse(raw);
+      storageVersion = raw;
+    } catch { saved = null; }
     let migratedExample = false;
     const characters = Array.isArray(saved?.characters) ? saved.characters.filter(Boolean).map((raw) => {
       const { name, player, origin } = raw.identity || {};
@@ -329,6 +334,16 @@
     saveTimer = setTimeout(saveNow, 500);
   }
 
+  function writeLocal(value) {
+    // Uma aba antiga não deve recriar uma ficha já removida nem sobrescrever outra versão.
+    const serialized = JSON.stringify(value);
+    if (storageVersion === undefined || localStorage.getItem(storageKey) !== storageVersion) {
+      throw new Error('As fichas locais mudaram ou estão ilegíveis. Exporte suas edições e recarregue a página.');
+    }
+    localStorage.setItem(storageKey, serialized);
+    storageVersion = serialized;
+  }
+
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = undefined;
@@ -339,14 +354,14 @@
     try {
       const local = state.characters.filter((agent) => !agent.cloud);
       const sessions = Object.fromEntries(Object.entries(state.liveSessions).filter(([, item]) => !item.platform));
-      localStorage.setItem(storageKey, JSON.stringify({ ...state, characters: local, liveSessions: { ...pausedSessions, ...sessions } }));
+      writeLocal({ ...state, characters: local, liveSessions: { ...pausedSessions, ...sessions } });
       const pending = state.liveSessions[character.id]?.queue.length;
       if (pending) $('#save-status').textContent = `${pending} ${pending === 1 ? 'alteração' : 'alterações'} aguardando a mesa`;
       else if (character.cloud) window.LimiarPlatform?.saveAgent(character);
       else $('#save-status').innerHTML = `${icon('check-circle')} Salvo neste dispositivo`;
       return true;
-    } catch {
-      $('#save-status').textContent = 'O navegador não conseguiu salvar os dados locais.';
+    } catch (error) {
+      $('#save-status').textContent = error.name === 'Error' ? error.message : 'O navegador não conseguiu salvar os dados locais.';
       return false;
     }
   }
@@ -1005,7 +1020,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey)) || {};
       saved.history = state.history;
-      localStorage.setItem(storageKey, JSON.stringify(saved));
+      writeLocal(saved);
     } catch { toast('Não foi possível salvar as rolagens neste navegador.', true); }
   }
 
@@ -1530,7 +1545,10 @@
     let action = '';
     if (page === 'agentes') {
       action = makeButton('Novo agente', 'agent-new', '', 'plus', 'primary');
-      body = `<div class="entry-list">${state.characters.map((agent) => `<button type="button" class="entry-card agent-card" data-action="agent" data-value="${escapeHtml(agent.id)}"><img src="${imageSource(agent.identity.avatar)}" alt=""><span><strong>${escapeHtml(agent.identity.name)}</strong><small class="entry-meta" style="display:block">${escapeHtml(agent.identity.class || 'Sem classe')} · Nível ${agent.progress.level}</small></span><span class="open-sheet">${icon('chevron-right')}</span></button>`).join('')}</div>`;
+      body = `<div class="entry-list">${state.characters.map((agent) => `<div class="local-agent-row">
+        <button type="button" class="entry-card agent-card" data-action="agent" data-value="${escapeHtml(agent.id)}"><img src="${imageSource(agent.identity.avatar)}" alt=""><span><strong>${escapeHtml(agent.identity.name)}</strong><small class="entry-meta" style="display:block">${escapeHtml(agent.identity.class || 'Sem classe')} · Nível ${agent.progress.level}</small></span><span class="open-sheet">${icon('chevron-right')}</span></button>
+        ${agent.cloud ? '' : `<button type="button" class="button agent-more" data-action="agent-more" data-value="${escapeHtml(agent.id)}" aria-haspopup="dialog" aria-label="Gerenciar ${escapeHtml(agent.identity.name)}">•••</button>`}
+      </div>`).join('')}</div>`;
     } else if (page === 'campanhas') {
       action = makeButton('Nova campanha', 'campaign-edit', '', 'plus', 'primary');
       body = `<div class="campaign-grid">${state.campaigns.map((campaign) => {
@@ -1607,6 +1625,45 @@
     connectPlayer();
     scheduleSave();
     if (location.hash.startsWith('#convite=')) readTableLink();
+  }
+
+  function deleteLocalAgent(id) {
+    const agent = state.characters.find(item => item.id === id);
+    if (embedded || !agent || agent.cloud || state.characters.filter(item => item.id === id).length !== 1) {
+      return toast('Não foi possível identificar uma única ficha local.', true);
+    }
+    openDialog('Excluir agente', `<form>
+      <p>Tem certeza de que deseja excluir o agente “${escapeHtml(agent.identity.name)}”? Todos os dados dessa ficha serão perdidos permanentemente.</p>
+      <p class="form-error dice-error" role="alert"></p>
+      <div class="form-actions">${makeButton('Cancelar', 'close-dialog')}<button type="submit" class="button danger">Excluir permanentemente</button></div>
+    </form>`, () => {
+      if (!state.characters.includes(agent)) throw new Error('A lista mudou. Abra a ficha novamente.');
+      if (saveTimer !== undefined && !saveNow()) throw new Error('Não foi possível salvar as alterações. A ficha foi mantida.');
+      const remaining = state.characters.filter(item => item !== agent);
+      if (!remaining.some(item => !item.cloud)) remaining.push(freshExample());
+      const active = agent === character ? remaining[0] : character;
+      const history = state.history.filter(roll => roll.context !== id);
+      // Primeiro persiste a remoção. Se o navegador recusar, a ficha continua aberta e intacta.
+      const saved = JSON.parse(storageVersion || '{}');
+      const sessions = { ...saved.liveSessions };
+      delete sessions[id];
+      try {
+        writeLocal({ ...saved, active: active.id, history, liveSessions: sessions,
+          characters: (saved.characters || []).filter(item => item?.id !== id) });
+      } catch (error) {
+        throw new Error(error.name === 'Error' ? error.message : 'Falha ao excluir. A ficha foi mantida neste dispositivo.');
+      }
+      if (agent === character) pausePlayer();
+      delete state.liveSessions[id];
+      delete pausedSessions[id];
+      state.characters = remaining;
+      state.history = history;
+      state.active = active.id;
+      character = active;
+      dialog.close();
+      openPage('agentes');
+      toast('Agente excluído deste dispositivo.');
+    });
   }
 
   function resetExample() {
@@ -2451,13 +2508,11 @@
       const copy = structuredClone(character); copy.id = makeId(); copy.resourceEvents = []; copy.resourceArchive = []; copy.identity.name = `${copy.identity.name.slice(0, 111)} (cópia)`;
       state.characters.push(copy); dialog.close(); openAgent(copy.id);
     },
-    'delete-agent': () => confirmAction('Excluir ficha', `Excluir ${character.identity.name} deste dispositivo?`, () => {
-      state.characters = state.characters.filter(({ id }) => id !== character.id);
-      delete state.liveSessions[character.id];
-      delete pausedSessions[character.id];
-      if (!state.characters.length) state.characters.push(freshExample());
-      openAgent(state.characters[0].id); openPage('agentes');
-    }),
+    'agent-more': (id) => {
+      const agent = state.characters.find(item => item.id === id && !item.cloud);
+      if (agent && !embedded) openDialog(agent.identity.name, `<div class="action-list">${makeButton('Excluir agente', 'delete-agent', id, 'trash', 'danger')}</div>`);
+    },
+    'delete-agent': (id) => deleteLocalAgent(id || character.id),
     identity: editIdentity,
     'origin-library': editOrigin,
     'origin-panel': originActions.panel,
@@ -2844,16 +2899,31 @@
       const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
       const copies = [];
       let invalid = 0;
-      const seen = new Set();
-      for (const source of Array.isArray(saved?.characters) ? saved.characters : []) {
+      if (saved?.characters != null && !Array.isArray(saved.characters)) throw new Error('Lista local inválida.');
+      const sources = saved?.characters || [];
+      const counts = new Map();
+      for (const item of sources) counts.set(item?.id, (counts.get(item?.id) || 0) + 1);
+      for (const source of sources) {
         if (!source || source.cloud || source.id === exampleId) continue;
-        if (!motor.safeId(source.id) || seen.has(source.id) || !asText(source.identity?.name)) { invalid++; continue; }
+        if (!motor.safeId(source.id) || counts.get(source.id) !== 1 || !asText(source.identity?.name)) { invalid++; continue; }
         try {
-          // A mesma validação da ficha, sem histórico local, dados da mesa ou vínculo anterior.
-          const agent = normalizeAgent({ ...source, resourceEvents: [], resourceArchive: [], effectSources: undefined });
-          const { id, campaignId, effectSources, resourceEvents, resourceArchive, ...data } = portalData(agent);
-          copies.push({ id, name: agent.identity.name.slice(0, 100), data });
-          seen.add(id);
+          // Somente campos reconhecidos da ficha. Nunca enviar a sessão, a campanha ou tokens.
+          const agent = normalizeAgent({ ...source, effectSources: undefined });
+          const { id, campaignId, effectSources, ...fields } = portalData(agent);
+          if (agent.identity.name.length > 100 || (source.identity.avatar && source.identity.avatar !== agent.identity.avatar)) {
+            throw new Error('Confira o nome e o retrato.');
+          }
+          for (const key of ['abilities', 'rituals', 'inventory', 'attacks', 'combatAttacks', 'resourceEvents', 'resourceArchive']) {
+            if (source[key] != null && (!Array.isArray(source[key]) || source[key].length > fields[key].length)) {
+              throw new Error('Lista incompleta.');
+            }
+            for (const item of source[key] || []) {
+              if (item.photo && !fields[key].some(entry => entry.photo === item.photo)) throw new Error('Imagem inválida.');
+            }
+          }
+          const data = JSON.parse(JSON.stringify(fields, (key, value) =>
+            /token$|password|secret|^(liveSessions|campaignId|cloud|cloudVersion|localImport|__proto__|constructor|prototype)$/i.test(key) ? undefined : value));
+          copies.push({ id, name: agent.identity.name, data, snapshot: JSON.stringify(source) });
         } catch { invalid++; }
       }
       return { copies, invalid };
