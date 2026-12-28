@@ -38,20 +38,32 @@
     const { gift, ritual } = integration.linked(sheet);
     const previous = before ? label(before) : sheet.identity.origin || 'Sem origem';
     const library = window.LimiarFichaEditor;
-    let selected = before || origins.entries[0], compare = '', state, catalog, pending, roll, removing = false;
-    openDialog('Biblioteca de origens',`<section class="origin-book">
-      <header class="origin-search"><label class="field"><span>Buscar origem</span>
-        <input autofocus type="search" class="text-input" maxlength="100" placeholder="Nome, perícia ou poder"></label>
-        ${select('compare','Comparar com',[['','Sem comparação'],...origins.entries.map(e=>[e.id,e.name])],'')}
-        <button type="button" data-draw class="button outline-accent">Sortear 2d20</button>
+    const { glyph, origins:profiles } = window.LimiarBiblioteca;
+    const choices = [['','Nenhuma'],...origins.entries.map(e=>[e.id,e.name])];
+    let selected = before || origins.entries[0], state, catalog, pending, roll, removing = false;
+    openDialog('Biblioteca de origens',`<section class="origin-book lib-book">
+      <header class="origin-search lib-head">
+        <label class="lib-search">${glyph('search')}<input autofocus type="search" class="text-input" aria-label="Buscar origem" maxlength="100" placeholder="Nome, perícia ou poder"></label>
+        ${select('compare','Comparar com',choices,'')}
+        ${select('compare2','Terceira origem',choices,'')}
+        <button type="button" data-draw class="button outline-accent">${glyph('dice')}Sortear 2d20</button>
       </header>
-      <div class="origin-status"><p role="status"></p><button type="button" data-review hidden>Ver mudanças ↓</button></div>
-      <div class="origin-layout"><div class="origin-list" role="group" aria-label="26 origens"></div>
-      <form><div class="origin-page"></div><p class="form-error" role="alert"></p>
-      <div class="form-actions">${before ? '<button type="button" class="button" data-remove>Retirar origem</button>' : ''}
-        <button class="button primary" type="submit">Confirmar origem</button></div></form></div>
+      <div class="origin-status"><p role="status"></p>
+        <button type="button" data-recommended aria-pressed="false" hidden>${glyph('star')}Recomendadas</button>
+        <button type="button" data-review hidden>Ver mudanças ↓</button>
+        ${before?'<button type="button" data-manage>Origem atual</button>':''}
+      </div>
+      <div class="origin-layout lib-split"><div class="origin-list lib-grid" role="group" aria-label="26 origens"></div>
+      <form>
+        <div class="origin-page"></div><p class="form-error" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="lib-back" data-return>${glyph('back')}Grade</button>
+          ${before?'<button type="button" class="button" data-remove>Retirar origem</button>':''}
+          <button class="button primary" type="submit">Confirmar origem</button>
+        </div>
+      </form></div>
     </section>`,() => {
-      if (removing || pending || page.hidden) throw new Error('Selecione uma origem disponível.');
+      if (removing || pending || page.hidden || !root.classList.contains('inspecting')) throw new Error('Selecione uma origem disponível.');
       const invalid = errorText();
       if (invalid) {
         const slot = allocation().slots.indexOf('');
@@ -76,6 +88,20 @@
     const remove = root.querySelector('[data-remove]');
     const selectedSkills = prior.selected || [];
     const job = sheet.identity.class;
+    const compare = [...root.querySelectorAll('select[name^=compare]')];
+    const recommended = root.querySelector('[data-recommended]');
+    const manage = root.querySelector('[data-manage]');
+    const back = root.querySelector('[data-return]');
+    const suggested = entry => fold(profiles[entry.id][3])===fold(job || '');
+    recommended.hidden = !origins.entries.some(suggested);
+    function inspect(value=true) {
+      root.classList.toggle('inspecting',value);
+      review.hidden=!value || creating || page.hidden;
+      back.hidden=!value;
+      apply.hidden=!value;
+      if (manage) manage.hidden=value;
+      if (value) list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
     const attrs = {...sheet.attributes,INT:rules.trainingIntellect(sheet)};
     const allocation = () => mechanics.skillAllowance(job,attrs.INT,{...state,selected:selectedSkills});
     function errorText() {
@@ -102,7 +128,26 @@
           replacements[key] || '')).join('');
     }
     function preview(settings) {
-      if (creating || pending || (settings && errorText())) return '';
+      if (pending || (settings && errorText())) return '';
+      if (creating) {
+        const plan = settings ? {...settings,selected:selectedSkills} : {selected:selectedSkills};
+        const draft = {...sheet,trainingPlan:plan};
+        if (plan.originId==='cultista-arrependido') {
+          try {
+            const {item}=integration.cultistPower(draft,plan,catalog,host.makeId);
+            draft.effectSources=motor.effectSources({abilities:[item]});
+          } catch (error) { return `<p>${esc(error.message)}</p>`; }
+        }
+        const old = rules.resourceValues(sheet), next = rules.resourceValues(draft);
+        const changes = (plan.origin || []).map(key=>trained(key)+' · Treinada (+5)');
+        const add = (label,a,b)=>{ if(a!==b) changes.push(label+' · '+a+' → '+b); };
+        add('Vida máxima',old.hp.max,next.hp.max);
+        add('Reserva máxima',old.determination.max,next.determination.max);
+        add('Defesa',rules.defenseFor(sheet).defense,rules.defenseFor(draft).defense);
+        add('Limite por turno',rules.powers.limit(sheet),rules.powers.limit(draft));
+        add('SAN',origins.sanity(sheet)?.max,origins.sanity(draft)?.max);
+        return changes.length ? `<div class="origin-diff"><strong>Prévia de criação</strong><ul>${changes.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>` : '';
+      }
       const agent = {...sheet,resourceEvents:[],resourceArchive:[]};
       let next;
       try {
@@ -126,9 +171,32 @@
       }
       return lines.length ? `<div class="origin-diff"><strong>Mudanças na ficha</strong><ul>${lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul></div>` : '';
     }
-    function details(entry) {
-      return `<article class="origin-detail"><div class="origin-range">2d20 · ${range(entry)} · ${percent.format(origins.chance(entry))} de chance</div>
-        <h3>${esc(entry.name)}</h3><p class="origin-skills-text">${esc(entry.training)}</p>
+    function skills(entry) {
+      return entry.skills.length ? entry.training.split(' / ') : ['Escolha do mestre','Escolha do mestre'];
+    }
+    function compareEntries() {
+      const entries = [selected];
+      for (const field of compare) {
+        const other = origins.get(field.value);
+        if (other && !entries.includes(other)) entries.push(other);
+        else field.value='';
+      }
+      for (const field of compare) {
+        for (const option of field.options) option.disabled=!!option.value && field.value!==option.value &&
+          entries.some(entry=>entry.id===option.value);
+      }
+      if (entries.length===1) return '';
+      const rows=[['Perícia 1',e=>skills(e)[0]],['Perícia 2',e=>skills(e)[1]],['Poder',e=>e.power],
+        ['Benefício',e=>profiles[e.id][2]],['Custo e uso',e=>e.usage]];
+      return `<table class="origin-table"><caption>Comparação de origens</caption>
+        <thead><tr><th scope="col">Origem</th>${entries.map(e=>`<th scope="col" class="origin-detail">${glyph(e.id)}${esc(e.name)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map(([title,fn])=>`<tr><th scope="row">${title}</th>${entries.map(e=>`<td>${esc(fn(e))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    function details(entry,comparing) {
+      return `<article class="${comparing?'origin-primary':'origin-detail'}">
+        <div class="lib-lead"><span class="lib-medal">${glyph(entry.id)}</span>
+        <div><small>2d20 · ${range(entry)} · ${percent.format(origins.chance(entry))} de chance</small>
+        <h3 tabindex="-1">${esc(entry.name)}</h3></div></div><p class="origin-skills-text">${esc(entry.training)}</p>
         <h4>${esc(entry.power)}</h4><small>${esc(entry.usage)}</small><p>${esc(entry.description)}</p>
         <details><summary>Exemplo na ficha</summary><p>${esc(entry.example)}</p></details></article>`;
     }
@@ -195,11 +263,11 @@
       apply.disabled = !!pending || page.hidden;
       if (remove) remove.textContent='Retirar origem';
       for (const button of list.children) button.setAttribute('aria-pressed',String(button.dataset.origin === selected.id));
-      const other = origins.get(compare);
-      const both = other && other !== selected;
       const scroll = page.scrollTop;
-      page.innerHTML = `<div class="origin-compare ${both?'pair':''}">${details(selected)}${both?details(other):''}</div>${configure()}`;
-      review.hidden=creating || page.hidden;
+      const table=compareEntries();
+      root.classList.toggle('comparing',!!table);
+      page.innerHTML = table+details(selected,!!table)+configure();
+      review.hidden=creating || page.hidden || !root.classList.contains('inspecting');
       page.scrollTop = scroll;
     }
     function choose(entry) {
@@ -222,27 +290,62 @@
     }
     function listEntries() {
       const query = fold(search.value);
-      const found = origins.entries.filter(e=>fold([e.name,e.id,e.power,e.training,e.description,e.usage].join(' ')).includes(query));
-      status.textContent = roll || (found.length ? `${found.length} de 26 origens · Livro básico 1.3` : 'Nenhuma origem encontrada.');
-      list.innerHTML = found.map(e=>`<button type="button" data-origin="${e.id}" aria-pressed="${e===selected}">
-        <span><b>${esc(e.name)}</b><small>${esc(e.power)}</small></span><span>${range(e)}</span></button>`).join('');
+      const only = recommended.getAttribute('aria-pressed')==='true';
+      const found = origins.entries.filter(e=>(!only || suggested(e)) &&
+        fold([e.name,e.id,e.power,e.training,e.description,e.usage,...profiles[e.id].slice(1,3)].join(' ')).includes(query));
+      status.textContent = roll || (found.length ? `${found.length} de 26 origens${only?' · '+job:''}` : 'Nenhuma origem encontrada.');
+      page.hidden=!found.length;
       if (found.length && !found.includes(selected)) choose(found[0]);
-      if (!found.length) { page.hidden=true; apply.disabled=true; }
-      else { page.hidden=false; apply.disabled=!!pending; }
-      review.hidden=creating || page.hidden;
+      list.innerHTML=found.map(e=>{
+        const [,story,benefit]=profiles[e.id];
+        return `<button type="button" class="lib-tile" data-origin="${e.id}" aria-pressed="${e===selected}">
+          <span class="lib-lead"><span class="lib-medal">${glyph(e.id)}</span><span>
+            <strong>${esc(e.name)}</strong>${suggested(e)?`<small class="lib-recommend">${glyph('star')}Para ${esc(job)}</small>`:''}</span></span>
+          <span class="lib-story">${esc(story)}</span>
+          <span class="lib-skills">${skills(e).map(t=>`<span>${esc(t)}</span>`).join('')}</span>
+          <span class="lib-gift"><b>${esc(e.power)}</b>${esc(benefit)}</span>
+          <span class="lib-pick">${esc(e.usage)}<span>${e===before?'Atual':'Selecionar'}${glyph('next')}</span></span>
+        </button>`;
+      }).join('');
+      apply.disabled=!!pending || page.hidden;
+      review.hidden=creating || page.hidden || !root.classList.contains('inspecting');
     }
-    search.addEventListener('input',()=>{roll='';listEntries();});
+    function pick(entry) {
+      roll='';
+      if (entry!==selected) choose(entry);
+      listEntries();
+      inspect();
+      page.scrollTop=0;
+      page.querySelector('h3')?.focus({preventScroll:true});
+    }
+    function clearSearch() {
+      search.value='';
+      recommended.setAttribute('aria-pressed','false');
+    }
+    search.addEventListener('input',()=>{roll='';inspect(false);listEntries();list.scrollTop=0;});
+    recommended.onclick=()=>{
+      recommended.setAttribute('aria-pressed',String(recommended.getAttribute('aria-pressed')!=='true'));
+      roll='';inspect(false);listEntries();list.scrollTop=0;
+    };
+    if (manage) manage.onclick=()=>{ clearSearch();pick(before); };
+    back.onclick=()=>{
+      for (const field of compare) field.value='';
+      inspect(false);show();
+      list.querySelector('[aria-pressed=true]')?.focus();
+    };
     list.addEventListener('click',event=>{
       const target = event.target.closest('[data-origin]');
-      if (target && target.dataset.origin !== selected.id) { roll=''; choose(origins.get(target.dataset.origin)); listEntries(); }
+      if (target) pick(origins.get(target.dataset.origin));
     });
     root.querySelector('[data-draw]').onclick=()=>{
       const {dice,total,entry}=origins.draw();
+      clearSearch();
       roll=`${dice[0]} + ${dice[1]} = ${total} · ${entry.name}`;
-      search.value='';choose(entry);listEntries();
-      list.querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'});
+      choose(entry);listEntries();inspect();
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches && document.documentElement.dataset.effects!=='false')
+        status.animate([{opacity:.3,transform:'translateY(-4px)'},{opacity:1,transform:'none'}],{duration:220});
     };
-    root.querySelector('[name=compare]').onchange=e=>{ compare=e.target.value; show(); page.scrollTop=0; };
+    for (const field of compare) field.onchange=()=>{ if (page.hidden) { clearSearch();listEntries(); } inspect();show();page.scrollTop=0; };
     page.addEventListener('input',e=>{
       if (e.target.name!=='profession') return;
       state.profession=e.target.value.trim();
@@ -276,6 +379,8 @@
     if (remove) remove.onclick=()=>{
       if (!removing) {
         removing = true;
+        inspect();
+        back.hidden=true;
         review.hidden=true;
         remove.textContent='Confirmar retirada';
         warn.textContent='';
@@ -284,7 +389,7 @@
         page.scrollTop=0;
         apply.disabled=true;
         apply.hidden=true;
-        const controls=root.querySelectorAll('.origin-search input,.origin-search button,.origin-search select,.origin-list button');
+        const controls=root.querySelectorAll('.origin-search input,.origin-search button,.origin-search select,.origin-list button,[data-recommended]');
         for (const input of controls) input.disabled=true;
         const cancel=document.createElement('button');
         cancel.type='button';
@@ -292,6 +397,7 @@
         cancel.textContent='Voltar';
         cancel.onclick=()=>{
           removing=false;
+          inspect();
           cancel.remove();
           for (const input of controls) input.disabled=false;
           apply.hidden=false;
@@ -305,8 +411,7 @@
       }
       try { save(null);dialog.close(); } catch(error) {warn.textContent=error.message;}
     };
-    choose(selected);listEntries();
-    list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+    choose(selected);listEntries();inspect(false);
   }
 
   function actions(host) {

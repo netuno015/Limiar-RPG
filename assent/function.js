@@ -140,7 +140,8 @@
   let stopMasterSocket;
   let masterView;
   const dialog = $('#dialog');
-  const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId, pointsLabel: () => character.pointsLabel || 'PD' };
+  const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId,
+    owner: () => portal?.owner || panelOwner, pointsLabel: () => character.pointsLabel || 'PD' };
   const tabScroll = new Map();
   const originActions = originUI.actions({...editorHost,agent:()=>character,edit:editOrigin,openForm,confirm:confirmAction,
     change:resourceChange,recordRoll,roll:rollInTable,locked:skillLocked,myTurn:()=>{
@@ -2487,7 +2488,17 @@
     'resource-settings': editResourceMax,
     'damage-profile': editDamageProfile,
     'catalog-edit': editCatalog,
-    'power-library': () => {
+    'ability-menu': (id) => {
+      const item = character.abilities.find(a => a.id === id);
+      if (!item) return;
+      const tag = 'abilities:' + id;
+      openDialog('Configurar habilidade', `<div class="deck-menu"><strong>${escapeHtml(item.name)}</strong>
+        ${makeButton('Editar','catalog-edit',tag,'pencil')}
+        ${makeButton(item.favorite?'Remover favorito':'Favoritar','catalog-favorite',tag)}
+        ${makeButton('Excluir','entry-delete',tag,'trash')}</div>`);
+    },
+    'browse-paths': () => handlers['power-library']('path'),
+    'power-library': (group) => {
       const agent = character;
       catalog.openPowers(editorHost, agent, ({ item, ritual, affinity, replace }) => {
         if (agent !== character) throw new Error('Abra a biblioteca na ficha atual.');
@@ -2503,7 +2514,7 @@
         try { refreshCatalogEffects(); }
         catch (error) { Object.assign(agent, previous); throw error; }
         if (item.power.path && !ritual) grantFinalRitual(agent);
-      });
+      }, group || undefined);
     },
     'ritual-library': () => {
       const agent = character;
@@ -2520,6 +2531,7 @@
     'ritual-filter-favorite': () => { catalog.filters.rituals.favorite = !catalog.filters.rituals.favorite; renderPlay(); },
     'catalog-expand': (value) => { $$('#play-content [data-catalog-details]').forEach((entry) => { entry.open = value === 'true'; catalog.detailsOpen.set(entry.dataset.catalogDetails, entry.open); }); },
     'catalog-favorite': (value) => {
+      if (dialog.open && dialog.querySelector('.deck-menu')) dialog.close();
       const [type, id] = value.split(':');
       const item = records(type).find((entry) => entry.id === id);
       if (item) { item.favorite = !item.favorite; renderPlay(); scheduleSave(); }
@@ -2754,6 +2766,7 @@
 
   $('#play-content').addEventListener('toggle', ({ target }) => {
     if (target.dataset.catalogDetails) catalog.detailsOpen.set(target.dataset.catalogDetails, target.open);
+    if (target.open && target.dataset.catalogDetails?.startsWith('abilities:')) catalog.showAffinity(target);
     if (target.dataset.inventoryTag) setInventoryOpen(target, target.open);
   }, true);
 
