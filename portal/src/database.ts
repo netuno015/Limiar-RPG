@@ -102,6 +102,7 @@ type Table<Row, Write = never> = { Row: Row; Insert: Write; Update: Partial<Writ
 export type Database = {
   public: {
     Tables: {
+      mural_events: Table<import('./muralApi').Signal>
       appearance_libraries: Table<
         { owner_id: string; version: number; library: Record<string, unknown> },
         { owner_id: string; library: Record<string, unknown>; version?: number }
@@ -123,6 +124,9 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      mural_read: Rpc<import('./muralApi').Scope, import('./muralApi').Board | import('./muralApi').Listing>
+      mural_file: Rpc<import('./muralApi').Scope & { p_clue: string }, { mime: string; content: string }>
+      mural_write: Rpc<import('./muralApi').Mutation, { id: string; version: number }>
       campaign_overview: Rpc<{ p_id: string | null }, Campaign[]>
       save_campaign: Rpc<{ p_id: string | null; p_doc: CampaignDoc }, string>
       campaign_action: Rpc<{ p_id: string; p_action: Action; p_target: string | null; p_body: string }, undefined>

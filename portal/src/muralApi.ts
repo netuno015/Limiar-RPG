@@ -1,0 +1,84 @@
+import { supabase } from './supabase'
+
+export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|null}
+export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
+export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'
+export type Mutation = {p_campaign:string; p_board:string|null; p_version:number|null; p_action:Action; p_data:Record<string,unknown>}
+export type Point = {x:number;y:number}
+export const kinds = {note:'Anotação',photo:'Fotografia',document:'Documento',audio:'Áudio'}
+export const symbols = {note:'pinned',photo:'evidence',document:'document',audio:'audio'} as const
+export const states = {secret:'Secreta',revealed:'Revelada',individual:'Individual',archived:'Arquivada'}
+export const stateIcons = {secret:'lock',revealed:'eye',individual:'users',archived:'archive'} as const
+export type Kind = keyof typeof kinds
+export type Visibility = keyof typeof states
+export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null}
+export type Thread = {a:string;b:string;color:string}
+export type Person = {id:string;name:string}
+export type Metadata = {id:string;name:string;description:string;published:boolean;allow_notes:boolean}
+export type Listing = {boards:(Metadata & {count:number})[]}
+export type Board = Metadata & {
+  master:boolean; version:number|null; clues:Clue[]; threads:Thread[]; players:Person[]
+  notes:{id:string;body:string;at:string;name:string;kind:'note'|'theory';mine:boolean}[]
+  history:{name:string;at:string;detail:string;action:Action}[]
+}
+export type Save = (action:Action,data?:Record<string,unknown>)=>Promise<boolean>
+export const everyone = '00000000-0000-0000-0000-000000000000'
+
+export function message(error: unknown) {
+  const code=error instanceof Error?error.message:''
+  const messages:Record<string,string>={
+    mural_denied:'Você não tem acesso a este conteúdo. Confira o vínculo com a campanha e a publicação do mural.',
+    mural_conflict:'Outra sessão alterou o mural. Recarregue antes de tentar novamente.',
+    mural_invalid:'Confira os campos e tente novamente.',
+    mural_limit:'Limite atingido. Confira o número de registros ou aguarde antes de enviar outra anotação.',
+    mural_storage_limit:'A campanha atingiu o limite de 24 MB em anexos. Escolha um arquivo menor.',
+    mural_audience:'Escolha pelo menos um jogador que ainda pertença à campanha.',
+    mural_file:'Arquivo inválido. Verifique o formato e o tamanho máximo de 4 MB.',
+    mural_offline:'Não foi possível sincronizar o mural. Verifique sua conexão e tente novamente.',
+  }
+  return Object.hasOwn(messages,code)?messages[code]!:'Não foi possível concluir a operação. Confira os dados e tente novamente.'
+}
+function failure(error:{message:string;code:string}|null):never {
+  throw new Error(error?.message.startsWith('mural_')?error.message:error?.code?.startsWith('2')?'mural_invalid':'mural_offline')
+}
+export async function listing(id:string) {
+  const {data,error}=await supabase().rpc('mural_read',{p_campaign:id,p_board:null,p_viewer:null})
+  if (error || !data || !('boards' in data)) return failure(error)
+  return data.boards
+}
+export async function readBoard(scope:Scope) {
+  const {data,error}=await supabase().rpc('mural_read',scope)
+  if (error || !data || !('clues' in data)) return failure(error)
+  return data
+}
+export async function writeBoard(campaign:string,board:Board|null,action:Action,fields:Record<string,unknown>) {
+  const {data,error}=await supabase().rpc('mural_write',{
+    p_campaign:campaign,p_board:board?.id??null,p_version:board?.version??null,p_action:action,p_data:fields,
+  })
+  if (error || !data) return failure(error)
+  return data
+}
+
+export const allowed = {
+  photo:['image/png','image/jpeg','image/webp'],
+  document:['image/png','image/jpeg','image/webp','application/pdf'],
+  audio:['audio/mpeg','audio/wav','audio/ogg','audio/mp4','audio/webm'],
+  note:[] as string[],
+}
+export async function attachment(kind:Kind,file:File) {
+  const mime=({'audio/x-wav':'audio/wav','audio/x-m4a':'audio/mp4'} as Record<string,string>)[file.type] || file.type
+  if (!allowed[kind].includes(mime) || file.size>4194304 || file.size<12) throw new Error('mural_file')
+  return new Promise<{content:string;mime:string}>((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve({mime,content:String(reader.result).split(',')[1]!})
+    reader.onerror=()=>reject(new Error('mural_file'))
+    reader.readAsDataURL(file)
+  })
+}
+export async function media(scope:Scope,clue:Clue,signal:AbortSignal) {
+  const {data,error}=await supabase().rpc('mural_file',{...scope,p_clue:clue.id}).abortSignal(signal)
+  if (error || !data || !allowed[clue.kind].includes(data.mime) || data.mime!==clue.mime) return failure(error)
+  const bytes=Uint8Array.from(atob(data.content),c=>c.charCodeAt(0))
+  return new Blob([bytes],{type:data.mime})
+}
+export const clamp=(v:number,max:number)=>Math.max(0,Math.min(max,Math.round(v)))

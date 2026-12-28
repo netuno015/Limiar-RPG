@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { date, Icon, Modal } from './UI'
+import { Evidence } from './MuralCanvas'
+import { kinds, states, allowed, symbols, message, attachment, type Action, type Board, type Clue, type Kind, type Save, type Scope, type Visibility } from './muralApi'
+
+type EditProps={board:Board;save:Save;busy:boolean;close:()=>void}
+
+// O texto de um registro existente é salvo depois de uma pausa. Nunca antecipe uma
+// mudança de permissão, um novo arquivo ou a publicação de uma pista em preparação.
+function useTextSave(save:Save,busy:boolean) {
+  type Draft={action:'edit'|'clue';fields:Record<string,unknown>}
+  const [pending,queue]=useState<Draft>()
+  const latest=useRef(save)
+  latest.current=save
+  function cancel(){queue(undefined)}
+  function schedule(action:'edit'|'clue',fields:Record<string,unknown>){
+    if(!String(fields.name??fields.title??'').trim())return cancel()
+    queue({action,fields})
+  }
+  // O mestre pode continuar digitando enquanto a gravação anterior termina.
+  // Use a versão já confirmada e mantenha só o último texto ainda não enviado.
+  useEffect(()=>{
+    if(!pending || busy)return
+    const timer=window.setTimeout(()=>{
+      queue(undefined)
+      void latest.current(pending.action,pending.fields)
+    },950)
+    return ()=>window.clearTimeout(timer)
+  },[pending,busy])
+  return {cancel,schedule,pending}
+}
+
+function freePosition(board:Board) {
+  for(let i=0;i<160;i++){
+    const x=60+((i%4)+Math.floor(i/40)*4)*245
+    const y=65+(Math.floor(i/4)%10)*245
+    if(!board.clues.some(c=>c.visibility!=='archived' && Math.abs(c.x-x)<225 && Math.abs(c.y-y)<190))return {x,y}
+  }
+  return {x:60,y:65}
+}
+const log:Record<Action,string>={create:'Criou o mural',edit:'Atualizou o mural',present:'Apresentou o mural',
+  move:'Moveu uma pista',clue:'Salvou uma pista',visibility:'Alterou a visibilidade',connect:'Ligou pistas',disconnect:'Removeu o fio',
+  note:'Publicou na discussão',remove_note:'Retirou da discussão'}
+
+export function History({board}:{board:Board}) {
+  return <><small>Até 100 alterações recentes · Apenas o mestre</small>
+    {board.history.map((event,i)=><article className="mural-entry" key={i}>
+      <small>{event.name} · {date(event.at)}</small><b>{log[event.action]}</b>{event.detail}
+    </article>)}</>
+}
+
+export function Settings({board,save,busy,close}:EditProps) {
+  const auto=useTextSave(save,busy)
+  return <form onInput={e=>{
+    const input=e.target as HTMLInputElement
+    const f=new FormData(e.currentTarget)
+    if(!['name','description'].includes(input.name) || f.has('published')!==board.published ||
+       f.has('allow_notes')!==board.allow_notes)return auto.cancel()
+    auto.schedule('edit',{name:f.get('name'),description:f.get('description'),published:board.published,allow_notes:board.allow_notes})
+  }} onSubmit={e=>{
+    e.preventDefault()
+    auto.cancel()
+    const f=new FormData(e.currentTarget)
+    void save('edit',{name:f.get('name'),description:f.get('description'),published:f.has('published'),allow_notes:f.has('allow_notes')})
+      .then(ok=>{if(ok)close()})
+  }}>
+    <label>Nome do mural<input required maxLength={100} name="name" defaultValue={board.name}/></label>
+    <label>Descrição<textarea name="description" maxLength={1600} rows={4} defaultValue={board.description}/></label>
+    <small>{auto.pending?'Salvando texto…':'Nome e descrição são salvos automaticamente enquanto as permissões continuam iguais.'}</small>
+    <label className="mural-check"><input type="checkbox" name="published" defaultChecked={board.published}/>Visível na campanha</label>
+    <small>Os membros veem o nome, a descrição, as discussões e somente as pistas permitidas. Desmarque para voltar ao rascunho.</small>
+    <label className="mural-check"><input name="allow_notes" type="checkbox" defaultChecked={board.allow_notes}/>Permitir teorias e anotações dos jogadores</label>
+    <button disabled={busy} className="primary">Salvar configurações</button>
+  </form>
+}
+
+export function Discussion({board,busy,save,preview=false}:EditProps & {preview?:boolean}) {
+  const [text,set]=useState('')
+  return <>
+    <small>A discussão é visível para toda a campanha quando o mural está publicado. Evite mencionar segredos individuais.</small>
+    {board.master || board.allow_notes?<form onSubmit={e=>{
+      e.preventDefault()
+      const kind=new FormData(e.currentTarget).get('kind')
+      void save('note',{body:text,kind}).then(ok=>{if(ok)set('')})
+    }}>
+      <select aria-label="Tipo de publicação" name="kind"><option value="theory">Teoria</option><option value="note">Anotação</option></select>
+      <label>Mensagem<textarea maxLength={2000} rows={3} required value={text} disabled={busy} onChange={e=>set(e.target.value)}/></label>
+      <button className="primary" disabled={preview || busy || !text.trim()}>Publicar</button>
+    </form>:<p>O mestre restringiu a escrita neste mural.</p>}
+    {board.notes.map(n=><article key={n.id} className="mural-entry">
+      <small>{n.name} · {date(n.at)}</small>
+      <strong>{n.kind==='theory'?'Teoria':'Anotação'}</strong><p className="prose">{n.body}</p>
+      {(board.master || n.mine) && <button className="quiet" disabled={preview || busy} onClick={()=>{
+        if(confirm('Remover esta publicação da discussão?'))void save('remove_note',{id:n.id})
+      }}>Remover</button>}
+    </article>)}
+  </>
+}
+
+export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
+  const auto=useTextSave(save,busy)
+  const [kind,choose]=useState<Kind>(item?.kind||'note')
+  const [state,change]=useState<Visibility>(item?.visibility||'secret')
+  const [audience,set]=useState(item?.audience||[])
+  const [uploading,wait]=useState(false), [error,fail]=useState('')
+  const fileInput=useRef<HTMLInputElement>(null)
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault()
+    if(busy || uploading)return
+    auto.cancel()
+    const form=e.currentTarget
+    const fields=new FormData(form)
+    const file=fileInput.current?.files?.[0]
+    wait(true)
+    fail('')
+    try{
+      const content=file?await attachment(kind,file):{}
+      if(!form.isConnected)return
+      const ok=await save('clue',{id:item?.id,kind,title:fields.get('title'),body:fields.get('body'),visibility:state,
+        audience:state==='individual'?audience:[],...freePosition(board),...content})
+      if(ok)close()
+    }catch(e){fail(message(e))}
+    finally{wait(false)}
+  }
+  return <form onSubmit={submit} onInput={e=>{
+    if(!item || uploading)return
+    const input=e.target as HTMLInputElement
+    if(!['title','body'].includes(input.name) || fileInput.current?.files?.length ||
+       state!==item.visibility || item.audience.join(',')!==audience.join(','))return auto.cancel()
+    const f=new FormData(e.currentTarget)
+    auto.schedule('clue',{id:item.id,title:f.get('title'),body:f.get('body'),visibility:item.visibility,audience:item.audience})
+  }}>
+    <label>Tipo de pista<select disabled={!!item} value={kind} onChange={e=>choose(e.target.value as Kind)}>
+      {Object.entries(kinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    </select></label>
+    <label>Título<input name="title" required autoFocus maxLength={120} defaultValue={item?.title}/></label>
+    {item && <small>{auto.pending?'Salvando texto…':'O texto é salvo automaticamente com a visibilidade atual. Para editar em sigilo, oculte a pista antes.'}</small>}
+    {kind!=='note' && <label>{item?.file_id?'Substituir arquivo':'Anexar arquivo'}
+      <input type="file" key={kind} required={!item?.file_id && kind!=='document'} accept={allowed[kind].join(',')} ref={fileInput}/>
+      <small>{kind==='photo'?'JPG, PNG ou WebP':kind==='document'?'PDF ou imagem, opcional':'MP3, WAV, OGG, M4A ou WebM'} · até 4 MB por arquivo e 24 MB por campanha.</small>
+    </label>}
+    <label>{kind==='note'?'Texto':'Descrição'}<textarea name="body" maxLength={8000} rows={4} defaultValue={item?.body}/></label>
+    <label>Visibilidade<select value={state} onChange={e=>change(e.target.value as Visibility)}>
+      {Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select></label>
+    {state==='individual' && <fieldset className="mural-people"><legend>Escolher jogadores</legend>
+      {board.players.length===0 && <small>Não há jogadores na campanha.</small>}
+      {board.players.map(person=><label className="mural-check" key={person.id}>
+        <input type="checkbox" checked={audience.includes(person.id)}
+          onChange={e=>set(e.target.checked?[...audience,person.id]:audience.filter(id=>id!==person.id))}/>
+        {person.name} · {person.id.slice(0,6)}
+      </label>)}
+    </fieldset>}
+    {error && <p role="alert">{error}</p>}
+    <button className="primary" disabled={busy||uploading||(state==='individual'&&!audience.length)}>
+      {uploading?'Salvando…':'Salvar pista'}
+    </button>
+  </form>
+}
+
+export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
+  {scope:Scope;clue:Clue;choose:(id:string)=>void;edit:()=>void}&EditProps) {
+  const [view,open]=useState(false)
+  const [color,tint]=useState('#eb5368')
+  const [target,pick]=useState('')
+  const related=board.threads.flatMap(t=>{
+    const other=t.a===clue.id?t.b:t.b===clue.id?t.a:null
+    const item=board.clues.find(c=>c.id===other && c.visibility!=='archived')
+    return item?[{...t,item}]:[]
+  })
+  const archived=clue.visibility==='archived'
+  return <>
+    <div className="mural-tag"><Icon name={symbols[clue.kind]}/>{kinds[clue.kind]} {board.master && <b>{states[clue.visibility]}</b>}</div>
+    {board.master && clue.visibility==='individual' && <small>Visível para {board.players.filter(p=>clue.audience.includes(p.id)).map(p=>p.name).join(', ')||'nenhum jogador'}</small>}
+    {clue.file_id && (clue.kind==='audio'?<Evidence key={clue.file_id} scope={scope} clue={clue}/>:
+      <button className="mural-enlarge" aria-label={clue.kind==='document'?'Ampliar documento':'Ampliar fotografia'} onClick={()=>open(true)}>
+        {clue.mime?.startsWith('image/') && <Evidence key={clue.file_id} scope={scope} clue={clue} thumbnail/>}
+        <Icon name="search"/>Ampliar {clue.kind==='document'?'documento':'fotografia'}
+      </button>)}
+    {clue.body && <p className="prose">{clue.body}</p>}
+    {!clue.file_id && clue.kind==='document' && <button onClick={()=>open(true)}>Ampliar documento</button>}
+    {view && <Modal wide title={clue.title} close={()=>open(false)}>
+      {clue.file_id && <Evidence key={clue.file_id} scope={scope} clue={clue}/>}
+      <p className="prose mural-document">{clue.body}</p>
+    </Modal>}
+    {board.master && <div className="mural-buttons">
+      {!archived && clue.visibility!=='revealed' && <button disabled={busy} className="primary" onClick={()=>{
+        if(confirm('Revelar esta pista a todos os jogadores quando o mural estiver publicado?'))void save('visibility',{id:clue.id,visibility:'revealed'})
+      }}><Icon name="eye"/>Revelar a todos</button>}
+      {clue.visibility!=='secret' && <button disabled={busy} onClick={()=>void save('visibility',{id:clue.id,visibility:'secret'})}>
+        <Icon name="lock"/>{archived?'Restaurar como secreta':'Ocultar pista'}</button>}
+      <button disabled={busy} onClick={edit}>Editar pista</button>
+      {!archived && <button disabled={busy} onClick={()=>void save('visibility',{id:clue.id,visibility:'archived'}).then(ok=>{if(ok)close()})}>
+        <Icon name="archive"/>Arquivar</button>}
+    </div>}
+    {!archived && <>
+      <h3>Conexões · {related.length}</h3>
+      {related.map(t=><div key={t.item.id} className="mural-link">
+        <button onClick={()=>choose(t.item.id)}><i style={{background:t.color}}/>{t.item.title}</button>
+        {board.master && <button aria-label={'Remover fio de '+t.item.title} disabled={busy}
+          onClick={()=>void save('disconnect',{a:t.a,b:t.b})}><Icon name="cross"/></button>}
+      </div>)}
+      {board.master && <form onSubmit={e=>{
+        e.preventDefault()
+        void save('connect',{a:clue.id,b:target,color}).then(ok=>{if(ok)pick('')})
+      }}>
+        <label>Conectar a<select required value={target} onChange={e=>pick(e.target.value)}>
+          <option value="">Escolher outra pista</option>
+          {board.clues.filter(c=>c.id!==clue.id && c.visibility!=='archived').map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+        </select></label>
+        <div className="mural-link"><input type="color" value={color} aria-label="Cor do fio" onChange={e=>tint(e.target.value)}/>
+          <button disabled={busy||!target}><Icon name="thread"/>{related.some(t=>t.item.id===target)?'Mudar cor':'Conectar'}</button>
+        </div>
+      </form>}
+    </>}
+  </>
+}

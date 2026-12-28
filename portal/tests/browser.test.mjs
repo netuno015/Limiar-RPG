@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { createHash, randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
+import { muralDatabase } from './muralDb.mjs'
 
 // Exercita a distribuição do Pages. A rede é interceptada para não enviar e-mails ou criar contas reais.
 const origin = 'https://netuno015.github.io'
@@ -85,6 +86,7 @@ async function session(t, options = {}) {
   const token =
     b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: user.id, role: 'authenticated', exp }) + '.dGVzdA'
   let joined = options.member || false
+  await page.routeWebSocket('**/realtime/**', options.socket || (() => {}))
   await page.route('**/*', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -182,6 +184,17 @@ async function session(t, options = {}) {
     if (path === '/auth/v1/user') return respond(user)
     if (path === '/auth/v1/logout') return route.fulfill({ status: 204, headers })
     if (req.headers().authorization !== 'Bearer ' + token) unexpected.push('sem sessão')
+    if (path === '/rest/v1/mural_events' || path.startsWith('/rest/v1/rpc/mural_')) {
+      if (!options.wall && path === '/rest/v1/mural_events') return respond([])
+      if (options.wall) {
+        try {
+          const result = await options.wall(path.split('/').pop(), req.postDataJSON())
+          return respond(result)
+        } catch (error) {
+          return respond({message:error.message,code:'P0001'},400)
+        }
+      }
+    }
     if (path === '/rest/v1/character_drafts') {
       if (req.method() === 'POST') {
         characterDraft = req.postDataJSON().content
@@ -757,4 +770,223 @@ test('agente local só é copiado após confirmação, sem sessão de mesa, e po
   await page.getByText(/Já copiado para a conta/).waitFor()
   assert.equal(await page.locator('.choice:enabled').count(),0)
   assert.equal(calls.filter(p=>p.endsWith('/campaign_action')).length,1)
+})
+
+test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair da campanha', async t=>{
+  const env=await muralDatabase(t)
+  let notifyPlayer, delayed=false
+  // Exercita a inscrição do SDK sem conexão ao projeto real. A notificação
+  // só dispara uma leitura, e a resposta vem das políticas do Postgres local.
+  const socket=ws=>ws.onMessage(raw=>{
+    const [join,ref,topic,event,request]=JSON.parse(String(raw))
+    const response={}
+    if(event==='phx_join'){
+      const changes=request.config.postgres_changes.map((item,i)=>({...item,id:i+1}))
+      assert.deepEqual(changes.map(c=>c.event),['INSERT','UPDATE'])
+      assert.ok(changes.every(c=>c.table==='mural_events' && c.filter==='user_id=eq.'+user.id))
+      response.postgres_changes=changes
+      notifyPlayer=type=>{
+        const data={schema:'public',table:'mural_events',type,columns:[],record:{},old_record:{}}
+        ws.send(JSON.stringify([join,null,topic,'postgres_changes',{ids:[changes.find(c=>c.event===type).id],data}]))
+      }
+    }
+    if(ref)ws.send(JSON.stringify([join,ref,topic,'phx_reply',{status:'ok',response}]))
+  })
+  let serial=Promise.resolve()
+  const wall=uid=>(command,body)=>{
+    const work=serial.then(async()=>{
+      await env.login(uid)
+      if(command==='mural_events')return env.query('select * from public.mural_events')
+      const {p_board,p_viewer,p_clue,p_action,p_version,p_data}=body
+      assert.equal(body.p_campaign,campaignId)
+      const params=command==='mural_read'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:[p_board,p_version,p_action,p_data]
+      assert.ok(['mural_read','mural_file','mural_write'].includes(command))
+      const result=(await env.rpc(command,env.campaign,...params))[command]
+      if(delayed && p_action==='clue'){
+        delayed=false
+        await new Promise(resolve=>setTimeout(resolve,1400))
+      }
+      return result
+    })
+    serial=work.catch(()=>{})
+    return work
+  }
+  const enter=async master=>{
+    const {page}=await session(t,{master,member:true,wall:wall(master?env.gm:env.one),socket:master?undefined:socket})
+    page.setDefaultTimeout(12000)
+    page.on('dialog',d=>d.accept())
+    if(master)await page.setViewportSize({width:1440,height:900})
+    await page.goto(root+'/')
+    await login(page)
+    await page.getByRole('link',{name:'Campanhas',exact:true}).click()
+    const ready=page.waitForResponse(r=>r.url().includes('/mural_events'))
+    await page.getByRole('link',{name:'Acessar',exact:true}).click()
+    await ready
+    await page.getByRole('button',{name:'Murais',exact:true}).waitFor()
+    return page
+  }
+  const gm=await enter(true), player=await enter(false)
+  const click=(page,name)=>page.getByRole('button',{name,exact:true}).click()
+  const shot=async(page,file)=>{
+    if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:'.limiar/'+file+'.png'})
+  }
+  const update=async page=>{await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))}
+  await click(gm,'Murais')
+  await click(gm,'Criar mural')
+  await gm.getByLabel('Nome do mural').fill('Sanatório abandonado')
+  await gm.getByLabel('Descrição',{exact:true}).fill('A última noite do plantão de Helena.')
+  await gm.getByLabel('Permitir teorias e anotações dos jogadores').check()
+  await gm.locator('dialog form .primary').click()
+  await gm.locator('.mural-stage').waitFor()
+  const add=async(title,body,visibility='secret',image=false)=>{
+    await click(gm,'Nova pista')
+    if(image) {
+      await gm.getByLabel('Tipo de pista').selectOption('photo')
+      await gm.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('../../conta/assets/retrato.jpg',import.meta.url)))
+    }
+    await gm.getByLabel('Título',{exact:true}).fill(title)
+    await gm.locator('.mural-panel textarea').fill(body)
+    await gm.getByLabel('Visibilidade').selectOption(visibility)
+    if(visibility==='individual')await gm.locator('.mural-people label').filter({hasText:env.one.slice(0,6)}).locator('input').check()
+    await click(gm,'Salvar pista')
+    await gm.locator('.mural-pin').filter({hasText:title}).waitFor()
+    await gm.locator('.mural-panel').waitFor({state:'hidden'})
+  }
+  await add('Último plantão','O livro de visitas termina em 18 de abril. A última página foi arrancada.','revealed')
+  await add('Chave do porão','A chave estava costurada no casaco.')
+  await add('Retrato de Helena','A moldura traz o nome dela.','individual',true)
+  await gm.locator('.mural-pin').filter({hasText:'Chave do porão'}).click()
+  await click(gm,'Editar pista')
+  delayed=true
+  await gm.locator('.mural-panel textarea').fill('A chave estava no forro.')
+  await gm.locator('.mural-status').filter({hasText:'Salvando…'}).waitFor()
+  await gm.locator('.mural-panel textarea').fill('A chave estava costurada no forro do casaco.')
+  await gm.locator('.mural-pin').filter({hasText:'forro do casaco'}).waitFor()
+  await click(gm,'Fechar painel')
+  const pin=gm.locator('.mural-pin').filter({hasText:'Último plantão'})
+  const rect=await pin.boundingBox()
+  await gm.mouse.move(rect.x+40,rect.y+45)
+  await gm.mouse.down()
+  await gm.mouse.move(rect.x+110,rect.y+280,{steps:12})
+  await gm.mouse.up()
+  await gm.waitForFunction(()=>[...document.querySelectorAll('.mural-pin')].some(node=>parseInt(node.style.top)>200))
+  await gm.locator('.mural-status').filter({hasText:'Salvando'}).waitFor({state:'hidden'})
+  await pin.click()
+  for(const title of ['Chave do porão','Retrato de Helena']){
+    const key=await gm.locator('.mural-pin').filter({hasText:title}).getAttribute('data-clue')
+    await gm.getByLabel('Conectar a').selectOption(key)
+    await click(gm,'Conectar')
+    await gm.getByLabel('Remover fio de '+title).waitFor()
+  }
+  await shot(gm,'mural-gm')
+  await click(gm,'Visualizar como jogador')
+  await gm.locator('.mural-pin').first().waitFor()
+  assert.equal(await gm.locator('.mural-pin').count(),1)
+  assert.equal(await gm.locator('.mural-wires path').count(),0)
+  await gm.getByLabel('Visualizar como',{exact:true}).selectOption(env.one)
+  await gm.locator('.mural-wires path').waitFor()
+  assert.equal(await gm.locator('.mural-pin').count(),2)
+  await click(gm,'Voltar ao mestre')
+  await click(gm,'Salvar e apresentar')
+  await gm.getByText('Mural apresentado aos jogadores conectados.').waitFor()
+  assert.equal(typeof notifyPlayer,'function')
+  notifyPlayer('INSERT')
+  await player.locator('.mural-window .mural-pin').first().waitFor()
+  assert.equal(await player.locator('.mural-pin').count(),2)
+  assert.equal(await player.locator('.mural-wires path').count(),1)
+  assert.doesNotMatch(await player.locator('.mural-window').innerText(),/Chave do porão|Nova pista|Histórico/)
+  await player.locator('.mural-pin img').evaluate(img=>img.decode())
+  await shot(player,'mural-mobile')
+  await click(player,'Retrato de Helena')
+  await click(player,'Ampliar fotografia')
+  await player.locator('.mural-photo img').evaluate(img=>img.decode())
+  await click(player,'Ampliar imagem')
+  await player.keyboard.press('Escape')
+  await click(player,'Fechar painel')
+  await click(player,'Teorias · 0')
+  await player.getByLabel('Mensagem',{exact:true}).fill('O livro foi trocado.')
+  await click(player,'Publicar')
+  await player.locator('.mural-entry').getByText('O livro foi trocado.').waitFor()
+  await gm.locator('.mural-pin').filter({hasText:'Chave do porão'}).click()
+  await click(gm,'Revelar a todos')
+  await gm.locator('.mural-panel').getByText('Revelada',{exact:true}).waitFor()
+  notifyPlayer('UPDATE')
+  await player.locator('.mural-pin').filter({hasText:'Chave do porão'}).waitFor()
+  await player.locator('.mural-discovery').getByText('Nova pista · Chave do porão').click()
+  await player.locator('.mural-panel').getByText('A chave estava costurada no forro do casaco.').waitFor()
+  await click(gm,'Ocultar pista')
+  await gm.locator('.mural-panel').getByText('Secreta',{exact:true}).waitFor()
+  await update(player)
+  await player.locator('.mural-pin').filter({hasText:'Chave do porão'}).waitFor({state:'detached'})
+  assert.doesNotMatch(await player.locator('.mural-window').innerText(),/Chave do porão|forro do casaco/)
+  await click(gm,'Arquivar')
+  await click(gm,'Arquivo · 1')
+  await gm.locator('.mural-row').filter({hasText:'Chave do porão'}).waitFor()
+  await click(gm,'Fechar mural')
+  await gm.locator('.mural-cover').getByText('Publicado · 2 pistas').waitFor()
+  await shot(gm,'mural-list')
+  await gm.locator('.mural-cover').click()
+  await gm.locator('.mural-pin').filter({hasText:'Último plantão'}).waitFor()
+  assert.ok(await gm.locator('.mural-pin').filter({hasText:'Último plantão'}).evaluate(el=>parseInt(el.style.top)>200))
+  await click(gm,'Histórico')
+  await gm.locator('.mural-entry').filter({hasText:'Apresentou o mural'}).waitFor()
+  await click(gm.locator('.mural-toolbar'),'Configurações')
+  await gm.getByLabel('Visível na campanha').uncheck()
+  await gm.getByLabel('Nome do mural').fill('Alteração ainda privada')
+  await gm.waitForTimeout(1200)
+  assert.equal(await gm.locator('.mural-name h2').innerText(),'Sanatório abandonado')
+  await click(gm,'Fechar painel')
+  await click(gm.locator('.mural-toolbar'),'Configurações')
+  const other=await session(t,{master:true,member:true,wall:wall(env.gm)})
+  await other.page.goto(root+'/')
+  await login(other.page)
+  await other.page.getByRole('link',{name:'Campanhas',exact:true}).click()
+  await other.page.getByRole('link',{name:'Acessar',exact:true}).click()
+  await click(other.page,'Murais')
+  await other.page.locator('.mural-cover').click()
+  await click(other.page.locator('.mural-toolbar'),'Configurações')
+  await other.page.getByLabel('Nome do mural').fill('Segunda sessão')
+  await click(other.page,'Salvar configurações')
+  await other.page.locator('.mural-name').getByText('Segunda sessão').waitFor()
+  await update(gm)
+  await gm.getByLabel('Nome do mural').fill('Texto que deve ser preservado no formulário')
+  await gm.locator('.mural-warning').filter({hasText:/Outra sessão/}).waitFor()
+  assert.equal(await gm.getByLabel('Nome do mural').inputValue(),'Texto que deve ser preservado no formulário')
+  await click(gm,'Recarregar')
+  await gm.locator('.mural-name').getByText('Segunda sessão').waitFor()
+  // Arquivos de teste locais. O WAV é um segundo de silêncio.
+  const wav=Buffer.alloc(8044,128)
+  wav.write('RIFF');wav.writeUInt32LE(8036,4);wav.write('WAVEfmt ',8)
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22)
+  wav.writeUInt32LE(8000,24);wav.writeUInt32LE(8000,28)
+  wav.writeUInt16LE(1,32);wav.writeUInt16LE(8,34)
+  wav.write('data',36);wav.writeUInt32LE(8000,40)
+  for(const [kind,title,file] of [
+    ['audio','Gravação da recepção',{name:'rec.wav',mimeType:'audio/wav',buffer:wav}],
+    ['document','Registro de visitas',{name:'registro.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')}],
+  ]){
+    await click(gm,'Nova pista')
+    await gm.getByLabel('Tipo de pista').selectOption(kind)
+    await gm.locator('input[type=file]').setInputFiles(file)
+    await gm.getByLabel('Título',{exact:true}).fill(title)
+    await gm.getByLabel('Visibilidade').selectOption('revealed')
+    await click(gm,'Salvar pista')
+    await gm.locator('.mural-pin').filter({hasText:title}).waitFor()
+    notifyPlayer('UPDATE')
+    await player.locator('.mural-discovery').getByText('Nova pista · '+title).click()
+    if(kind==='audio'){
+      await player.waitForFunction(()=>document.querySelector('audio')?.duration===1)
+      assert.ok(await player.locator('audio').evaluate(el=>el.controls && el.src.startsWith('blob:')))
+      await player.locator('audio').evaluate(async el=>{el.muted=true;await el.play()})
+      await player.waitForFunction(()=>document.querySelector('audio')?.currentTime>0)
+    }else{
+      await click(player,'Ampliar documento')
+      const pdf=player.getByRole('link',{name:'Abrir PDF ampliado'})
+      await pdf.waitFor()
+      assert.match(await pdf.getAttribute('href'),/^blob:/)
+      await player.keyboard.press('Escape')
+    }
+    await click(player,'Fechar painel')
+  }
+  await click(gm,'Fechar mural')
 })

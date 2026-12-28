@@ -3,6 +3,18 @@ import type { Character, Settings } from './database'
 import gate from '../../assent/eclipse.webp?no-inline'
 
 const icons = {
+  evidence: 'M3 4h18v16H3zM3 16l5-5 4 4 4-5 5 6M12 8h.1',
+  document: 'M5 2h9l5 5v15H5ZM14 2v6h5M9 12h6m-6 4h6',
+  audio: 'M3 10v4m4-9v14m5-17v20m5-16v12m4-8v4',
+  pinned: 'M4 4h16v11l-5 5H4zM15 20v-5h5M8 9h8m-8 3h4',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+  thread: 'M7 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M22 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M7 5h8a3 3 0 0 1 0 6H9a3.5 3.5 0 0 0 0 7h8',
+  present: 'M2 4h20v13H2zM12 17v4m-4 0h8M10 8l5 3-5 3z',
+  archive: 'M3 3h18v5H3zM5 8v12h14V8m-10 4h6',
+  history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2',
+  fit: 'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6',
+  minus: 'M5 12h14',
+  back: 'M19 12H4m6-6-6 6 6 6',
   bell: 'M5 9a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 21h4',
   shield: 'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7v10',
   eye: 'M2 12Q12 -3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',

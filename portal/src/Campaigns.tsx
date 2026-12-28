@@ -8,6 +8,7 @@ import { Art, Icon, Modal, Rich, background, date, safeImage } from './UI'
 import { CampaignWizard } from './CampaignWizard'
 import { Creature, ThreatFields } from './Bestiary'
 import { Picker } from './Sheets'
+import { Murals } from './Murals'
 import * as api from './api'
 
 export function Dashboard() {
@@ -224,7 +225,7 @@ export function CampaignPage() {
   const { id = '' } = useParams()
   return <Detail key={id} id={id} />
 }
-const tabs = ['Visão geral', 'Agentes', 'Jogadores', 'Ameaças', 'Anotações', 'Diário', 'Convites', 'Configurações']
+const tabs = ['Visão geral', 'Agentes', 'Jogadores', 'Ameaças', 'Anotações', 'Diário', 'Convites', 'Configurações', 'Murais']
 function Detail({ id }: { id: string }) {
   const user = useUser(),
     location = useLocation(),
@@ -356,11 +357,11 @@ function Detail({ id }: { id: string }) {
         </div>
       </div>
       <div className="tabs" aria-label="Seções da campanha">
-        {tabs.map(
-          (t, i) =>
+        {[0,1,2,8,3,4,5,6,7].map(
+          (i) =>
             permissions(i) && (
-              <button key={t} aria-pressed={tab === i} onClick={() => openTab(i)}>
-                {t}
+              <button key={i} aria-pressed={tab === i} onClick={() => openTab(i)}>
+                {tabs[i]}
               </button>
             ),
         )}
@@ -371,6 +372,7 @@ function Detail({ id }: { id: string }) {
         </p>
       )}
       {failure && !threat && <p role="alert">{failure}</p>}
+      {tab === 8 && <Murals campaign={id} master={master} />}
       {tab === 0 && (
         <>
           {master && (
@@ -650,7 +652,7 @@ function Detail({ id }: { id: string }) {
                 null,
                 '',
                 '',
-                'Excluir a campanha, ameaças, diário, anotações e vínculos definitivamente? As fichas continuarão nas contas.',
+                'Excluir a campanha, murais e arquivos, ameaças, diário, anotações e vínculos definitivamente? As fichas continuarão nas contas.',
               )
             }
           >

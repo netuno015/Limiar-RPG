@@ -14,6 +14,7 @@ import { Bestiary } from './Bestiary'
 import './style.css'
 import '../../assent/tokens.css'
 import './design.css'
+import './murals.css'
 
 const authReturn = readReturn()
 // Dois e-mails abertos na mesma aba podem diferir só pelo fragmento.
