@@ -38,6 +38,7 @@ export type AgentLink = {
   nex: string | null
   pending: boolean
 }
+export type AgentStatus = Pick<AgentLink, 'id' | 'user_id' | 'name'> & { stats: Record<string, unknown> }
 export type Threat = { id: string; name: string; details: string }
 export type Campaign = {
   id: string
@@ -103,6 +104,7 @@ export type Database = {
   public: {
     Tables: {
       mural_events: Table<import('./muralApi').Signal>
+      campaign_agent_updates: Table<{ id: string; campaign_id: string; revision: string }>
       appearance_libraries: Table<
         { owner_id: string; version: number; library: Record<string, unknown> },
         { owner_id: string; library: Record<string, unknown>; version?: number }
@@ -124,6 +126,7 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      campaign_agent_status: Rpc<{ p_id: string }, AgentStatus[]>
       mural_read: Rpc<import('./muralApi').Scope, import('./muralApi').Board | import('./muralApi').Listing>
       mural_file: Rpc<import('./muralApi').Scope & { p_clue: string }, { mime: string; content: string }>
       mural_write: Rpc<import('./muralApi').Mutation, { id: string; version: number }>

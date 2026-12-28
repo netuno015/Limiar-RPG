@@ -3,6 +3,9 @@ import type { Character, Settings } from './database'
 import gate from '../../assent/eclipse.webp?no-inline'
 
 const icons = {
+  vitality: 'M12 21 3.5 12.5A5.5 5.5 0 0 1 12 5.6a5.5 5.5 0 0 1 8.5 6.9Z',
+  effort: 'M14 2 4 14h7l-1 8 10-13h-7Z',
+  sanity: 'M12 6C12 1 5 2 5 7 1 8 1 14 4 15 3 20 9 23 12 19 15 23 21 20 20 15 23 14 23 8 19 7 19 2 12 1 12 6ZM12 6v13M5 7q0 3 3 3M19 7q0 3-3 3M4 15q3-2 4 1M20 15q-3-2-4 1',
   evidence: 'M3 4h18v16H3zM3 16l5-5 4 4 4-5 5 6M12 8h.1',
   document: 'M5 2h9l5 5v15H5ZM14 2v6h5M9 12h6m-6 4h6',
   audio: 'M3 10v4m4-9v14m5-17v20m5-16v12m4-8v4',

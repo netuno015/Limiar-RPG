@@ -218,6 +218,15 @@ async function session(t, options = {}) {
       draft = null
       return respond(group.id)
     }
+    if (path === '/rest/v1/rpc/campaign_agent_status') {
+      if (!options.master || req.postDataJSON().p_id !== group.id) unexpected.push('painel fora da mesa do mestre')
+      if (options.panelError) return respond({message:'denied'},403)
+      if (options.panel) return respond(await options.panel())
+      return respond(group.agents.filter(link => !link.pending).map(link => {
+        const sheet = sheets.find(s => s.id === link.id)
+        return {id:link.id, user_id:link.user_id, name:link.name, stats:sheet?.data ?? {}}
+      }))
+    }
     if (path === '/rest/v1/rpc/campaign_overview') {
       return respond([
         { ...group, count: group.agents.length, members: roster.map((m) => ({ ...m, name: 'Jogador' })) },
@@ -563,6 +572,8 @@ test('login, sessão restaurada, criação dentro da campanha, confirmação, ed
   assert.ok(await page.locator('.choice').isDisabled())
   await button('Fechar').click()
   assert.equal(calls.filter((p) => p.endsWith('/campaign_action')).length, 1)
+  await page.locator('.campaign-roster').getByLabel('Vida 23 de 23').waitFor()
+  await page.locator('.campaign-roster').getByLabel('Sanidade 12 de 12').waitFor()
   page.on('dialog', (d) => d.accept())
   await button('Desvincular').click()
   await page.getByText('Vínculo removido. A ficha foi mantida.').waitFor()
@@ -944,6 +955,103 @@ test('exclusão online exige confirmação, trata versão desatualizada e atuali
   await button('Gerenciar Sol').waitFor()
   assert.equal(await button('Gerenciar Luz').count(),0)
   assert.deepEqual(sheets.map(s=>s.name),['Sol'])
+})
+
+test('cartões da campanha atualizam PV, PE, SAN e DT pelo canal do mestre sem abrir a ficha',async t=>{
+  const env=await muralDatabase(t)
+  const sheet={
+    identity:{class:'Combatente'}, trainingPlan:{originId:'vitima'}, attributes:{PRE:3},
+    progress:{level:2,nex:10,pd:2},dtBonus:1,
+    resources:{hp:{current:14,max:20},determination:{current:5,max:8}},
+    combat:{conditions:[{dtDelta:-1}],originUse:{loss:4}},
+    abilities:[{id:'poder',power:{key:'rituais-eficientes'}}],
+    inventory:[{id:'item',quantity:1,effects:[{id:'attr',target:'attribute',key:'PRE',value:1,equipped:false}]}],
+  }
+  await env.login(env.one)
+  const [{id}]=await env.query("insert into public.characters(owner_id,name,data) values($1,'Helena',$2) returning id",[env.one,sheet])
+  await env.rpc('campaign_action',env.campaign,'link',id,'')
+  await env.login(env.gm)
+  let notify
+  const socket=ws=>ws.onMessage(raw=>{
+    const [join,ref,topic,event,request]=JSON.parse(String(raw))
+    const response={}
+    if(event==='phx_join'){
+      const changes=request.config.postgres_changes.map((c,i)=>({...c,id:i+1}))
+      response.postgres_changes=changes
+      if(changes.some(c=>c.table==='campaign_agent_updates')){
+        assert.ok(changes.every(c=>c.filter==='campaign_id=eq.'+campaign.id))
+        notify=()=>{
+          const data={schema:'public',table:'campaign_agent_updates',type:'UPDATE',columns:[],record:{},old_record:{}}
+          ws.send(JSON.stringify([join,null,topic,'postgres_changes',{ids:[changes.find(c=>c.event==='UPDATE').id],data}]))
+        }
+      }
+    }
+    if(ref)ws.send(JSON.stringify([join,ref,topic,'phx_reply',{status:'ok',response}]))
+  })
+  const options={master:true,member:true,socket,panel:async()=>{
+    const rows=await env.query('select * from public.campaign_agent_status($1)',[env.campaign])
+    if(!rows.length)return []
+    return [...rows,{id:'dois',name:'Dante',user_id:env.two,stats:{...sheet,
+      identity:{class:'Ocultista'},trainingPlan:{originId:'cultista-arrependido'},resources:{hp:{current:2,max:15},determination:{current:12,max:12}}}}]
+  }}
+  const {page,group,calls}=await session(t,options)
+  page.setDefaultTimeout(12000)
+  group.agents=[{id,name:'Helena',user_id:env.one},{id:'pendente',user_id:env.two,pending:true,name:'Pendente'}]
+  await page.goto(root+'/')
+  await login(page)
+  await page.getByRole('link',{name:'Campanhas',exact:true}).click()
+  await page.getByRole('link',{name:'Acessar',exact:true}).click()
+  await page.locator('.tabs').getByRole('button',{name:'Agentes',exact:true}).click()
+  const panel=page.locator('.campaign-roster')
+  const card=panel.locator('article').filter({hasText:'Helena'})
+  await panel.getByText('Ao vivo').waitFor()
+  await card.getByLabel('Vida 14 de 20').waitFor()
+  await card.getByLabel('Pontos de esforço 5 de 8').waitFor()
+  await card.getByLabel('Sanidade 13 de 17').waitFor()
+  assert.equal(await card.locator('.agent-dt strong').textContent(),'21')
+  assert.equal(await panel.locator('article').filter({hasText:'Pendente'}).locator('.agent-vitals,.agent-dt').count(),0)
+  for(const width of [1440,320,390]){
+    await page.setViewportSize({width,height:850})
+    await panel.scrollIntoViewIfNeeded()
+    assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    if(process.env.AGENT_SNAPSHOTS)await panel.screenshot({path:'.limiar/status-'+width+'.png',animations:'disabled'})
+  }
+  sheet.resources.hp.current=0
+  sheet.resources.determination.current=0
+  sheet.combat.originUse.loss=8
+  sheet.dtBonus=3
+  await env.login(env.one)
+  await env.query('update public.characters set data=$1 where id=$2',[sheet,id])
+  await env.login(env.gm)
+  notify()
+  await card.getByLabel('Vida 0 de 20').waitFor()
+  await card.getByLabel('Pontos de esforço 0 de 8').waitFor()
+  await card.getByLabel('Sanidade 9 de 17').waitFor()
+  assert.equal(await card.locator('.agent-dt strong').textContent(),'23')
+  assert.equal(await card.locator('.hp .agent-track i').evaluate(el=>el.style.width),'0%')
+  options.panelError=true
+  notify()
+  await panel.getByRole('alert').waitFor()
+  assert.equal(await panel.locator('.agent-vitals').count(),0)
+  options.panelError=false
+  await panel.getByRole('button',{name:'Tentar novamente'}).click()
+  await card.getByLabel('Vida 0 de 20').waitFor()
+  assert.equal(page.url(),root+'/campanhas/'+campaign.id)
+  assert.ok(calls.includes('/rest/v1/rpc/campaign_agent_status'))
+})
+
+test('jogador não consulta o painel nem vê os indicadores na campanha, mesmo sendo dono da ficha',async t=>{
+  const {page,group,calls}=await session(t,{member:true})
+  group.agents=[{id:randomUUID(),user_id:user.id,name:'Lua',pending:false,class:'Ocultista',nex:35}]
+  await page.goto(root+'/')
+  await login(page)
+  await page.getByRole('link',{name:'Campanhas',exact:true}).click()
+  await page.getByRole('link',{name:'Acessar',exact:true}).click()
+  await page.locator('.tabs').getByRole('button',{name:'Agentes',exact:true}).click()
+  await page.locator('.campaign-roster').getByText('Lua').waitFor()
+  assert.equal(await page.locator('.agent-vitals,.agent-dt').count(),0)
+  assert.equal(calls.includes('/rest/v1/rpc/campaign_agent_status'),false)
 })
 
 test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair da campanha', async t=>{

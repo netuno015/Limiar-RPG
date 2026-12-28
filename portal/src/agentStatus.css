@@ -1,0 +1,43 @@
+.campaign-roster .sync-live { color: #84e3b7; display: inline-flex; gap: 8px; align-items: center }
+.campaign-roster .sync-live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px #59d59870 }
+.roster-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); min-width: 0 }
+.roster-agent {
+  padding: 16px; border-radius: 14px; min-width: 0; display: flex; flex-direction: column; gap: 15px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tint) 8%, #1a1824), #12111b 75%);
+  border: 1px solid color-mix(in srgb, var(--tint) 17%, #22212e);
+}
+.roster-agent > header {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  border: 0; padding: 0; background: none; overflow-wrap: anywhere;
+}
+.roster-agent h3 { margin: 0 0 3px; font-size: 1.1rem; line-height: 1.2 }
+.roster-agent header small { font-size: .78rem; display: block }
+.roster-agent .agent-dt {
+  display: inline-flex; gap: 5px; align-items: center; flex-shrink: 0; font-size: .75rem;
+  color: #e5d7ff; border: 1px solid #c5a7ff33; border-radius: 9px; padding: 4px 8px; background: #b28cff10;
+}
+.roster-agent .agent-dt strong { font: 650 1rem var(--figures); color: white }
+.agent-vitals { display: grid; gap: 9px; font-variant-numeric: tabular-nums; line-height: 1.25 }
+.agent-gauge { display: grid; grid-template-columns: 3.5rem minmax(20px, 1fr) minmax(4.5rem, auto); align-items: center; gap: 8px }
+.agent-gauge.hp { --gauge: #ff7287 }
+.agent-gauge.effort { --gauge: #56d6fc }
+.agent-gauge.sanity { --gauge: #bf9bff }
+.agent-gauge span { display: flex; align-items: center; gap: 6px; font-size: .76rem; color: var(--gauge); font-weight: 650 }
+.roster-agent .glyph { width: 16px; height: 16px }
+.agent-track { height: 7px; border-radius: 5px; background: #ffffff14; overflow: hidden }
+.agent-track i {
+  display: block; height: 100%; border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--gauge) 64%, #211535), var(--gauge));
+}
+@media (prefers-reduced-motion: no-preference) { .agent-track i { transition: width .24s ease } }
+.agent-gauge b { font: 650 .94rem var(--figures); text-align: right; overflow-wrap: anywhere }
+.agent-gauge small { font-size: .83rem; font-weight: 500; color: #bcb8cf }
+.roster-agent .actions { margin-top: auto; gap: 8px }
+.roster-agent .actions:empty { display: none }
+.roster-agent .actions > * { flex: 1 1 auto; padding: 8px; min-height: 40px; font-size: .83rem }
+@media (max-width: 480px) {
+  .campaign .campaign-roster { padding: 13px }
+  .roster-agent { padding: 13px }
+  .roster-agent .actions > * { padding-inline: 5px; min-height: 44px }
+  .agent-gauge { grid-template-columns: 3.25rem minmax(18px,1fr) minmax(3.65rem, auto); gap: 6px }
+}

@@ -29,7 +29,7 @@ export function sharedModules(folder) {
   return {
     name: 'limiar-shared-modules',
     transformIndexHtml() {
-      return ['mecanicas', 'temas', 'progressao', 'classes'].map(name => ({
+      return ['origens', 'mecanicas', 'motor', 'temas', 'progressao', 'classes'].map(name => ({
         tag: 'script', attrs: { src: folder + name + '.js?v=estilos-1' }, injectTo: 'head',
       }))
     },

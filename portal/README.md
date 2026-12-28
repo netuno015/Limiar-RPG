@@ -12,6 +12,10 @@ Em **Agentes → ••• → Excluir agente**, confira o nome e escolha **Excl
 
 ## Agentes e campanhas
 
+Em **Campanhas → Agentes**, o mestre acompanha PV, PE, SAN e DT das fichas aprovadas. PE usa a reserva de esforço ou determinação da ficha. A DT considera a Presença final, o limite por turno e os efeitos ativos. A SAN inclui a classe, a origem, o NEX e as perdas registradas. Um traço indica um valor indisponível.
+
+O [painel do mestre](../supabase/migrations/20261228185609_painel_agentes_mestre.sql) consulta somente a campanha selecionada e valida o mestre no banco. A tabela de avisos do Realtime contém apenas identificadores e uma revisão. Se a conexão ao canal cair, a aba visível tenta atualizar os cartões a cada 12 segundos. Ao recuperar a conexão, o portal confere os valores novamente.
+
 Após entrar, abra **Agentes → Novo agente** ou use **Campanhas → Adicionar agente → Criar novo agente**. A criação pela campanha volta à etapa de confirmação. A ficha só fica visível para o mestre depois de aprovado o vínculo. Desvincular ou excluir a campanha mantém a ficha do dono. Para retomar uma criação, abra novamente **Novo agente** ou **Nova campanha**. Cada conta tem um rascunho de cada tipo. Espere a confirmação de salvamento antes de fechar o navegador.
 
 O assistente de campanha aceita PNG, JPG e WebP de até 8 MB por entrada. O navegador reduz as imagens para até 1920 × 1080, converte para WebP e armazena as versões otimizadas junto às configurações privadas do Supabase. Não há URLs públicas de imagens da campanha. A descrição usa marcação limitada e renderização React. No seletor, a quantidade de vagas inclui pedidos pendentes. Nível e NEX iniciais são orientações. O NEX máximo é validado ao solicitar e aprovar. Regras livres são avaliadas pelo mestre. O rótulo PE ou PD acompanha a campanha, preservando o rótulo próprio da ficha já existente.

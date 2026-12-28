@@ -9,6 +9,7 @@ import { CampaignWizard } from './CampaignWizard'
 import { Creature, ThreatFields } from './Bestiary'
 import { Picker } from './Sheets'
 import { Murals } from './Murals'
+import { AgentMeters, Difficulty, useAgentPanel } from './AgentStatus'
 import * as api from './api'
 
 export function Dashboard() {
@@ -243,6 +244,7 @@ function Detail({ id }: { id: string }) {
   const [threat, edit] = useState<Threat | null>(null)
   const inviteChanged = useRef(false)
   const { value, refresh, fallback } = useResource(useCallback(() => api.readCampaign(id), [id]))
+  const panel = useAgentPanel(tab === 1 && value?.gm_id === user.id ? id : null, value?.agents ?? [])
   useEffect(() => {
     if (value?.gm_id === user.id && params.get('aba') === 'ameacas') select(3)
   }, [value?.gm_id, user.id, params])
@@ -442,61 +444,76 @@ function Detail({ id }: { id: string }) {
         </>
       )}
       {tab === 1 && (
-        <section className="card">
-          <h2>Agentes da campanha</h2>
-          {!c.agents.length && (
+        <section className="card campaign-roster">
+          <div className="row">
+            <h2>Agentes da campanha</h2>
+            {master && !panel.error && <small className={panel.live ? 'sync-live' : ''}>
+              {panel.loading ? 'Consultando fichas…' : panel.live ? 'Ao vivo' : 'Atualização periódica'}
+            </small>}
+          </div>
+          {master && panel.error && <div className="row">
+            <p role="alert">Não foi possível atualizar os indicadores das fichas.</p>
+            <button onClick={panel.retry}>Tentar novamente</button>
+          </div>}
+          {!panel.cards.length && !panel.loading && !panel.error && (
             <p className="sub">
               {s.publicInfo ? 'Nenhum agente vinculado.' : 'Somente seus vínculos estão visíveis.'}
             </p>
           )}
-          {c.agents.map((a) => (
-            <div className="row member" key={a.id}>
-              <div>
-                <h3>{a.name}</h3>
-                <small>
-                  {roleName(a.user_id)} · {a.class || 'Sem classe'} · NEX {a.nex || 0}%
-                </small>
-                {a.pending && (
-                  <span className="availability" data-state="pending">
-                    Aguardando aprovação
-                  </span>
-                )}
-              </div>
-              <div className="actions">
-                {(a.user_id === user.id || (master && !a.pending)) && (
-                  <Link className="button" to={sheetLink(a.id)}>
-                    Acessar ficha
-                  </Link>
-                )}
-                {master && a.pending && (
-                  <button
-                    disabled={busy}
-                    className="primary"
-                    onClick={() => run('approve_agent', a.id, 'Agente aprovado.')}
-                  >
-                    Aprovar
-                  </button>
-                )}
-                {(master || a.user_id === user.id) && (
-                  <button
-                    className="danger"
-                    disabled={busy}
-                    onClick={() =>
-                      run(
-                        'unlink',
-                        a.id,
-                        'Vínculo removido. A ficha foi mantida.',
-                        '',
-                        'Remover este vínculo e manter a ficha original?',
-                      )
-                    }
-                  >
-                    {a.pending ? (master ? 'Recusar' : 'Cancelar pedido') : 'Desvincular'}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+          <div className="roster-grid">
+            {panel.cards.map((a) => (
+              <article className="roster-agent" key={a.id}>
+                <header>
+                  <div>
+                    <h3>{a.name}</h3>
+                    <small>
+                      {roleName(a.user_id)} · {a.class || 'Sem classe'} · NEX {a.nex || 0}%
+                    </small>
+                    {a.pending && (
+                      <span className="availability" data-state="pending">
+                        Aguardando aprovação
+                      </span>
+                    )}
+                  </div>
+                  {master && !a.pending && a.reading && <Difficulty value={a.reading.dt} />}
+                </header>
+                {master && !a.pending && a.reading && <AgentMeters reading={a.reading} />}
+                <div className="actions">
+                  {(a.user_id === user.id || (master && !a.pending)) && (
+                    <Link className="button" to={sheetLink(a.id)}>
+                      Acessar ficha
+                    </Link>
+                  )}
+                  {master && a.pending && (
+                    <button
+                      disabled={busy}
+                      className="primary"
+                      onClick={() => run('approve_agent', a.id, 'Agente aprovado.')}
+                    >
+                      Aprovar
+                    </button>
+                  )}
+                  {(master || a.user_id === user.id) && (
+                    <button
+                      className="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        run(
+                          'unlink',
+                          a.id,
+                          'Vínculo removido. A ficha foi mantida.',
+                          '',
+                          'Remover este vínculo e manter a ficha original?',
+                        )
+                      }
+                    >
+                      {a.pending ? (master ? 'Recusar' : 'Cancelar pedido') : 'Desvincular'}
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
       )}
       {tab === 2 && (
