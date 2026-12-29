@@ -32,6 +32,7 @@ export function message(error: unknown) {
     mural_invalid:'Confira os campos e tente novamente.',
     mural_limit:'Limite atingido. Confira o número de registros ou aguarde antes de enviar outra anotação.',
     mural_storage_limit:'A campanha atingiu o limite de 24 MB em anexos. Escolha um arquivo menor.',
+    mural_private_limit:'Use até 1 MB por anexo privado e 4 MB de anexos privados por remetente na campanha.',
     mural_audience:'Escolha pelo menos um jogador que ainda pertença à campanha.',
     mural_file:'Arquivo inválido. Verifique o formato e o tamanho máximo de 4 MB.',
     mural_offline:'Não foi possível sincronizar o mural. Verifique sua conexão e tente novamente.',

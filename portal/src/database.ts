@@ -128,6 +128,7 @@ export type Database = {
     Functions: {
       campaign_agent_status: Rpc<{ p_id: string }, AgentStatus[]>
       mural_read: Rpc<import('./muralApi').Scope, import('./muralApi').Board | import('./muralApi').Listing>
+      mural_workspace: Rpc<import('./investigationApi').Request, import('./investigationApi').Response>
       mural_file: Rpc<import('./muralApi').Scope & { p_clue: string }, { mime: string; content: string }>
       mural_write: Rpc<import('./muralApi').Mutation, { id: string; version: number }>
       campaign_overview: Rpc<{ p_id: string | null }, Campaign[]>

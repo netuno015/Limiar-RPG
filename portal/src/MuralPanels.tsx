@@ -30,7 +30,7 @@ function useTextSave(save:Save,busy:boolean) {
   return {cancel,schedule,pending}
 }
 
-function freePosition(board:Board) {
+export function freePosition(board:Board) {
   for(let i=0;i<160;i++){
     const x=60+((i%4)+Math.floor(i/40)*4)*245
     const y=65+(Math.floor(i/4)%10)*245
@@ -74,7 +74,7 @@ export function Settings({board,save,busy,close}:EditProps) {
   </form>
 }
 
-export function Discussion({board,busy,save,preview=false}:EditProps & {preview?:boolean}) {
+export function Discussion({board,busy,save,preview=false,children}:EditProps & {preview?:boolean;children?:(id:string)=>React.ReactNode}) {
   const [text,set]=useState('')
   return <>
     <small>A discussão é visível para toda a campanha quando o mural está publicado. Evite mencionar segredos individuais.</small>
@@ -90,6 +90,7 @@ export function Discussion({board,busy,save,preview=false}:EditProps & {preview?
     {board.notes.map(n=><article key={n.id} className="mural-entry">
       <small>{n.name} · {date(n.at)}</small>
       <strong>{n.kind==='theory'?'Teoria':'Anotação'}</strong><p className="prose">{n.body}</p>
+      {n.kind==='theory' && children?.(n.id)}
       {(board.master || n.mine) && <button className="quiet" disabled={preview || busy} onClick={()=>{
         if(confirm('Remover esta publicação da discussão?'))void save('remove_note',{id:n.id})
       }}>Remover</button>}

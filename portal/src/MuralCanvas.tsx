@@ -3,7 +3,7 @@ import { Icon, Modal } from './UI'
 import { media, clamp, kinds, states, stateIcons, symbols, type Board, type Clue, type Point, type Scope, type Save } from './muralApi'
 
 export function Evidence({scope,clue,thumbnail=false}:{scope:Scope;clue:Clue;thumbnail?:boolean}) {
-  const [url,set]=useState(''), [failed,fail]=useState(false), [zoom,scale]=useState(1)
+  const [url,set]=useState(''), [failed,fail]=useState(false)
   const box=useRef<HTMLDivElement>(null)
   const [visible,show]=useState(!thumbnail)
   useEffect(()=>{
@@ -31,13 +31,42 @@ export function Evidence({scope,clue,thumbnail=false}:{scope:Scope;clue:Clue;thu
       clue.mime==='application/pdf'?<>
         <a className="button" target="_blank" rel="noopener noreferrer" href={url}>Abrir PDF ampliado <Icon name="arrow"/></a>
         <a download="documento.pdf" href={url}>Baixar PDF</a>
-      </>:thumbnail?<img alt="" src={url} draggable={false} onError={()=>fail(true)}/>:<>
-        <div className="actions"><button aria-label="Reduzir imagem" onClick={()=>scale(z=>Math.max(.5,z-.25))}><Icon name="minus"/></button>
-          <span>{Math.round(zoom*100)}%</span>
-          <button aria-label="Ampliar imagem" onClick={()=>scale(z=>Math.min(5,z+.25))}><Icon name="plus"/></button></div>
-        <div className="mural-photo"><img alt={clue.title} src={url} style={{width:100*zoom+'%'}} onError={()=>fail(true)}/></div>
-      </>}
+      </>:thumbnail?<img alt="" src={url} draggable={false} onError={()=>fail(true)}/>:
+        <Examine key={url} url={url} name={clue.title} failed={()=>fail(true)}/>}
   </div>
+}
+
+function Examine({url,name,failed}:{url:string;name:string;failed:()=>void}){
+  const [zoom,scale]=useState(1),[turn,rotate]=useState(0),[ratio,resize]=useState(1)
+  const [marking,highlight]=useState(false),[pins,place]=useState<Point[]>([])
+  const sideways=turn%2===1
+  return <>
+    <div className="mural-buttons">
+      <button aria-label="Reduzir imagem" disabled={zoom<=.5} onClick={()=>scale(z=>z-.25)}><Icon name="minus"/></button>
+      <button aria-label="Tamanho inicial" onClick={()=>scale(1)}>{Math.round(zoom*100)}%</button>
+      <button aria-label="Ampliar imagem" disabled={zoom>=5} onClick={()=>scale(z=>z+.25)}><Icon name="plus"/></button>
+      <button onClick={()=>rotate(n=>(n+1)%4)}>Girar 90°</button>
+      <button aria-pressed={marking} onClick={()=>highlight(v=>!v)}>Destacar detalhe</button>
+      {!!pins.length && <button onClick={()=>place(list=>list.slice(0,-1))}>Desfazer destaque</button>}
+    </div>
+    {marking && <small>Toque na imagem para marcar. Os destaques ficam só nesta visualização.</small>}
+    <div className="mural-photo">
+      <div className="case-frame" style={{width:100*zoom+'%',aspectRatio:sideways?1/ratio:ratio}}>
+        <div style={{width:sideways?100*ratio+'%':'100%',transform:'translate(-50%,-50%) rotate('+turn*90+'deg)'}}>
+          <img alt={name} src={url} draggable={false} style={{cursor:marking?'crosshair':'auto'}} onError={failed}
+            onLoad={e=>resize(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)}
+            onClick={e=>{
+              if(!marking)return
+              const box=e.currentTarget.getBoundingClientRect()
+              let x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height
+              for(let i=0;i<turn;i++)[x,y]=[y,1-x]
+              place(list=>[...list.slice(-39),{x,y}])
+            }}/>
+          {pins.map(({x,y},i)=><i aria-hidden="true" key={i} style={{left:100*x+'%',top:100*y+'%'}}/>)}
+        </div>
+      </div>
+    </div>
+  </>
 }
 
 type Drag = {item:Clue;start:Point;ratio:number;point:Point;moved:boolean}
@@ -52,13 +81,14 @@ function wire(from:Point,to:Point){
   return `M${a.x},${a.y} Q${(a.x+b.x)/2},${(a.y+b.y)/2+Math.min(52,Math.abs(a.x-b.x)*.08)} ${b.x},${b.y}`
 }
 
-export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus}:
-  {board:Board;scope:Scope;selected?:string;choose:(id:string)=>void;save:Save;busy:boolean;add:()=>void;focus?:Point}) {
+export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,contributions=[]}:
+  {board:Board;scope:Scope;selected?:string;choose:(id:string)=>void;save:Save;busy:boolean;add:()=>void;focus?:Point;contributions?:import('./investigationApi').Entry[]}) {
   const viewport=useRef<HTMLDivElement>(null), plane=useRef<HTMLDivElement>(null)
   const drag=useRef<Drag|null>(null), ignoreClick=useRef(false)
   const [moving,move]=useState<(Point & {id:string})|null>(null)
   const [zoom,scale]=useState(1), [enlarge,expand]=useState('')
   const active=board.clues.filter(c=>c.visibility!=='archived')
+  const favorites=new Set(contributions.filter(i=>i.kind==='favorite').map(i=>i.refs[0]))
   const positions=new Map(active.map(c=>[c.id,moving?.id===c.id?moving:c]))
   const preview=active.find(c=>c.id===enlarge)
   const pan=useRef<{start:Point;left:number;top:number}|null>(null)
@@ -124,6 +154,12 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus}:
       <div className="mural-world" style={{width:'calc(100% + '+4100*zoom+'px)',height:'calc(100% + '+2900*zoom+'px)'}}>
         <div className="mural-plane" ref={plane} style={{transform:'scale('+zoom+')'}}>
           <svg className="mural-wires" aria-hidden="true" width="4100" height="2900">
+            {contributions.map(t=>{
+              if(t.kind!=='thread'||!t.color)return null
+              const a=positions.get(t.refs[0]!),b=positions.get(t.refs[1]!)
+              if(!a||!b)return null
+              return <path key={t.id} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={4} strokeDasharray="10 4"><title>{t.body}</title></path>
+            })}
             {board.threads.map(t=>{
               const a=positions.get(t.a),b=positions.get(t.b)
               if(!a || !b)return null
@@ -150,7 +186,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus}:
               {item.mime?.startsWith('image/')?<Evidence key={item.file_id} scope={scope} clue={item} thumbnail/>:
                 item.kind==='audio'?<span className="mural-wave">{Array.from({length:40},(_,i)=><i key={i} style={{height:(12+Math.abs(Math.sin(i*2.1)*Math.cos(i*.24))*80)+'%'}}/>)}</span>:
                 <span className="mural-fragment">{item.body || (item.mime?'Documento em PDF':'')}</span>}
-              <strong>{item.title}</strong>
+              <strong>{favorites.has(item.id)&&<span aria-label="Favorita">★ </span>}{item.title}</strong>
             </button>
           })}
         </div>

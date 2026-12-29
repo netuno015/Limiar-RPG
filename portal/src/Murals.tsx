@@ -17,7 +17,7 @@ export function LiveMurals({children}:{children:ReactNode}) {
     (pathname.startsWith('/fichas/')?new URLSearchParams(search).get('campanha'):null) || ''
   const key=user+'/'+campaign
   const [revision,tick]=useState(0)
-  const [opened,setOpened]=useState<{key:string;id:string}|null>(null)
+  const [opened,setOpened]=useState<{key:string;id:string;token?:string}|null>(null)
   const active=opened?.key===key?opened.id:null
   const showing=useRef(false)
   showing.current=!!active
@@ -37,7 +37,7 @@ export function LiveMurals({children}:{children:ReactNode}) {
         if(!alive)return
         if(error){ if(showing.current)tick(n=>n+1);return }
         if(ready && data?.presentation && data.presentation!==previous?.presentation && data.board_id)
-          setOpened({key,id:data.board_id})
+          setOpened({key,id:data.board_id,token:data.presentation})
         if(previous?.revision!==data?.revision || (!data && showing.current))tick(n=>n+1)
         previous=data
         ready=true
@@ -70,7 +70,7 @@ export function LiveMurals({children}:{children:ReactNode}) {
   },[campaign,user,key])
   return <Session.Provider value={{revision,open:id=>setOpened({key,id})}}>
     {children}
-    {active && <MuralWindow key={key+active} campaign={campaign} id={active} revision={revision}
+    {active && <MuralWindow key={key+active} campaign={campaign} id={active} revision={revision} presentation={opened?.token}
       close={()=>{setOpened(null);tick(n=>n+1)}}/>}
   </Session.Provider>
 }

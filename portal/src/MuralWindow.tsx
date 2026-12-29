@@ -3,16 +3,22 @@ import { Icon } from './UI'
 import { everyone, message, readBoard, writeBoard, type Board, type Person, type Point, type Save, type Scope } from './muralApi'
 import { MuralCanvas } from './MuralCanvas'
 import { ClueForm, Discussion, History, Inspector, Settings } from './MuralPanels'
+import { investigate, execute, remember, type Workspace, type Steps, type Command } from './investigationApi'
+import { Investigation, ClueActions, Reactions, Presentation, CluePermission } from './Investigation'
 
-type Panel='list'|'archive'|'history'|'discussion'|'new'|'edit'|'details'|'settings'|''
+type Panel='list'|'archive'|'history'|'discussion'|'new'|'edit'|'details'|'settings'|'lab'|''
 const titles={list:'Evidências',archive:'Arquivo do mestre',history:'Histórico',discussion:'Teorias e anotações',
-  new:'Nova pista',edit:'Editar pista',details:'Detalhes',settings:'Configurações do mural','':''}
+  new:'Nova pista',edit:'Editar pista',details:'Detalhes',settings:'Configurações do mural',lab:'Investigar','':''}
 
-export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:string;revision:number;close:()=>void}){
+export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:string;id:string;revision:number;close:()=>void;presentation?:string}){
   const ref=useRef<HTMLDialogElement>(null)
   const [viewer,simulate]=useState<string|null>(null)
   const scope=useMemo<Scope>(()=>({p_campaign:campaign,p_board:id,p_viewer:viewer}),[campaign,id,viewer])
   const [board,set]=useState<Board>()
+  const [workspace,load]=useState<Workspace>()
+  const [steps,record]=useState<Steps>({past:[],future:[]})
+  const [stage,present]=useState<string>()
+  const [dismissed,dismiss]=useState<string>()
   const [players,roster]=useState<Person[]>([])
   const [panel,setPanel]=useState<Panel>(''), [selected,select]=useState('')
   const editing=panel==='edit'||panel==='new'||panel==='settings'
@@ -35,8 +41,9 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
   const refresh=useCallback(async()=>{
     const request=++serial.current
     try{
-      const next=await readBoard(scope)
+      const [next,data]=await Promise.all([readBoard(scope),scope.p_viewer?undefined:investigate(scope)])
       if(request!==serial.current)return
+      load(data)
       set(next)
       if(next.master)roster(next.players)
       if(!next.master && !scope.p_viewer){
@@ -49,6 +56,7 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
     }catch(e){
       if(request!==serial.current)return
       set(undefined)
+      load(undefined)
       fail(message(e))
     }
   },[scope])
@@ -76,6 +84,9 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
     if(lock.current)return
     serial.current++
     set(undefined)
+    load(undefined)
+    present(undefined)
+    dismiss(presentation)
     simulate(uid)
     show('')
     select('')
@@ -83,7 +94,34 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
     fail('')
     tell('')
   }
+  async function run(command:Command,direction?:keyof Steps) {
+    if(lock.current || !board || viewer || !workspace || conflict)return false
+    lock.current=true
+    wait(true)
+    serial.current++
+    fail('')
+    tell('')
+    try {
+      const {inverse}=await execute(scope,command)
+      if(inverse)record(s=>remember(s,inverse,direction))
+      await refresh()
+      if(command.action==='present')present(String(command.target))
+      if(command.action==='evidence')center({x:Number(command.x),y:Number(command.y)})
+      tell(direction==='past'?'Alteração desfeita':direction==='future'?'Alteração refeita':
+        command.action==='present'?'Apresentação enviada':'Alterações salvas')
+      return true
+    } catch(e) {
+      fail(e instanceof Error && command.action==='present' && e.message==='mural_limit'
+        ?'Aguarde 15 segundos entre apresentações.':message(e))
+      if(e instanceof Error && ['mural_conflict','mural_denied'].includes(e.message)){
+        if(direction)record({past:[],future:[]})
+        await refresh()
+      }
+      return false
+    } finally {lock.current=false;wait(false)}
+  }
   const save:Save=async(action,data={})=>{
+    if(action==='note')return run({action:'publication',...data})
     if(lock.current || !board || viewer || conflict)return false
     lock.current=true
     wait(true)
@@ -134,6 +172,11 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
   const previewing=viewer!==null
   const showPanel=panel && (!['details','edit'].includes(panel) || !!clue)
   const props=board && {board,save,busy:busy||conflict,close:()=>show('')}
+  const tools=workspace && board && !previewing ? {board,data:workspace,run,busy,choose:(key:string)=>choose(key,true),scope} : undefined
+  const showToken=workspace?.presentation
+  const incoming=presentation && presentation!==dismissed && showToken?.token===presentation ? showToken.target:undefined
+  const onStage=incoming||stage
+  const undo=steps.past.at(-1),redo=steps.future.at(-1)
   return <dialog ref={ref} className="mural-window" aria-label="Mural de investigação"
     onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();if(showPanel)toggle('');else leave()}}>
     <div className="mural-top">
@@ -168,8 +211,13 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
     {board && props && <>
       <div className="mural-toolbar">
         {master && <button className="primary" disabled={busy} onClick={()=>toggle('new')}><Icon name="plus"/>Nova pista</button>}
+        {tools && <button className={master?'':'primary'} aria-pressed={panel==='lab'} onClick={()=>toggle('lab')}><Icon name="search"/>Investigar</button>}
         <button aria-pressed={panel==='list'} onClick={()=>toggle('list')}><Icon name="list"/>Pistas · {visible.length}</button>
         <button aria-pressed={panel==='discussion'} onClick={()=>toggle('discussion')}><Icon name="pinned"/>Teorias · {board.notes.length}</button>
+        {tools && <>
+          <button disabled={!undo||busy||editing} onClick={()=>undo&&void run(undo,'past')}>↶ Desfazer</button>
+          <button disabled={!redo||busy||editing} onClick={()=>redo&&void run(redo,'future')}>↷ Refazer</button>
+        </>}
         {master && <>
           <button aria-pressed={panel==='archive'} onClick={()=>toggle('archive')}><Icon name="archive"/>Arquivo · {archived.length}</button>
           <button aria-pressed={panel==='history'} onClick={()=>toggle('history')}><Icon name="history"/>Histórico</button>
@@ -178,6 +226,7 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
       </div>
       <div className="mural-workarea">
         <MuralCanvas board={board} scope={scope} selected={panel==='details'?selected:undefined} choose={choose}
+          contributions={tools?.data.items}
           save={save} busy={busy||editing} add={()=>toggle('new')} focus={focus}/>
         {showPanel && <section className="mural-panel" key={panel+selected}>
           <div className="mural-side-title">
@@ -191,14 +240,19 @@ export function MuralWindow({campaign,id,revision,close}:{campaign:string;id:str
               {c.title}<Icon name="arrow"/></button>)}
             {panel==='archive' && !archived.length && <p>Nenhuma pista arquivada.</p>}
           </>}
-          {panel==='discussion' && <Discussion {...props} preview={previewing}/>}
+          {panel==='lab' && tools && <Investigation {...tools} discuss={()=>show('discussion')}/>}
+          {panel==='discussion' && <Discussion {...props} preview={previewing}>
+            {target=>tools && <Reactions {...tools} target={target} canPresent/>}
+          </Discussion>}
           {master && panel==='history' && <History board={board}/>}
-          {master && panel==='settings' && <Settings {...props}/>}
+          {master && panel==='settings' && <>{tools && <CluePermission {...tools}/>}<Settings {...props}/></>}
           {master && (panel==='new'||panel==='edit') && <ClueForm {...props} item={panel==='edit'?clue:undefined}/>}
           {panel==='details' && clue && <Inspector {...props} scope={scope} clue={clue} choose={id=>choose(id,true)} edit={()=>show('edit')}/>}
+          {panel==='details' && clue && tools && <ClueActions {...tools} clue={clue}/>}
         </section>}
       </div>
     </>}
+    {onStage && tools && <Presentation {...tools} target={onStage} close={()=>{present(undefined);dismiss(presentation)}}/>}
     {(busy||notice) && <div role="status" className="mural-status">{busy?'Salvando…':notice}</div>}
     {discovered && !busy && !notice && <div role="status" className="mural-discovery">
       <button onClick={()=>choose(discovered.id,true)}><Icon name="eye"/>

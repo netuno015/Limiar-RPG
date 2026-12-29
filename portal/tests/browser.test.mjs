@@ -1054,7 +1054,7 @@ test('jogador não consulta o painel nem vê os indicadores na campanha, mesmo s
   assert.equal(calls.includes('/rest/v1/rpc/campaign_agent_status'),false)
 })
 
-test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair da campanha', async t=>{
+async function muralSession(t){
   const env=await muralDatabase(t)
   let notifyPlayer, delayed=false
   // Exercita a inscrição do SDK sem conexão ao projeto real. A notificação
@@ -1081,8 +1081,9 @@ test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair 
       if(command==='mural_events')return env.query('select * from public.mural_events')
       const {p_board,p_viewer,p_clue,p_action,p_version,p_data}=body
       assert.equal(body.p_campaign,campaignId)
-      const params=command==='mural_read'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:[p_board,p_version,p_action,p_data]
-      assert.ok(['mural_read','mural_file','mural_write'].includes(command))
+      const params=command==='mural_read'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
+        command==='mural_workspace'?[p_board,p_action,p_data]:[p_board,p_version,p_action,p_data]
+      assert.ok(['mural_read','mural_file','mural_write','mural_workspace'].includes(command))
       const result=(await env.rpc(command,env.campaign,...params))[command]
       if(delayed && p_action==='clue'){
         delayed=false
@@ -1093,8 +1094,8 @@ test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair 
     serial=work.catch(()=>{})
     return work
   }
-  const enter=async master=>{
-    const {page}=await session(t,{master,member:true,wall:wall(master?env.gm:env.one),socket:master?undefined:socket})
+  const enter=async (master,uid=env.one)=>{
+    const {page}=await session(t,{master,member:true,wall:wall(master?env.gm:uid),socket:master?undefined:socket})
     page.setDefaultTimeout(12000)
     page.on('dialog',d=>d.accept())
     if(master)await page.setViewportSize({width:1440,height:900})
@@ -1107,6 +1108,100 @@ test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair 
     await page.getByRole('button',{name:'Murais',exact:true}).waitFor()
     return page
   }
+  return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind)}
+}
+
+test('jogadores investigam em duas sessões, debatem e apresentam sem expor o caderno',async t=>{
+  const {env,enter,notifyPlayer}=await muralSession(t)
+  const {rpc,campaign,login,one,two,query}=env
+  const {id}=(await rpc('mural_write',campaign,null,null,'create',{name:'Caso 17',allow_notes:true})).mural_write
+  await rpc('mural_write',campaign,id,1,'present',{})
+  await rpc('mural_workspace',campaign,id,'permission',{value:true})
+  for(const [uid,name] of [[one,'Lia'],[two,'Theo']]){
+    await login(uid)
+    const [agent]=await query('insert into public.characters(owner_id,name) values($1,$2) returning id',[uid,name])
+    await rpc('campaign_action',campaign,'link',agent.id,'')
+  }
+  const click=(page,name)=>page.getByRole('button',{name,exact:true}).click()
+  const a=await enter(false),b=await enter(false,two)
+  const act=name=>click(a,name)
+  const panel=a.locator('.mural-panel')
+  const back=()=>act('Voltar às ferramentas')
+  const shot=async name=>{
+    if(process.env.MURAL_SNAPSHOTS)await a.screenshot({path:'.limiar/caso-'+name+'.png',animations:'disabled'})
+  }
+  await click(a,'Murais')
+  await a.locator('.mural-cover').click()
+  await act('Investigar')
+  await shot('ferramentas')
+  await act('Caderno pessoal')
+  await panel.getByLabel('Anotação privada').fill('Meu diário particular')
+  await act('Salvar no caderno')
+  await panel.getByText('Meu diário particular').waitFor()
+  await act('Enviar em segredo')
+  await panel.getByLabel('Destinatário').selectOption({index:1})
+  await panel.getByLabel('Mensagem privada').fill('Encontre-me na ponte.')
+  await act('Enviar segredo')
+  await panel.locator('.case-private').waitFor({state:'hidden'})
+  await back()
+  await act('Adicionar pista')
+  for(const title of ['Hospital','Chave']){
+    await panel.getByLabel('Título',{exact:true}).fill(title)
+    await panel.getByLabel('Texto da pista').fill('Registro '+title)
+    await act('Publicar pista')
+    await a.locator('.mural-pin').filter({hasText:title}).waitFor()
+  }
+  await act('↶ Desfazer')
+  await a.locator('.mural-pin').filter({hasText:'Chave'}).waitFor({state:'hidden'})
+  await act('↷ Refazer')
+  await a.locator('.mural-pin').filter({hasText:'Chave'}).waitFor()
+  await back()
+  await act('Objetivos')
+  await panel.getByLabel('Novo objetivo').fill('Entrevistar o médico')
+  await act('Adicionar objetivo')
+  await panel.getByRole('checkbox',{name:'Entrevistar o médico'}).click()
+  await panel.getByText(/1 de 1 objetivos/).waitFor()
+  await back()
+  await act('Deduções')
+  await panel.getByLabel('Hospital').check()
+  await panel.getByLabel('Chave').check()
+  await panel.getByLabel('Conclusão').fill('A chave abre o hospital.')
+  await act('Compartilhar dedução')
+  await panel.locator('.case-card').getByText('A chave abre o hospital.').waitFor()
+  await shot('deducao')
+  await act('Apresentar')
+  await a.getByRole('dialog',{name:'Apresentação da dedução'}).waitFor()
+  notifyPlayer('UPDATE')
+  const slide=b.getByRole('dialog',{name:'Apresentação da dedução'})
+  await slide.getByText('A chave abre o hospital.').waitFor()
+  await click(slide,'Concordo 0')
+  await slide.getByText(/Concordo/).filter({hasText:'1'}).waitFor()
+  await click(slide,'Complementos · 0')
+  await slide.getByLabel('Complementar a discussão').fill('Vi uma porta azul.')
+  await click(slide,'Enviar complemento')
+  await slide.locator('.case-reply').getByText('Vi uma porta azul.').waitFor()
+  await click(slide,'Voltar ao mural')
+  await click(b,'Investigar')
+  await click(b,'Segredos')
+  await b.getByText('Encontre-me na ponte.').waitFor()
+  assert.doesNotMatch(await b.locator('.mural-window').innerText(),/Meu diário particular/)
+  await act('Voltar ao mural')
+  await act('Fechar painel')
+  await a.locator('.mural-pin').filter({hasText:'Hospital'}).click()
+  await act('Favoritar')
+  await panel.getByLabel('Comentário',{exact:true}).fill('A porta azul está fechada.')
+  await act('Comentar')
+  await panel.locator('.case-card').getByText('A porta azul está fechada.').waitFor()
+  await panel.getByText('Conectar evidências').click()
+  await panel.getByLabel('Outra evidência').selectOption({index:1})
+  await panel.getByLabel('Descrição da conexão').fill('Fechadura')
+  await act('Criar conexão')
+  await a.locator('.mural-wires path').waitFor({state:'attached'})
+  assert.equal(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+})
+
+test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair da campanha', async t=>{
+  const {env,wall,enter,notifyPlayer,delay}=await muralSession(t)
   const gm=await enter(true), player=await enter(false)
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click()
   const shot=async(page,file)=>{
@@ -1139,7 +1234,7 @@ test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair 
   await add('Retrato de Helena','A moldura traz o nome dela.','individual',true)
   await gm.locator('.mural-pin').filter({hasText:'Chave do porão'}).click()
   await click(gm,'Editar pista')
-  delayed=true
+  delay()
   await gm.locator('.mural-panel textarea').fill('A chave estava no forro.')
   await gm.locator('.mural-status').filter({hasText:'Salvando…'}).waitFor()
   await gm.locator('.mural-panel textarea').fill('A chave estava costurada no forro do casaco.')
@@ -1183,6 +1278,12 @@ test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair 
   await click(player,'Ampliar fotografia')
   await player.locator('.mural-photo img').evaluate(img=>img.decode())
   await click(player,'Ampliar imagem')
+  await click(player,'Girar 90°')
+  await click(player,'Destacar detalhe')
+  await player.locator('.mural-photo img').click()
+  await player.locator('.case-frame i').waitFor()
+  await click(player,'Desfazer destaque')
+  assert.equal(await player.locator('.case-frame i').count(),0)
   await player.keyboard.press('Escape')
   await click(player,'Fechar painel')
   await click(player,'Teorias · 0')
