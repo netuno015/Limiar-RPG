@@ -150,6 +150,17 @@ test('o controle do encontro ordena a iniciativa e atualiza os turnos, os recurs
   const condition = await patch({ op: 'add-condition', id: 'efeito-teste', name: 'Abalado', turns: 1 }, 'efeito-teste-01', action.body.version);
   assert.equal(condition.status, 200);
   assert.equal((await patch({ op: 'next-turn' }, 'turno-manual-01', condition.body.version)).status, 422);
+  assert.equal((await patch({op:'restart-turns'},'reset-manual-01',condition.body.version)).status,422);
+  assert.equal((await step({op:'restart-turns',confirmed:true},masterToken,'reset-leitura-01')).status,403);
+  assert.equal((await step({op:'restart-turns'},control.controlToken,'reset-sem-confirmar-00001')).status,422);
+  const restart=await step({op:'restart-turns',confirmed:true});
+  assert.equal(restart.body.state.round,1);
+  assert.equal(restart.body.state.activeId,id);
+  assert.deepEqual(restart.body.state.participants,started.body.state.participants);
+  const afterReset=(await request(`sheets/${id}`,{token:ownerToken})).body.sheet;
+  assert.equal(afterReset.combat.spent,0);
+  assert.equal(afterReset.resources.determination.current,30);
+  assert.equal(afterReset.combat.conditions[0].turns,1);
 
   const npcTurn = await step({ op: 'advance' });
   assert.equal(npcTurn.body.state.activeId, npc.id);

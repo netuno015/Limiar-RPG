@@ -41,3 +41,13 @@
   .roster-agent .actions > * { padding-inline: 5px; min-height: 44px }
   .agent-gauge { grid-template-columns: 3.25rem minmax(18px,1fr) minmax(3.65rem, auto); gap: 6px }
 }
+.meter-mode{display:grid;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr);font-size:.88rem}
+.meter-mode select{min-width:0;max-width:100%;padding:9px;font-size:.9rem}
+.play-entry{padding:12px;background:#211f2d;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.play-entry[aria-current]{color:var(--lavender);border-color:var(--accent)}
+.play-entry input[type=number]{width:92px}
+.readonly{overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}
+.readonly[open]>summary{margin-bottom:12px}
+.readonly img{max-width:100%;height:auto}
+.readonly dl{margin:0}
+.readonly dl dl dt{font-size:.9rem;min-width:90px}

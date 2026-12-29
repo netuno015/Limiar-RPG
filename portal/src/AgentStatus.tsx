@@ -117,9 +117,12 @@ const resources = [
   ['sanity', 'SAN', 'Sanidade', 'sanity'],
 ] as const
 
-export function AgentMeters({ reading }: { reading: Reading }) {
+export function AgentMeters({ reading, alternative=false }: { reading: Reading; alternative?:boolean }) {
   return <div className="agent-vitals">
-    {resources.map(([key, label, title, icon]) => {
+    {resources.map(([key, baseLabel, baseTitle, icon]) => {
+      if(alternative && key==='sanity')return null
+      const label=alternative&&key==='effort'?'PD':baseLabel
+      const title=label==='PD'?'Pontos de determinação':baseTitle
       const value = reading[key]
       const percent = value?.max ? Math.min(100, Math.max(0, value.current * 100 / value.max)) : 0
       return <div className={'agent-gauge ' + key} key={key} title={title}>

@@ -216,6 +216,12 @@
     }
     const powerAction = powers.additional(sheet, command, amount => updateCombat(sheet, { op: 'spend', amount }));
     if (powerAction) return powerAction;
+    if (op === 'restart-turns') {
+      state.turn = 1;
+      state.spent = 0;
+      for (const key of ['resisted','extra','surged']) delete state.scene[key];
+      return ['combat'];
+    }
     if (op === 'start-turn' || op === 'new-scene') {
       powers.start(sheet);
       state.turn = 1;

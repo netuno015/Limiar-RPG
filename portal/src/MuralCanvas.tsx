@@ -1,7 +1,23 @@
-import { useEffect, useRef, useState, type PointerEvent, type CSSProperties } from 'react'
+import { memo, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from 'react'
+import { MiniMap, margin, useCamera } from './MuralCamera'
 import { Icon, Modal } from './UI'
 import { media, clamp, kinds, states, stateIcons, symbols, type Board, type Clue, type Point, type Scope, type Save } from './muralApi'
 
+// Limita as transferências simultâneas ao enquadrar dezenas de anexos.
+const queue:Array<()=>void>=[]
+let loading=0
+async function thumbnailFile(scope:Scope,clue:Clue,signal:AbortSignal){
+  if(loading>=5)await new Promise<void>(resolve=>queue.push(resolve))
+  else loading++
+  try{
+    signal.throwIfAborted()
+    return await media(scope,clue,signal)
+  }finally{
+    const next=queue.shift()
+    if(next)next()
+    else loading--
+  }
+}
 export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue:Clue;thumbnail?:boolean;onAspect?:(ratio:number)=>void}) {
   const [url,set]=useState(''), [failed,fail]=useState(false)
   const box=useRef<HTMLDivElement>(null)
@@ -18,7 +34,7 @@ export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue
     if(!visible || !clue.file_id)return
     const controller=new AbortController()
     let resource=''
-    void media(scope,clue,controller.signal).then(blob=>{
+    void (thumbnail?thumbnailFile:media)(scope,clue,controller.signal).then(blob=>{
       if(controller.signal.aborted)return
       resource=URL.createObjectURL(blob)
       set(resource)
@@ -31,7 +47,7 @@ export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue
       clue.mime==='application/pdf'?<>
         <a className="button" target="_blank" rel="noopener noreferrer" href={url}>Abrir PDF ampliado <Icon name="arrow"/></a>
         <a download="documento.pdf" href={url}>Baixar PDF</a>
-      </>:thumbnail?<img alt="" src={url} draggable={false} onError={()=>fail(true)}
+      </>:thumbnail?<img alt="" decoding="async" src={url} draggable={false} onError={()=>fail(true)}
         onLoad={({currentTarget:img})=>onAspect?.(img.naturalWidth/img.naturalHeight)}/>:
         <Examine key={url} url={url} name={clue.title} failed={()=>fail(true)}/>}
   </div>
@@ -70,10 +86,10 @@ function Examine({url,name,failed}:{url:string;name:string;failed:()=>void}){
   </>
 }
 
+const Thumbnail=memo(Evidence,(a,b)=>a.scope===b.scope && a.clue.id===b.clue.id && a.clue.file_id===b.clue.file_id && a.clue.mime===b.clue.mime)
 type Drag = {item:Clue;start:Point;ratio:number;point:Point;moved:boolean}
 const center=(p:Point)=>({x:p.x+110,y:p.y+90})
 // O centro da pista é fixo nos dois estilos e serve de âncora para os fios.
-const margin=900 // meia diagonal da maior imagem girada, arredondada para cima
 function dimensions(item:Clue,ratios:Record<string,number>){
   if(!item.image?.free)return {width:220,height:180}
   const r=ratios[item.file_id!]||1
@@ -95,8 +111,8 @@ function wire(from:Point,to:Point){
   return `M${a.x},${a.y} Q${(a.x+b.x)/2},${(a.y+b.y)/2+Math.min(52,Math.abs(a.x-b.x)*.08)} ${b.x},${b.y}`
 }
 
-export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,contributions=[]}:
-  {board:Board;scope:Scope;selected?:string;choose:(id:string)=>void;save:Save;busy:boolean;add:()=>void;focus?:Point;contributions?:import('./investigationApi').Entry[]}) {
+export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,full,expandView,contributions=[]}:
+  {board:Board;scope:Scope;selected?:string;choose:(id:string)=>void;save:Save;busy:boolean;add:()=>void;focus?:Point;full:boolean;expandView:()=>void;contributions?:import('./investigationApi').Entry[]}) {
   const viewport=useRef<HTMLDivElement>(null), plane=useRef<HTMLDivElement>(null)
   const drag=useRef<Drag|null>(null), ignoreClick=useRef(false)
   const [moving,move]=useState<(Point & {id:string})|null>(null)
@@ -104,45 +120,81 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,con
   const [zoom,scale]=useState(1), [enlarge,expand]=useState('')
   const active=board.clues.filter(c=>c.visibility!=='archived')
   const favorites=new Set(contributions.filter(i=>i.kind==='favorite').map(i=>i.refs[0]))
-  const positions=new Map(active.map(c=>[c.id,moving?.id===c.id?moving:c]))
+  const [map,toggleMap]=useState(false),[options,toggle]=useState(false)
+  const [multi,pickMany]=useState(false),[picked,pick]=useState<string[]>([])
+  const [drawing,draw]=useState(false),[color,tint]=useState('#ff6a79'),[weight,thicken]=useState(6)
+  const [stroke,paint]=useState<number[][]>([])
+  const points=useRef<number[][]>([])
+  const selectedItems=board.master?active.filter(c=>picked.includes(c.id)):[]
+  function pack(item:Clue){
+    if(!board.master)return [item]
+    const root=picked.includes(item.id)?selectedItems:[item]
+    const bundles=new Set(root.flatMap(c=>c.bundle?[c.bundle]:[]))
+    return active.filter(c=>root.includes(c)||c.bundle&&bundles.has(c.bundle))
+  }
+  function shifted(item:Clue,target:Point){
+    const set=pack(item)
+    const dx=Math.min(...set.map(c=>3800-c.x),Math.max(...set.map(c=>-c.x),target.x-item.x))
+    const dy=Math.min(...set.map(c=>2600-c.y),Math.max(...set.map(c=>-c.y),target.y-item.y))
+    return set.map(c=>({id:c.id,x:c.x+dx,y:c.y+dy}))
+  }
+  const positions=new Map<string,Point>(active.map(c=>[c.id,c]))
+  const current=active.find(c=>c.id===moving?.id)
+  if(moving&&current)for(const point of shifted(current,moving))positions.set(point.id,point)
+  function layout(data:Record<string,unknown>){
+    void save('layout',{items:selectedItems.map(c=>({id:c.id,...data}))}).then(ok=>{if(ok){pick([]);pickMany(false)}})
+  }
   const preview=active.find(c=>c.id===enlarge)
-  const pan=useRef<{start:Point;left:number;top:number}|null>(null)
   const follow=useRef(true)
+  const camera=useCamera(viewport,zoom,scale,follow)
+  function jump(target:Point){
+    follow.current=false
+    camera.halt()
+    viewport.current?.scrollTo((target.x+margin)*zoom,(target.y+margin)*zoom)
+  }
   function fit(){
     const box=viewport.current
     if(!box || !active.length)return
+    camera.halt()
     const {width,height,x,y}=bounds(active,ratios)
     const z=Math.max(.04,Math.min(1,(box.clientWidth-40)/width,(box.clientHeight-96)/height))
     scale(z)
     requestAnimationFrame(()=>box.scrollTo((x+margin)*z,(y+margin)*z))
   }
   // O espectador acompanha o enquadramento até navegar por conta própria.
-  const layout=active.map(c=>[c.id,c.x,c.y,c.image?.revision,ratios[c.file_id!]].join(',')).join('|')
+  const signature=active.map(c=>[c.id,c.x,c.y,c.image?.revision,ratios[c.file_id!]].join(',')).join('|')
   useEffect(()=>{
     if(!active.length){follow.current=true;return}
     if(follow.current && !selected && !focus)fit()
-  },[layout,selected,focus])
+  },[signature,selected,focus])
   useEffect(()=>{
     const item=selected?active.find(c=>c.id===selected):focus
     const el=viewport.current
     if(!item || !el || !active.length)return
+    camera.halt()
+    if(!selected && 'id' in item){
+      const card=active.find(a=>a.id===item.id)
+      if(!card)return
+      const size=bounds([card],ratios)
+      const z=Math.max(.1,Math.min(1.4,(el.clientWidth-40)/size.width,(el.clientHeight-110)/size.height))
+      follow.current=false;scale(z)
+      requestAnimationFrame(()=>el.scrollTo((size.x+margin)*z,(size.y+margin)*z))
+      return
+    }
     // A abertura do painel estreita a mesa. Mantenha a seleção e os fios em
     // vista sem desfazer o zoom escolhido pelo participante.
     const area=bounds(active,ratios)
     const target=area.width*zoom<=el.clientWidth-40 && area.height*zoom<=el.clientHeight-96 ? area : center(item)
     el.scrollTo((target.x+margin)*zoom,(target.y+margin)*zoom)
   },[focus,selected])
-  function changeZoom(delta:number){
-    follow.current=false
-    const box=viewport.current!
-    const z=Math.max(.1,Math.min(2,Math.round((zoom+delta)*10)/10))
-    const x=box.scrollLeft/zoom, y=box.scrollTop/zoom
-    scale(z)
-    requestAnimationFrame(()=>box.scrollTo(x*z,y*z))
-  }
-  const movable=(item:Clue)=>board.master||!!item.image?.editable
+  const fixedGroups=new Set(active.flatMap(c=>c.bundle&&c.fixed?[c.bundle]:[]))
+  const blocked=(c:Clue)=>c.fixed||!!(c.bundle&&fixedGroups.has(c.bundle))
+  const blockedSelection=selectedItems.some(blocked)
+  const movable=(item:Clue)=>!full && !drawing && (board.master||!!item.image?.editable) && !blocked(item) &&
+    !(blockedSelection&&picked.includes(item.id))
   function movePin(item:Clue,{x,y}:Point){
-    return item.image?save('arrange',{id:item.id,revision:item.image.revision,x,y}):save('move',{id:item.id,x,y})
+    if(board.master)return save('layout',{items:shifted(item,{x,y})})
+    return save('arrange',{id:item.id,revision:item.image?.revision,x,y})
   }
   function start(e:PointerEvent<HTMLButtonElement>,item:Clue){
     ignoreClick.current=false
@@ -167,22 +219,30 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,con
     ignoreClick.current=true
     void movePin(d.item,d.point).finally(()=>move(null))
   }
+  function mark(e:PointerEvent<HTMLDivElement>){
+    const r=plane.current!.getBoundingClientRect()
+    const x=clamp((e.clientX-r.left)/zoom+margin,4100+2*margin)-margin
+    const y=clamp((e.clientY-r.top)/zoom+margin,2900+2*margin)-margin
+    const last=points.current.at(-1)
+    if(last && (points.current.length>=512 || Math.hypot(last[0]!-x,last[1]!-y)<2))return
+    points.current=[...points.current,[x,y]]
+    paint(points.current)
+  }
+  const pen=board.master && drawing && !full
   return <div className="mural-stage">
-    <div className="mural-viewport" ref={viewport} tabIndex={0} aria-label="Área de investigação"
-      onWheel={()=>{follow.current=false}}
+    <div className={'mural-viewport'+(pen?' inking':'')} ref={viewport} tabIndex={0} aria-label="Área de investigação"
       onTouchMove={()=>{follow.current=false}}
-      onKeyDown={()=>{follow.current=false}}
       onPointerDown={e=>{
-        if(e.pointerType!=='mouse' || e.button!==0 || (e.target as HTMLElement).closest('button'))return
-        const el=e.currentTarget
-        pan.current={start:{x:e.clientX,y:e.clientY},left:el.scrollLeft,top:el.scrollTop}
-        el.setPointerCapture(e.pointerId)
+        if(pen && e.button===0 && !busy){
+          points.current=[];e.currentTarget.setPointerCapture(e.pointerId);mark(e)
+        }else camera.down(e)
       }}
-      onPointerMove={e=>{
-        const p=pan.current
-        if(p){follow.current=false;e.currentTarget.scrollTo(p.left+p.start.x-e.clientX,p.top+p.start.y-e.clientY)}
+      onPointerMove={e=>{if(pen&&points.current.length)mark(e);else camera.move(e)}}
+      onPointerUp={()=>{
+        if(pen&&points.current.length>1)void save('ink',{id:crypto.randomUUID(),color,weight,points:points.current})
+        points.current=[];paint([]);camera.up()
       }}
-      onPointerUp={()=>{pan.current=null}} onPointerCancel={()=>{pan.current=null}}>
+      onPointerCancel={()=>{camera.up();points.current=[];paint([])}}>
       <div className="mural-world" style={{width:'calc(100% + '+(4100+2*margin)*zoom+'px)',height:'calc(100% + '+(2900+2*margin)*zoom+'px)',
         padding:'calc(50cqh + '+margin*zoom+'px) calc(50cqw + '+margin*zoom+'px)'}}>
         <div className="mural-plane" ref={plane} style={{transform:'scale('+zoom+')'}}>
@@ -196,7 +256,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,con
             {board.threads.map(t=>{
               const a=positions.get(t.a),b=positions.get(t.b)
               if(!a || !b)return null
-              return <path key={t.a+t.b} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={3.5}/>
+              return <path key={t.a+t.b} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={t.weight||4} strokeLinecap="round" strokeDasharray={t.pattern==='dash'?'16 12':t.pattern==='dot'?'1 '+((t.weight||4)*2+4):undefined}/>
             })}
           </svg>
           {active.map(item=>{
@@ -204,9 +264,9 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,con
             const loose=item.image?.free
             const pos=loose?center(p):p
             return <button key={item.id} data-clue={item.id} data-movable={movable(item)} className={'mural-pin '+(loose?'loose':item.kind)}
-              style={{left:pos.x,top:pos.y,...dimensions(item,ratios),zIndex:loose?51+item.image!.layer:undefined,
+              style={{left:pos.x,top:pos.y,...dimensions(item,ratios),zIndex:51+(item.image?.layer??item.layer??0),
                 '--tilt':(loose?item.image!.angle:((item.id.charCodeAt(0)%5)-2)*.7)+'deg'} as CSSProperties}
-              aria-pressed={selected===item.id} aria-label={item.title+(board.master?' · '+states[item.visibility]:'')}
+              aria-pressed={selected===item.id||picked.includes(item.id)} data-picked={board.master && picked.includes(item.id)} aria-label={item.title+(board.master?' · '+states[item.visibility]:'')}
               onPointerDown={e=>start(e,item)} onPointerMove={slide} onPointerUp={()=>stop()} onPointerCancel={()=>stop(true)}
               onKeyDown={e=>{
                 if(!movable(item) || busy || !['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key))return
@@ -215,17 +275,29 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,con
                 void movePin(item,{x:clamp(item.x+step*(Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft')),3800),
                   y:clamp(item.y+step*(Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp')),2600)})
               }}
-              onClick={e=>{if(!ignoreClick.current || e.detail===0)choose(item.id);ignoreClick.current=false}}
+              onClick={e=>{
+                if(!ignoreClick.current||e.detail===0){
+                  if(!full&&board.master&&(multi||e.shiftKey||e.ctrlKey||e.metaKey)){
+                    pickMany(true);pick(list=>list.includes(item.id)?list.filter(k=>k!==item.id):[...list,item.id])
+                  }else choose(item.id)
+                }
+                ignoreClick.current=false
+              }}
               onDoubleClick={()=>{if(item.file_id)expand(item.id)}}>
               {!loose && <span className="mural-tag"><Icon name={symbols[item.kind]}/>{kinds[item.kind]}
                 {board.master && <span data-state={item.visibility}><Icon name={stateIcons[item.visibility]}/>{states[item.visibility]}</span>}</span>}
-              {item.mime?.startsWith('image/')?<Evidence key={item.file_id} scope={scope} clue={item} thumbnail
+              {item.mime?.startsWith('image/')?<Thumbnail key={item.file_id} scope={scope} clue={item} thumbnail
                 onAspect={ratio=>measure(old=>old[item.file_id!]===ratio?old:{...old,[item.file_id!]:ratio})}/>:
                 item.kind==='audio'?<span className="mural-wave">{Array.from({length:40},(_,i)=><i key={i} style={{height:(12+Math.abs(Math.sin(i*2.1)*Math.cos(i*.24))*80)+'%'}}/>)}</span>:
                 <span className="mural-fragment">{item.body || (item.mime?'Documento em PDF':'')}</span>}
-              {!loose && <strong>{favorites.has(item.id)&&<span aria-label="Favorita">★ </span>}{item.title}</strong>}
+              {!loose && item.tag&&<span className="studio-pin-tag">{item.tag}</span>}
+              {!loose && <strong>{(item.sealed||item.fixed)&&<Icon name="lock"/>}{favorites.has(item.id)&&<span aria-label="Favorita">★ </span>}{item.title}</strong>}
             </button>
           })}
+          <svg className="studio-ink" aria-hidden="true" width="4100" height="2900" style={{overflow:'visible'}}>
+            {board.drawings?.map(line=><polyline key={line.id} stroke={line.color} strokeWidth={line.weight} points={line.points.join(' ')}/>)}
+            {stroke.length>0&&<polyline stroke={color} strokeWidth={weight} points={stroke.join(' ')}/>}
+          </svg>
         </div>
       </div>
     </div>
@@ -233,10 +305,49 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,con
       <h3>{board.master?'Comece com uma pista':'Nenhuma pista revelada'}</h3>
       <p>{board.master?'Arraste as evidências pelo mural e ligue as que têm algo em comum.':'As próximas descobertas aparecerão aqui durante a sessão.'}</p>
       {board.master && <button onClick={add}>Adicionar pista</button>}</div>}
+    {!full&&<div className="studio-dock">
+      <div className="studio-row">
+        <button aria-label="Câmera e ferramentas" title="Câmera e ferramentas" aria-expanded={options} onClick={()=>toggle(!options)}><Icon name="sliders"/></button>
+        <button aria-pressed={map} onClick={()=>toggleMap(!map)}>Minimapa</button>
+        <button onClick={expandView}>Tela cheia</button>
+      </div>
+      {(options||multi||pen)&&<div className="studio-pop">
+        {options&&<>
+          <label>Sensibilidade · {camera.sensitivity.toFixed(1)}×
+          <input type="range" min=".5" max="3" step=".1" value={camera.sensitivity} onChange={e=>camera.configure(e.target.valueAsNumber)}/></label>
+          <small>Use WASD ou arraste com o botão central. A roda aproxima o ponto sob o cursor.</small>
+          <button onClick={()=>{follow.current=true;fit();toggle(false)}}>Centralizar evidências</button>
+        </>}
+        {board.master&&<>
+        <div className="studio-row">
+          <button aria-pressed={multi} onClick={()=>{pickMany(!multi);pick([]);draw(false);toggle(false)}}>Seleção múltipla</button>
+          <button aria-pressed={drawing} onClick={()=>{draw(!drawing);pickMany(false);pick([]);toggle(false)}}>Desenhar</button>
+        </div>
+        {multi&&<>
+          <small>{selectedItems.length} selecionadas · Toque nas pistas e arraste em conjunto.</small>
+          <div className="mural-buttons">
+            <button disabled={busy||selectedItems.length<2} onClick={()=>layout({bundle:crypto.randomUUID()})}>Agrupar</button>
+            <button disabled={busy||!selectedItems.length} onClick={()=>layout({bundle:null})}>Desagrupar</button>
+            <button disabled={busy||!selectedItems.length} onClick={()=>layout({fixed:!selectedItems.every(c=>c.fixed)})}>
+              {selectedItems.length&&selectedItems.every(c=>c.fixed)?'Desbloquear':'Bloquear'}</button>
+          </div>
+        </>}
+        {pen&&<>
+          <small>Traços visíveis para todos ao publicar. Evite marcar pistas secretas.</small>
+          <div className="studio-row">
+            <input type="color" aria-label="Cor do desenho" value={color} onChange={e=>tint(e.target.value)}/>
+            <input type="range" aria-label="Espessura do desenho" min={1} max={32} value={weight} onChange={e=>thicken(e.target.valueAsNumber)}/>
+          </div>
+          <button disabled={busy||!board.drawings?.length} onClick={()=>void save('erase',{id:board.drawings?.at(-1)?.id})}>Apagar último traço</button>
+        </>}
+        </>}
+      </div>}
+    </div>}
+    {map&&!full&&<MiniMap viewport={viewport} zoom={zoom} items={active} wires={board.threads} go={jump}/>}
     <div className="mural-zoom">
-      <button aria-label="Reduzir mural" onClick={()=>changeZoom(-.2)}><Icon name="minus"/></button>
-      <button onClick={()=>changeZoom(1-zoom)} aria-label="Tamanho original">{Math.round(zoom*100)}%</button>
-      <button aria-label="Ampliar mural" onClick={()=>changeZoom(.2)}><Icon name="plus"/></button>
+      <button aria-label="Reduzir mural" onClick={()=>camera.changeZoom(-.2)}><Icon name="minus"/></button>
+      <button onClick={()=>camera.changeZoom(1-zoom)} aria-label="Tamanho original">{Math.round(zoom*100)}%</button>
+      <button aria-label="Ampliar mural" onClick={()=>camera.changeZoom(.2)}><Icon name="plus"/></button>
       <button onClick={()=>{follow.current=true;fit()}} aria-label="Enquadrar pistas" title="Enquadrar pistas"><Icon name="fit"/></button>
     </div>
     {preview && <Modal title={preview.title} wide close={()=>expand('')}><Evidence scope={scope} clue={preview}/></Modal>}

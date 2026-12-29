@@ -26,6 +26,9 @@ export async function appearance(owner: string, update?: Appearance): Promise<Ap
 }
 
 const messages: Record<string, string> = {
+  EDIT_DENIED: 'O proprietário não autorizou a edição desta ficha ou revogou a permissão.',
+  LINK_GONE: 'Confira se o agente ainda está vinculado e aprovado nesta campanha.',
+  PLAY_CONFLICT: 'Os turnos mudaram em outra janela. Atualize o combate antes de continuar.',
   PLAYER_LIMIT: 'Esta campanha já atingiu o limite de jogadores.',
   AGENT_LIMIT: 'Você atingiu o limite de agentes nesta campanha. Desvincule um agente para abrir uma vaga.',
   INCOMPATIBLE: 'O NEX do agente supera o máximo permitido para entrada.',

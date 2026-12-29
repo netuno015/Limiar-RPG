@@ -252,6 +252,7 @@
     mergeResourceSheet(base, rules.normalizeResourceSheet({ ...raw, identity: base.identity, skills: base.skills, attributes: base.attributes, progress: base.progress, abilities: base.abilities, inventory: base.inventory }));
     for (const key of ['description', 'appearance', 'notes', 'personality']) base[key] = asText(raw[key], embedded && key === 'notes' ? 20000 : 4000);
     if (embedded) {
+      base.publicNotes = asText(raw.publicNotes, 4000);
       for (const key of ['resourceEvents', 'resourceArchive']) {
         base[key] = Array.isArray(raw[key]) ? raw[key].filter(validResourceEvent).slice(-120) : [];
       }
@@ -880,8 +881,11 @@
     if (tab === 'habilidades') { panel.innerHTML = catalog.renderAbilities(editorHost, character); return; }
     if (tab === 'rituais') { panel.innerHTML = catalog.renderRituals(editorHost, character); return; }
     if (tab === 'descricao') {
+      const fields = [['description', 'História'], ['appearance', 'Aparência']];
+      if (embedded) fields.push(['publicNotes', 'Anotações públicas · mestres das campanhas vinculadas']);
+      if (!portal?.hideNotes) fields.push(['notes', 'Anotações']);
       panel.innerHTML = `<div class="play-body"><h3 class="play-section-title">${icon('document')}Descrição do agente</h3><div class="entry-list">
-        ${[['description', 'História'], ['appearance', 'Aparência'], ['notes', 'Anotações']].map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="${embedded && key === 'notes' ? 20000 : 4000}">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
+      ${fields.map(([key, label]) => `<label class="field"><span>${label}</span><textarea class="text-input" data-description="${key}" maxlength="${embedded && key === 'notes' ? 20000 : 4000}">${escapeHtml(character[key])}</textarea></label>`).join('')}</div></div>`;
       return;
     }
     panel.innerHTML = `<div class="play-body"><div class="section-row"><h3 class="play-section-title">${icon('bag')}Inventário</h3><div class="action-row">${makeButton('Novo item', 'entry', 'inventory:', 'plus', 'outline-accent')}${makeButton('Nova arma', 'entry', 'attacks:', 'swords', 'outline-accent')}</div></div><div class="filter-bar"><input id="inventory-search" class="text-input" type="search" aria-label="Pesquisar inventário" placeholder="Pesquisar itens e armas" value="${escapeHtml(inventoryFilter.search)}"><select id="inventory-category" class="text-input" aria-label="Categoria"><option value="">Categorias</option>${[1, 2, 3, 4].map((category) => `<option value="${category}" ${inventoryFilter.category === String(category) ? 'selected' : ''}>${mechanics.roman[category]}</option>`).join('')}</select>${makeButton(inventoryFilter.favorite ? '★ Favoritos' : '☆ Favoritos', 'inventory-favorites')}</div><div class="inventory-tools">${makeButton(inventoryView().grid ? 'Ver lista' : 'Ver grade','inventory-view')}${makeButton('Expandir todos', 'inventory-expand', 'open', 'plus')}${makeButton('Recolher todos', 'inventory-expand', 'close', 'minus')}</div><div id="inventory-cards"></div></div>`;
@@ -2032,7 +2036,7 @@
     const modeLabel = { setup: 'Preparação', active: `Rodada ${round}`, finished: `Encerrado · rodada ${round}` }[status];
     const actions = manage ? {
       setup: makeButton('Adicionar NPC', 'encounter-form', 'npc', 'plus') + (participants.length ? makeButton('Rolar iniciativas', 'encounter-command', 'roll', 'die') + makeButton('Iniciar encontro', 'encounter-command', 'start', 'swords', 'primary') : ''),
-      active: makeButton('Próximo turno', 'encounter-command', 'advance', 'arrow-up-right', 'primary') + makeButton('Turno anterior', 'encounter-command', 'previous', 'undo') + makeButton('Encerrar encontro', 'encounter-command', 'finish'),
+      active: makeButton('Próximo turno', 'encounter-command', 'advance', 'arrow-up-right', 'primary') + makeButton('Turno anterior', 'encounter-command', 'previous', 'undo') + makeButton('Resetar turnos', 'encounter-command', 'restart-turns', 'undo') + makeButton('Encerrar encontro', 'encounter-command', 'finish'),
       finished: makeButton('Novo encontro', 'encounter-command', 'reset', 'plus', 'primary'),
     }[status] : status === 'active' && view.data.canAdvance ? makeButton('Próximo turno', 'encounter-command', 'advance', 'arrow-up-right', 'primary') : '';
     const roster = participants.map((entry) => {
@@ -2066,7 +2070,8 @@
     const view = masterView;
     if ((!view?.data?.canManageEncounter && !(op === 'advance' && view?.data?.canAdvance)) || view.busy) return;
     view.busy = true;
-    try { applyEncounterResponse(view, await sendEncounter(view, { op, id }, makeId())); }
+    if (op==='restart-turns' && !window.confirm('Reiniciar a primeira rodada e restaurar os limites por turno? Os saldos, a iniciativa e as condições serão mantidos.')) {view.busy=false;return;}
+    try { applyEncounterResponse(view, await sendEncounter(view, { op, id, ...(op==='restart-turns'?{confirmed:true}:{}) }, makeId())); }
     catch (error) {
       if (error.data?.encounter) applyEncounterResponse(view, error.data.encounter);
       toast(error.message, true);

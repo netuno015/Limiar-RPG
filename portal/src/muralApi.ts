@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|null}
 export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
 export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'|'arrange'|'delete'
+  |'layout'|'duplicate'|'seal'|'unlock'|'uv'|'ink'|'erase'|'spotlight'
 export type Mutation = {p_campaign:string; p_board:string|null; p_version:number|null; p_action:Action; p_data:Record<string,unknown>}
 export type Point = {x:number;y:number}
 export const kinds = {note:'Anotação',photo:'Fotografia',document:'Documento',audio:'Áudio'}
@@ -12,12 +13,17 @@ export const stateIcons = {secret:'lock',revealed:'eye',individual:'users',archi
 export type Kind = keyof typeof kinds
 export type Visibility = keyof typeof states
 export type Picture = {free:boolean;size:number;angle:number;layer:number;revision:string;editable:boolean}
-export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null;image?:Picture}
-export type Thread = {a:string;b:string;color:string}
+export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null;image?:Picture
+  fixed?:boolean;bundle?:string|null;tag?:string;layer?:number;protected?:boolean;sealed?:boolean;uv?:string;hasUV?:boolean
+  masks?:Array<{start:number;text:string}>;redacted?:boolean;agent_access?:string[]}
+export type Thread = {a:string;b:string;color:string;weight?:number;pattern?:'solid'|'dash'|'dot'}
+export type Stroke = {id:string;points:number[][];color:string;weight:number}
 export type Person = {id:string;name:string}
 export type Metadata = {id:string;name:string;description:string;published:boolean;allow_notes:boolean}
 export type Listing = {boards:(Metadata & {count:number;version?:number})[]}
 export type Board = Metadata & {
+  agents?:Array<Person & {owner:string}>
+  drawings?:Stroke[];spotlight?:{id:string;token:string}
   master:boolean; version:number|null; clues:Clue[]; threads:Thread[]; players:Person[]
   notes:{id:string;body:string;at:string;name:string;kind:'note'|'theory';mine:boolean}[]
   history:{name:string;at:string;detail:string;action:Action}[]
@@ -28,6 +34,9 @@ export const everyone = '00000000-0000-0000-0000-000000000000'
 export function message(error: unknown) {
   const code=error instanceof Error?error.message:''
   const messages:Record<string,string>={
+    puzzle_wait:'Muitas tentativas. Aguarde um minuto e tente novamente.',
+    wrong_answer:'Senha incorreta. Confira as pistas e tente novamente.',
+    position_locked:'Desbloqueie a pista ou mova o grupo inteiro.',
     mural_denied:'Você não tem acesso a este conteúdo. Confira o vínculo com a campanha e a publicação do mural.',
     mural_conflict:'Outra sessão alterou o mural. Recarregue antes de tentar novamente.',
     mural_invalid:'Confira os campos e tente novamente.',
@@ -36,12 +45,13 @@ export function message(error: unknown) {
     mural_private_limit:'Use até 1 MB por anexo privado e 4 MB de anexos privados por remetente na campanha.',
     mural_audience:'Escolha pelo menos um jogador que ainda pertença à campanha.',
     mural_file:'Arquivo inválido. Verifique o formato e o tamanho máximo de 4 MB.',
+    mural_masked:'Oculte a pista e retire a censura antes de alterar o texto.',
     mural_offline:'Não foi possível sincronizar o mural. Verifique sua conexão e tente novamente.',
   }
   return Object.hasOwn(messages,code)?messages[code]!:'Não foi possível concluir a operação. Confira os dados e tente novamente.'
 }
 function failure(error:{message:string;code:string}|null):never {
-  throw new Error(error?.message.startsWith('mural_')?error.message:error?.code?.startsWith('2')?'mural_invalid':'mural_offline')
+  throw new Error(error && (error.message.startsWith('mural_')||['position_locked','puzzle_wait'].includes(error.message))?error.message:error?.code?.startsWith('2')?'mural_invalid':'mural_offline')
 }
 export async function listing(id:string) {
   const {data,error}=await supabase().rpc('mural_read',{p_campaign:id,p_board:null,p_viewer:null})
@@ -58,6 +68,7 @@ export async function writeBoard(campaign:string,board:Pick<Board,'id'|'version'
     p_campaign:campaign,p_board:board?.id??null,p_version:board?.version??null,p_action:action,p_data:fields,
   })
   if (error || !data) return failure(error)
+  if(data.ok===false)throw new Error('wrong_answer')
   return data
 }
 

@@ -52,13 +52,15 @@ export async function downloadPrivate(scope:Scope,item:Entry){
   window.setTimeout(()=>URL.revokeObjectURL(url),10000)
 }
 
-export type Steps = {past:Command[];future:Command[]}
-export function remember(steps:Steps,inverse:Command,direction?:keyof Steps):Steps {
+export type Graphic = {action:'graphic';op:import('./muralApi').Action;id:string;revision:number;data:Record<string,unknown>}
+type Step=Command|Graphic
+export type Steps = {past:Step[];future:Step[]}
+export function remember(steps:Steps,inverse:Step,direction?:keyof Steps):Steps {
   // Nunca substituir uma revisão por outra obtida em uma atualização externa.
   // Só a gravação da própria operação pode avançar a revisão do passo anterior.
-  const advance=(list:Command[])=>list.map(step=>direction && step.id && step.id===inverse.id && inverse.revision
+  const advance=(list:Step[])=>list.map(step=>direction && step.id && step.id===inverse.id && inverse.revision
     ? {...step,revision:inverse.revision}:step)
-  const append=(list:Command[])=>[...advance(list).slice(-29),inverse]
+  const append=(list:Step[])=>[...advance(list).slice(-29),inverse]
   if(direction==='past')return {past:advance(steps.past.slice(0,-1)),future:append(steps.future)}
   if(direction==='future')return {past:append(steps.past),future:advance(steps.future.slice(0,-1))}
   return {past:append(steps.past),future:[]}

@@ -12,7 +12,13 @@ Em **Agentes → ••• → Excluir agente**, confira o nome e escolha **Excl
 
 ## Agentes e campanhas
 
-Em **Campanhas → Agentes**, o mestre acompanha PV, PE, SAN e DT das fichas aprovadas. PE usa a reserva de esforço ou determinação da ficha. A DT considera a Presença final, o limite por turno e os efeitos ativos. A SAN inclui a classe, a origem, o NEX e as perdas registradas. Um traço indica um valor indisponível.
+Em **Campanhas → Agentes**, o mestre pode exibir PV, PE, SAN e DT no modelo **Tradicional** ou PV, PD e DT no **Alternativo**. PE e PD representam a mesma reserva de esforço ou determinação da ficha. A DT considera a Presença final, o limite por turno e os efeitos ativos. A SAN inclui a classe, a origem, o NEX e as perdas registradas. Um traço indica um valor indisponível.
+
+**Modelo da campanha** grava a preferência no banco e aplica a escolha a todos. Para abrir exceções, altere **Modelo deste agente** no cartão. **Usar modelo da campanha** remove a exceção. A troca não modifica a ficha.
+
+**Abrir ficha** permite ao mestre consultar a ficha aprovada e suas anotações públicas. Na aba **Descrição** da ficha online, use **Anotações públicas** para informações que todos os mestres das campanhas vinculadas possam ler. As anotações pessoais continuam privadas por padrão. O dono pode compartilhar essas anotações e autorizar ou revogar a edição de forma independente no cartão da campanha. Com permissão, o mestre entra em **Editar ficha** e as alterações afetam a ficha original. Se outra janela tiver salvo primeiro, o portal avisa do conflito.
+
+Em **Campanhas → Combate**, o mestre marca os agentes, informa as iniciativas e inicia a luta. Empates seguem a ordem da lista. **Resetar turnos** exige confirmação e retorna à rodada 1, na primeira posição. Zera o gasto por turno e reinicia os controles de resistência, ataque extra e surto. Preserva saldos, iniciativa, condições e usos por cena. Se um participante sair, encerre o combate e inicie outro com a lista atual.
 
 O [painel do mestre](../supabase/migrations/20261228185609_painel_agentes_mestre.sql) consulta somente a campanha selecionada e valida o mestre no banco. A tabela de avisos do Realtime contém apenas identificadores e uma revisão. Se a conexão ao canal cair, a aba visível tenta atualizar os cartões a cada 12 segundos. Ao recuperar a conexão, o portal confere os valores novamente.
 
@@ -69,7 +75,8 @@ flowchart TD
 - `auth.users` guarda as identidades. Uma função de gatilho copia apenas o identificador e o nome de exibição para `public.users`. O usuário nunca define a função de mestre nos metadados.
 - `campaigns` guarda o mestre, nome, descrição pública, um UUID aleatório único como convite e seu vencimento em sete dias. A API não concede leitura direta das colunas do convite ao cliente. O mestre usa `get_invite` e `regenerate_invite`.
 - `campaign_members` tem chave primária composta, papel `gm` ou `player`, ficha opcional e data de entrada. A criação da campanha e a vinculação do mestre são atômicas. Só pode haver um mestre por campanha.
-- `campaign_agents` guarda os vínculos, com chaves estrangeiras compostas para o membro e o dono. A chave primária impede duplicação por campanha. `campaign_members.character_id` segue o primeiro vínculo aprovado para compatibilidade. Só o dono pode editar `characters`. O mestre pode consultar as fichas aprovadas, incluindo anotações. `campaign_overview` entrega resumos e `campaign_action` confere o papel, os limites e a propriedade sob bloqueio da campanha.
+- `campaign_agents` guarda os vínculos, com chaves estrangeiras compostas para o membro e o dono. A chave primária impede duplicação por campanha. `campaign_members.character_id` segue o primeiro vínculo aprovado para compatibilidade. `campaign_overview` entrega resumos e `campaign_action` confere o papel, os limites e a propriedade sob bloqueio da campanha.
+- O acesso direto a `characters` é do dono. A [migração de fichas e turnos](../supabase/migrations/20261229005910_campanha_fichas_turnos.sql) usa `campaign_play` para validar a conta, a campanha, o vínculo aprovado e a autorização do proprietário a cada operação. Excluir a ficha permanece exclusivo do proprietário. Desvincular a ficha revoga as permissões daquele vínculo. O Realtime envia avisos individuais de atualização sem o conteúdo da ficha.
 - Os rascunhos têm RLS por proprietário. Convites pendentes, preferências e ameaças no schema privado são acessados por funções. Essas três tabelas usam RLS sem políticas de acesso direto por intenção. O [aviso informativo do analisador](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy) corresponde a esse bloqueio.
 - `preview_invite` e `accept_invite` exigem autenticação. O aceite usa `FOR UPDATE` e `ON CONFLICT DO NOTHING`. A rotação invalida o código anterior, e `remove_member` também troca o código para impedir reentrada pelo mesmo link. Uma sessão já autenticada continua sujeita às políticas de acesso.
 - O schema `limiar_private` contém as funções privilegiadas com `search_path` fixo e validação do autor. Mantenha-o fora de **Exposed schemas**. As funções públicas usam os privilégios do chamador. Consulte [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) e [funções do banco](https://supabase.com/docs/guides/database/functions).
@@ -78,9 +85,11 @@ flowchart TD
 
 ## Configuração de produção
 
-O projeto LIMIAR RPG em São Paulo já recebeu as duas migrações. Para uma instalação nova, aplique a base e depois a atualização de agentes. No projeto hospedado, a segunda migração está registrada como `20261222223728_portal_agentes_campanhas`. Evite reaplicar o SQL nesse projeto. O [Supabase usa uma URL de retorno padrão](https://supabase.com/docs/guides/auth/redirect-urls) quando o endereço solicitado não está autorizado. Publicar o React não altera esses campos.
+Para uma instalação nova, aplique os arquivos de [migração](../supabase/migrations) em ordem de versão. No projeto hospedado, confira o histórico antes de atualizar. Instale as funções de banco antes de publicar o portal correspondente.
 
 ### Supabase Auth
+
+No projeto LIMIAR RPG em São Paulo, a atualização inicial dos vínculos está registrada como `20261222223728_portal_agentes_campanhas`. Evite reaplicar o SQL. O [Supabase usa uma URL de retorno padrão](https://supabase.com/docs/guides/auth/redirect-urls) quando o endereço solicitado não está autorizado. Publicar o React não altera esses campos.
 
 1. Em [Authentication → URL Configuration](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/url-configuration), salve os valores abaixo. Adicione os dois retornos em entradas separadas. Remova entradas de desenvolvimento e curingas amplos do projeto de produção.
 

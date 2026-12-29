@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './UI'
 import { everyone, listing, message, readBoard, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope } from './muralApi'
 import { MuralCanvas } from './MuralCanvas'
+import { inverse, Secrets } from './Studio'
 import { ClueForm, Discussion, History, Inspector, Settings } from './MuralPanels'
 import { investigate, execute, remember, type Workspace, type Steps, type Command } from './investigationApi'
 import { Investigation, ClueActions, Reactions, Presentation, CluePermission } from './Investigation'
@@ -50,6 +51,8 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
   const [discovery,announce]=useState('')
   const known=useRef<Set<string>|null>(null)
   const [focus,center]=useState<Point>()
+  const [full,maximize]=useState(false)
+  const received=useRef('')
   const [writing,wait]=useState(false), lock=useRef(false)
   const [draft,adjust]=useState<{id:string;image:Picture}>()
   const [sliding,hold]=useState(false)
@@ -154,7 +157,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       return false
     } finally {lock.current=false;wait(false)}
   }
-  const save:Save=async(action,data={})=>{
+  const save=async(action:Parameters<Save>[0],data:Record<string,unknown>={},direction?:keyof Steps):Promise<boolean>=>{
     if(action==='note')return run({action:'publication',...data})
     if(lock.current || !board || viewer || conflict)return false
     lock.current=true
@@ -166,10 +169,21 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       // Une a edição à versão aberta. Atualizações de outra janela não podem
       // transformar texto de uma pista secreta em texto público por acidente.
       const result=await writeBoard(campaign,{id,version:editVersion.current??board.version},action,data)
+      if(board.master){
+        const step=inverse(board,action,data,result)
+        // Não avançar a versão de uma ação anterior a uma alteração externa.
+        record(s=>{
+          if(direction&&step)return remember(s,step,direction)
+          const last=[...s.past].reverse().find(item=>item.action==='graphic')
+          const past=step&&(!last||last.revision===board.version)?s.past:s.past.filter(item=>item.action!=='graphic')
+          return step?remember({past,future:[]},step):{past,future:[]}
+        })
+      }
       if(editVersion.current!==null)editVersion.current=result.version
       await refresh()
       if(action==='clue' && !data.id && data.visibility!=='archived')center({x:Number(data.x),y:Number(data.y)})
-      tell(action==='present'?'Mural apresentado aos jogadores conectados.':'Alterações salvas')
+      tell(action==='present'?'Mural apresentado aos jogadores conectados.':action==='spotlight'?'Pista apresentada ao público autorizado.':
+        action==='duplicate'?'Cópia criada como pista secreta.':direction==='past'?'Alteração desfeita':direction?'Alteração refeita':'Alterações salvas')
       return true
     }catch(e){
       fail(message(e))
@@ -229,8 +243,31 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
   const incoming=presentation && presentation!==dismissed && showToken?.token===presentation ? showToken.target:undefined
   const onStage=incoming||stage
   const undo=steps.past.at(-1),redo=steps.future.at(-1)
-  return <dialog ref={ref} className="mural-window" aria-label="Mural de investigação"
-    onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();if(showPanel)toggle('');else leave()}}>
+  function replay(direction:keyof Steps){
+    if(!board||busy||editing||viewer)return
+    const step=steps[direction].at(-1)
+    if(!step)return
+    if(step.action!=='graphic'){void run(step,direction);return}
+    if(board.version!==step.revision){fail('O mural mudou. Esta ação não pode mais ser desfeita com segurança.');return}
+    const fields={...step.data}
+    if(step.op==='arrange')fields.revision=board.clues.find(c=>c.id===fields.id)?.image?.revision
+    void save(step.op,fields,direction)
+  }
+  useEffect(()=>{
+    if(!board?.spotlight||!presentation||presentation!==board.spotlight.token||received.current===presentation||busy||editing)return
+    const target=board.clues.find(c=>c.id===board.spotlight?.id)
+    if(!target)return
+    received.current=presentation
+    show('');select('');center({...target});tell('O mestre destacou “'+target.title+'”.')
+  },[presentation,board,busy,editing])
+  return <dialog ref={ref} className={'mural-window'+(full?' studio-full':'')} aria-label="Mural de investigação"
+    onKeyDown={e=>{
+      if(!(e.ctrlKey||e.metaKey)||e.altKey||e.repeat||(e.target as HTMLElement).closest('input,textarea,select,[contenteditable],dialog dialog'))return
+      const key=e.key.toLowerCase()
+      if(key==='z'||key==='y'){e.preventDefault();replay(key==='y'||e.shiftKey?'future':'past')}
+    }}
+    onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();if(full)maximize(false);else if(showPanel)toggle('');else leave()}}>
+    {full&&<button className="studio-exit" onClick={()=>maximize(false)}>Sair da tela cheia</button>}
     <div className="mural-top">
       <div className="mural-name">
         <small>{previewing?'Prévia do jogador':master&&!board?.published?'Rascunho · Só você':'Mural de investigação'}</small>
@@ -267,8 +304,8 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
         <button aria-pressed={panel==='list'} onClick={()=>toggle('list')}><Icon name="list"/>Pistas · {visible.length}</button>
         <button aria-pressed={panel==='discussion'} onClick={()=>toggle('discussion')}><Icon name="pinned"/>Teorias · {board.notes.length}</button>
         {tools && <>
-          <button disabled={!undo||busy||editing} onClick={()=>undo&&void run(undo,'past')}>↶ Desfazer</button>
-          <button disabled={!redo||busy||editing} onClick={()=>redo&&void run(redo,'future')}>↷ Refazer</button>
+          <button disabled={!undo||busy||editing} onClick={()=>replay('past')}>↶ Desfazer</button>
+          <button disabled={!redo||busy||editing} onClick={()=>replay('future')}>↷ Refazer</button>
         </>}
         {master && <>
           <button aria-pressed={panel==='archive'} onClick={()=>toggle('archive')}><Icon name="archive"/>Arquivo · {archived.length}</button>
@@ -277,7 +314,8 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
         </>}
       </div>
       <div className="mural-workarea">
-        <MuralCanvas board={canvas!} scope={scope} selected={panel==='details'?selected:undefined} choose={choose}
+        <MuralCanvas board={canvas!} scope={scope} selected={panel==='details'?selected:undefined} choose={key=>{maximize(false);choose(key)}}
+          full={full} expandView={()=>{if(canLeave()){show('');maximize(true)}}}
           contributions={tools?.data.items}
           save={save} busy={busy||editing} add={()=>toggle('new')} focus={focus}/>
         {showPanel && <section className="mural-panel" key={panel+selected}>
@@ -289,7 +327,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
             {panel==='list' && board.description && <p className="prose">{board.description}</p>}
             {panel==='list' && master && <small>Arraste as pistas ou use as setas do teclado. Selecione uma pista para editar ou ligar a outra.</small>}
             {(panel==='archive'?archived:visible).map(c=><button className="mural-row" key={c.id} onClick={()=>choose(c.id,true)}>
-              {c.title}<Icon name="arrow"/></button>)}
+              {c.title}{c.tag&&<span className="studio-tag">{c.tag}</span>}<Icon name="arrow"/></button>)}
             {panel==='archive' && !archived.length && <p>Nenhuma pista arquivada.</p>}
           </>}
           {panel==='lab' && tools && <Investigation {...tools} discuss={()=>show('discussion')}/>}
@@ -299,9 +337,11 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
           {master && panel==='history' && <History board={board}/>}
           {master && panel==='settings' && <>{tools && <CluePermission {...tools}/>}<Settings {...props}/></>}
           {master && (panel==='new'||panel==='edit') && <ClueForm {...props} item={panel==='edit'?clue:undefined}/>}
-          {panel==='details' && clue?.image?.editable && clue.visibility!=='archived' &&
+          {panel==='details' && clue && clue.visibility!=='archived' &&
+            <Secrets key={clue.id+String(clue.hasUV)+String(clue.sealed)+String(board.version??revision)} board={board} clue={clue} busy={busy} campaign={campaign} save={save} preview={previewing}/>}
+          {panel==='details' && clue?.image?.editable && !clue.fixed && clue.visibility!=='archived' &&
             <ImageControls image={pending||clue.image} disabled={writing} hold={hold} change={image=>adjust({id:clue.id,image})}/>}
-          {panel==='details' && clue && <Inspector {...props} scope={scope} clue={pending?{...clue,image:pending}:clue} choose={id=>choose(id,true)} edit={()=>show('edit')}/>}
+          {panel==='details' && clue && !clue.sealed && <Inspector {...props} scope={scope} clue={pending?{...clue,image:pending}:clue} choose={id=>choose(id,true)} edit={()=>show('edit')}/>}
           {panel==='details' && clue && tools && <ClueActions {...tools} clue={clue}/>}
         </section>}
       </div>

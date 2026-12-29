@@ -163,7 +163,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
       const events = readEvents(sheetId);
       const encounter = findEncounter.get(row.table_id);
       const turn = encounter && JSON.parse(encounter.data);
-      if (command.kind === 'combat' && command.op === 'start-turn') throw new ApiError(422, 'A primeira rodada é preparada pelo encontro.');
+      if (command.kind === 'combat' && ['start-turn','restart-turns'].includes(command.op)) throw new ApiError(422, 'A primeira rodada é preparada pelo encontro.');
       if (command.kind === 'combat' && command.op === 'spend' && command.ritual) throw new ApiError(422, 'Use a ação de conjuração para gastar o limite exclusivo de rituais.');
       if (command.kind === 'combat' && ['next-turn', 'new-scene'].includes(command.op) && turn?.status === 'active' && turn.participants.some(({ id }) => id === sheetId)) throw new ApiError(422, 'O mestre controla os turnos neste encontro.');
       if (command.kind === 'combat' && turn?.status === 'active' && turn.activeId !== sheetId && turn.participants.some(p => p.id === sheetId)) {
@@ -239,6 +239,9 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
     catch (error) { throw new ApiError(422, error.message); }
     let eventId;
     let changedSheet;
+    for (const id of change.restart || []) {
+      persistSheetChange(fromTable(id), {kind:'combat',op:'restart-turns'}, randomUUID(), `encounter:${tableId}`, readEvents(id), actor);
+    }
     if (change.sheetAction) {
       const { id, command: sheetCommand } = change.sheetAction;
       const row = fromTable(id);
@@ -384,6 +387,7 @@ function createMultiplayer({ db, transaction, ApiError, json, bodyOf, rateLimit,
       return { test, skill: name, passed, dt: presence.dt, damage, resource: presence.resource, effect: requestOnly ? 'none' : effect.kind, note: requestOnly ? '' : effect.note };
     },
     encounter(id, body, key, actor, damageRules, master = true, materialize) {
+      if (!master && body.command?.op !== 'advance') throw new ApiError(403, 'Apenas o mestre controla o encontro.');
       if (!key) throw new ApiError(400, 'Informe uma Idempotency-Key.');
       return postOperation(`encounter:${id}:${actor}`, key, body, () => {
         const result = updateEncounter(id, materialize ? { ...body, command: materialize(body.command) } : body, actor, damageRules);

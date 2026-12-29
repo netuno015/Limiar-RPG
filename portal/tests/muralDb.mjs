@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 
 export async function muralDatabase(t){
-  const db=new PGlite()
+  const db=new PGlite({extensions:{pgcrypto}})
   t.after(()=>db.close())
   const query=async(sql,args=[])=>(await db.query(sql,args)).rows
   const rpc=async(fn,...args)=>(await query(`select * from public.${fn}(${args.map((_,i)=>'$'+(i+1))})`,args))[0]
@@ -12,7 +13,8 @@ export async function muralDatabase(t){
     await query("select set_config('request.jwt.claim.sub',$1,false)",[id||''])
     await db.exec(id?'set role authenticated':'set role anon')
   }
-  await db.exec(`create role anon; create role authenticated; create schema auth;
+  await db.exec(`create schema extensions;create extension pgcrypto schema extensions;
+    create role anon; create role authenticated; create schema auth;
     create table auth.users(id uuid primary key,raw_user_meta_data jsonb);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     grant usage on schema auth to authenticated,anon; create publication supabase_realtime;`)

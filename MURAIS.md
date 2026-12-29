@@ -9,6 +9,28 @@
 5. Em **Salvar e apresentar**, confirme a publicação. O mural abre para os jogadores com a campanha ou uma ficha aberta a partir dela. Eles podem fechar o mural sem sair da ficha. Quem chega depois pode abri-lo em **Murais**. Uma apresentação anterior não interrompe a entrada de um novo participante.
 6. Durante a sessão, abra a pista para revelar, ocultar, arquivar ou editar o público. Em **Configurações**, o mestre pode restringir as teorias e voltar o mural a rascunho.
 
+## Navegar e organizar
+
+Abra **Câmera e ferramentas** no canto superior do mural. Ajuste a sensibilidade de 0,5× a 3× no navegador. Use WASD, arraste o fundo ou segure o botão central do mouse. A roda aproxima e afasta a região sob o cursor. No celular, deslize o fundo e use os botões de zoom. Toque ou arraste no **Minimapa** para navegar. **Centralizar evidências** reenquadra as pistas visíveis. **Tela cheia** oculta os menus até sair pelo botão ou com Esc.
+
+O mestre pode usar **Seleção múltipla** ou clicar com Shift para marcar pistas. Arraste para movê-las juntas. **Agrupar** mantém o conjunto após a seleção. Uma posição bloqueada impede mover o grupo inteiro. Para editar só uma pista, use **Sair do grupo** nos detalhes dela.
+
+- **Duplicar** cria uma cópia secreta, inclusive do anexo e das proteções, sem duplicar os fios ou conceder acessos. O anexo conta para a cota da campanha.
+- Em **Conectar a**, escolha a outra ponta, o estilo, a espessura e a cor. Selecione uma conexão existente para atualizá-la. Use **Etiqueta, UV e proteção** para identificar suspeitos, vítimas, locais ou outras categorias.
+- **Desenhar** permite escolher cor e espessura. Os traços de um mural publicado são visíveis a todos. Evite marcar informações secretas. Cabem até 200 traços de 512 pontos por mural.
+- **Ctrl+Z** e **Ctrl+Y** desfazem e refazem movimentos, ajustes de imagem, grupos, bloqueios, etiquetas, conexões, cópias e desenhos. Em campos de texto, os atalhos continuam controlando a digitação. Ações incompatíveis com outra edição ficam bloqueadas.
+- **Apresentar pista** enquadra uma pista publicada para quem tem acesso. Uma pista individual não redireciona os demais participantes.
+
+## Preparar segredos
+
+1. Crie a pista como **Secreta**. Nos detalhes, abra **Etiqueta, UV e proteção**. Salve a **Mensagem UV** para os jogadores descobrirem com a **Lanterna UV**.
+2. Selecione no texto o trecho exato a censurar. O botão **Revelar** libera cada seleção separadamente. Em documentos, transcreva o trecho no campo de descrição. O original em PDF ou imagem permanece bloqueado para os jogadores até retirar toda a censura. Em fotografias, gravações e anotações, a censura se limita ao texto.
+3. Use uma resposta de jogo como senha. O título e a etiqueta ficam visíveis ao público escolhido. Cada jogador resolve o enigma separadamente. Após seis respostas incorretas em um minuto, aguarde o fim do intervalo. Mudar a senha bloqueia o conteúdo novamente.
+4. Em **Editar pista → Visibilidade → Individual**, marque o jogador. Para restringir a entrega ao vínculo de uma ficha aprovada, escolha o agente dessa conta. Remover o vínculo encerra a concessão. Vincular outra vez exige nova autorização.
+5. Para ouvir uma gravação, selecione a pista de áudio e use o reprodutor nos detalhes do mural.
+
+As [regras de acesso do mural](supabase/migrations/20261229005912_mural_ferramentas.sql) também valem para as prévias e para a leitura dos anexos. Prepare as proteções antes de publicar.
+
 ## Imagens e camadas
 
 - **Fotografia** mantém a moldura clara e a legenda. **Imagem livre** mostra só a imagem, com a transparência original de PNG ou WebP. O título, a descrição e a visibilidade continuam disponíveis nos detalhes da pista.

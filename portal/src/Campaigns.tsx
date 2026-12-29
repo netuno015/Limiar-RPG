@@ -10,6 +10,7 @@ import { Creature, ThreatFields } from './Bestiary'
 import { Picker } from './Sheets'
 import { Murals } from './Murals'
 import { AgentMeters, Difficulty, useAgentPanel } from './AgentStatus'
+import { AccessOptions, AgentMode, Combat, usePlay } from './CampaignPlay'
 import * as api from './api'
 
 export function Dashboard() {
@@ -226,7 +227,7 @@ export function CampaignPage() {
   const { id = '' } = useParams()
   return <Detail key={id} id={id} />
 }
-const tabs = ['Visão geral', 'Agentes', 'Jogadores', 'Ameaças', 'Anotações', 'Diário', 'Convites', 'Configurações', 'Murais']
+const tabs = ['Visão geral', 'Agentes', 'Jogadores', 'Ameaças', 'Anotações', 'Diário', 'Convites', 'Configurações', 'Murais','Combate']
 function Detail({ id }: { id: string }) {
   const user = useUser(),
     location = useLocation(),
@@ -244,7 +245,8 @@ function Detail({ id }: { id: string }) {
   const [threat, edit] = useState<Threat | null>(null)
   const inviteChanged = useRef(false)
   const { value, refresh, fallback } = useResource(useCallback(() => api.readCampaign(id), [id]))
-  const panel = useAgentPanel(tab === 1 && value?.gm_id === user.id ? id : null, value?.agents ?? [])
+  const game = usePlay(tab===1||tab===9?id:'',user.id)
+  const panel = useAgentPanel((tab===1||tab===9) && value?.gm_id === user.id ? id : null, value?.agents ?? [])
   useEffect(() => {
     if (value?.gm_id === user.id && params.get('aba') === 'ameacas') select(3)
   }, [value?.gm_id, user.id, params])
@@ -312,7 +314,7 @@ function Detail({ id }: { id: string }) {
     )
   const roleName = (uid: string) => c.members.find((m) => m.user_id === uid)?.name || 'Agente'
   const sheetLink = (key: string) => '/fichas/' + key + '?campanha=' + id
-  const permissions = (i: number) => master || ![3, 6, 7].includes(i)
+  const permissions = (i: number) => master || ![3, 6, 7,9].includes(i)
   const stats = [
     ['Jogadores', players.length + '/' + s.players],
     ['Agentes', c.count],
@@ -359,7 +361,7 @@ function Detail({ id }: { id: string }) {
         </div>
       </div>
       <div className="tabs" aria-label="Seções da campanha">
-        {[0,1,2,8,3,4,5,6,7].map(
+        {[0,1,2,8,9,3,4,5,6,7].map(
           (i) =>
             permissions(i) && (
               <button key={i} aria-pressed={tab === i} onClick={() => openTab(i)}>
@@ -374,6 +376,8 @@ function Detail({ id }: { id: string }) {
         </p>
       )}
       {failure && !threat && <p role="alert">{failure}</p>}
+      {game.error && <p role="alert">{game.error} <button onClick={game.refresh}>Atualizar</button></p>}
+      {master && tab===9 && <Combat game={game} agents={panel.cards.filter(a=>!a.pending)}/>}
       {tab === 8 && <Murals campaign={id} master={master} />}
       {tab === 0 && (
         <>
@@ -460,6 +464,7 @@ function Detail({ id }: { id: string }) {
               {s.publicInfo ? 'Nenhum agente vinculado.' : 'Somente seus vínculos estão visíveis.'}
             </p>
           )}
+          {master && <AgentMode game={game}/>}
           <div className="roster-grid">
             {panel.cards.map((a) => (
               <article className="roster-agent" key={a.id}>
@@ -477,11 +482,14 @@ function Detail({ id }: { id: string }) {
                   </div>
                   {master && !a.pending && a.reading && <Difficulty value={a.reading.dt} />}
                 </header>
-                {master && !a.pending && a.reading && <AgentMeters reading={a.reading} />}
+                {master && !a.pending && a.reading && <AgentMeters reading={a.reading}
+                  alternative={(game.value?.links[a.id]?.mode??game.value?.mode)==='pd'} />}
+                {master && !a.pending && <AgentMode game={game} agent={a}/>}
+                {!master && a.user_id===user.id && !a.pending && <AccessOptions agent={a} game={game}/>}
                 <div className="actions">
                   {(a.user_id === user.id || (master && !a.pending)) && (
                     <Link className="button" to={sheetLink(a.id)}>
-                      Acessar ficha
+                      Abrir ficha
                     </Link>
                   )}
                   {master && a.pending && (

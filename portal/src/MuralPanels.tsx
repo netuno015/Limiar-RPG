@@ -39,6 +39,8 @@ export function freePosition(board:Board) {
   return {x:60,y:65}
 }
 const log:Record<Action,string>={create:'Criou o mural',edit:'Atualizou o mural',present:'Apresentou o mural',
+  layout:'Organizou pistas',duplicate:'Duplicou uma pista',ink:'Desenhou',erase:'Apagou um traço',spotlight:'Apresentou uma pista',
+  seal:'Preparou uma pista',uv:'Lanterna UV',unlock:'Abriu um enigma',
   move:'Moveu uma pista',clue:'Salvou uma pista',visibility:'Alterou a visibilidade',connect:'Ligou pistas',disconnect:'Removeu o fio',
   note:'Publicou na discussão',remove_note:'Retirou da discussão',delete:'Excluiu o mural',arrange:'Ajustou uma imagem'}
 
@@ -104,6 +106,8 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
   const kind=style==='free'?'photo':style
   const [state,change]=useState<Visibility>(item?.visibility||'secret')
   const [audience,set]=useState(item?.audience||[])
+  const [access,restrict]=useState<Record<string,string>>(()=>Object.fromEntries(
+    (board.agents||[]).filter(a=>item?.agent_access?.includes(a.id)).map(a=>[a.owner,a.id])))
   const [uploading,wait]=useState(false), [error,fail]=useState('')
   const fileInput=useRef<HTMLInputElement>(null)
   async function submit(e:FormEvent<HTMLFormElement>){
@@ -120,7 +124,8 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
       if(!form.isConnected)return
       const ok=await save('clue',{id:item?.id,kind,title:fields.get('title'),body:fields.get('body'),visibility:state,
         image_style:kind==='photo'?style:undefined,
-        audience:state==='individual'?audience:[],...freePosition(board),...content})
+        audience:state==='individual'?audience:[],agent_access:state==='individual'?audience.map(user=>access[user]).filter(Boolean):[],
+        ...freePosition(board),...content})
       if(ok)close()
     }catch(e){fail(message(e))}
     finally{wait(false)}
@@ -131,7 +136,7 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
     if(!['title','body'].includes(input.name) || fileInput.current?.files?.length ||
        state!==item.visibility || item.audience.join(',')!==audience.join(','))return auto.cancel()
     const f=new FormData(e.currentTarget)
-    auto.schedule('clue',{id:item.id,title:f.get('title'),body:f.get('body'),visibility:item.visibility,audience:item.audience})
+    auto.schedule('clue',{id:item.id,title:f.get('title'),body:f.get('body'),visibility:item.visibility,audience:item.audience,agent_access:item.agent_access})
   }}>
     <label>Tipo de pista<select disabled={!!item && item.kind!=='photo'} value={style} onChange={e=>choose(e.target.value as typeof style)}>
       {Object.entries({...kinds,free:'Imagem livre'}).filter(([key])=>!item||key===item.kind||(item.kind==='photo'&&key==='free'))
@@ -144,17 +149,30 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
       <input type="file" key={kind} required={!item?.file_id && kind!=='document'} accept={allowed[kind].join(',')} ref={fileInput}/>
       <small>{kind==='photo'?'JPG, PNG ou WebP':kind==='document'?'PDF ou imagem, opcional':'MP3, WAV, OGG, M4A ou WebM'} · até 4 MB por arquivo e 24 MB por campanha.</small>
     </label>}
-    <label>{kind==='note'?'Texto':'Descrição'}<textarea name="body" maxLength={8000} rows={4} defaultValue={item?.body}/></label>
+    <label>{kind==='note'?'Texto':'Descrição'}<textarea name="body" maxLength={8000} rows={4} readOnly={!!item?.masks?.length} defaultValue={item?.body}/></label>
+    {!!item?.masks?.length&&<small>Para editar o texto, oculte a pista e remova as censuras nos detalhes antes de continuar.</small>}
     <label>Visibilidade<select value={state} onChange={e=>change(e.target.value as Visibility)}>
       {Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select></label>
     {state==='individual' && <fieldset className="mural-people"><legend>Escolher jogadores</legend>
       {board.players.length===0 && <small>Não há jogadores na campanha.</small>}
-      {board.players.map(person=><label className="mural-check" key={person.id}>
-        <input type="checkbox" checked={audience.includes(person.id)}
-          onChange={e=>set(e.target.checked?[...audience,person.id]:audience.filter(id=>id!==person.id))}/>
-        {person.name} · {person.id.slice(0,6)}
-      </label>)}
+      {board.players.map(person=>{
+        const options=board.agents?.filter(a=>a.owner===person.id)||[]
+        return <div className="stack" key={person.id}>
+          <label className="mural-check">
+            <input type="checkbox" checked={audience.includes(person.id)}
+              onChange={e=>set(e.target.checked?[...audience,person.id]:audience.filter(id=>id!==person.id))}/>
+            {person.name} · {person.id.slice(0,6)}
+          </label>
+          {audience.includes(person.id)&&options.length>0&&<label>Agente de {person.name}
+            <select value={access[person.id]||''} onChange={e=>restrict({...access,[person.id]:e.target.value})}>
+              <option value="">Conta do jogador</option>
+              {options.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </label>}
+        </div>
+      })}
+      {!!board.agents?.length&&<small>Ao escolher um agente, o dono da ficha só mantém o acesso enquanto o vínculo estiver aprovado.</small>}
     </fieldset>}
     {error && <p role="alert">{error}</p>}
     <button className="primary" disabled={busy||uploading||(state==='individual'&&!audience.length)}>
@@ -176,13 +194,17 @@ export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
   const archived=clue.visibility==='archived'
   return <>
     <div className="mural-tag"><Icon name={symbols[clue.kind]}/>{clue.image?.free?'Imagem livre':kinds[clue.kind]} {board.master && <b>{states[clue.visibility]}</b>}</div>
-    {board.master && clue.visibility==='individual' && <small>Visível para {board.players.filter(p=>clue.audience.includes(p.id)).map(p=>p.name).join(', ')||'nenhum jogador'}</small>}
+    {board.master && clue.visibility==='individual' && <small>Visível para {board.players.filter(p=>clue.audience.includes(p.id)).map(p=>{
+      const agent=board.agents?.find(a=>a.owner===p.id&&clue.agent_access?.includes(a.id))
+      return agent?p.name+' · '+agent.name:p.name
+    }).join(', ')||'nenhum jogador'}</small>}
     {clue.file_id && (clue.kind==='audio'?<Evidence key={clue.file_id} scope={scope} clue={clue}/>:
       <button className="mural-enlarge" aria-label={clue.kind==='document'?'Ampliar documento':'Ampliar fotografia'} onClick={()=>open(true)}>
         {clue.mime?.startsWith('image/') && <Evidence key={clue.file_id} scope={scope} clue={clue} thumbnail/>}
         <Icon name="search"/>Ampliar {clue.kind==='document'?'documento':'fotografia'}
       </button>)}
     {clue.body && <p className="prose">{clue.body}</p>}
+    {clue.redacted&&<small>Documento censurado. O anexo fica protegido até o mestre revelar o texto completo.</small>}
     {!clue.file_id && clue.kind==='document' && <button onClick={()=>open(true)}>Ampliar documento</button>}
     {view && <Modal wide title={clue.title} close={()=>open(false)}>
       {clue.file_id && <Evidence key={clue.file_id} scope={scope} clue={clue}/>}
@@ -207,14 +229,25 @@ export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
       </div>)}
       {board.master && <form onSubmit={e=>{
         e.preventDefault()
-        void save('connect',{a:clue.id,b:target,color}).then(ok=>{if(ok)pick('')})
+        const form=new FormData(e.currentTarget)
+        void save('connect',{a:clue.id,b:target,color,weight:Number(form.get('weight')),pattern:form.get('pattern')}).then(ok=>{if(ok)pick('')})
       }}>
-        <label>Conectar a<select required value={target} onChange={e=>pick(e.target.value)}>
+        <label>Conectar a<select required value={target} onChange={e=>{
+          pick(e.target.value)
+          const wire=related.find(t=>t.item.id===e.target.value)
+          if(wire)tint(wire.color)
+        }}>
           <option value="">Escolher outra pista</option>
           {board.clues.filter(c=>c.id!==clue.id && c.visibility!=='archived').map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
         </select></label>
+        <div className="studio-pair" key={target}>
+          <label>Estilo do fio<select name="pattern" defaultValue={related.find(t=>t.item.id===target)?.pattern||'solid'}>
+            <option value="solid">Contínuo</option><option value="dash">Tracejado</option><option value="dot">Pontilhado</option>
+          </select></label>
+          <label>Espessura<input name="weight" type="number" required min="1" max="14" defaultValue={related.find(t=>t.item.id===target)?.weight||4}/></label>
+        </div>
         <div className="mural-link"><input type="color" value={color} aria-label="Cor do fio" onChange={e=>tint(e.target.value)}/>
-          <button disabled={busy||!target}><Icon name="thread"/>{related.some(t=>t.item.id===target)?'Mudar cor':'Conectar'}</button>
+          <button disabled={busy||!target}><Icon name="thread"/>{related.some(t=>t.item.id===target)?'Atualizar fio':'Conectar'}</button>
         </div>
       </form>}
     </>}

@@ -126,11 +126,12 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      campaign_play: Rpc<import('./CampaignPlay').PlayRequest, import('./CampaignPlay').PlayReply>
       campaign_agent_status: Rpc<{ p_id: string }, AgentStatus[]>
       mural_read: Rpc<import('./muralApi').Scope, import('./muralApi').Board | import('./muralApi').Listing>
       mural_workspace: Rpc<import('./investigationApi').Request, import('./investigationApi').Response>
       mural_file: Rpc<import('./muralApi').Scope & { p_clue: string }, { mime: string; content: string }>
-      mural_write: Rpc<import('./muralApi').Mutation, { id: string; version: number }>
+      mural_write: Rpc<import('./muralApi').Mutation, { id: string; version: number;copied?:string;ok?:boolean;uv?:string }>
       campaign_overview: Rpc<{ p_id: string | null }, Campaign[]>
       save_campaign: Rpc<{ p_id: string | null; p_doc: CampaignDoc }, string>
       campaign_action: Rpc<{ p_id: string; p_action: Action; p_target: string | null; p_body: string }, undefined>

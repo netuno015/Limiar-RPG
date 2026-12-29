@@ -173,6 +173,14 @@ function encounterStep(current, command, { getSheet, newId, random = Math.random
       startTurn = state.participants[0];
       message = `Rodada 1 · ${startTurn.name}`;
       break;
+    case 'restart-turns': {
+      if (state.status !== 'active' || !state.participants.length || command.confirmed !== true)
+        throw new Error('Confirme o reinício dos turnos do encontro ativo.');
+      state.round = 1;
+      state.activeId = state.participants[0].id;
+      const restart = state.participants.filter(p => p.kind === 'agent').map(p => p.id);
+      return { state, restart, message: 'Turnos reiniciados · rodada 1' };
+    }
     case 'advance': {
       if (state.status !== 'active') throw new Error('Inicie o encontro primeiro.');
       const nextIndex = (state.participants.findIndex((entry) => entry.id === state.activeId) + 1) % state.participants.length;

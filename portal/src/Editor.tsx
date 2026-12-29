@@ -5,6 +5,7 @@ import { useUser } from './auth'
 import { editorUrl, isId } from './paths'
 import type { Character } from './database'
 import * as api from './api'
+import {linkedSheet,usePlayEvents,type Shared} from './CampaignPlay'
 import { Bars, Pentagram, person, record, safeImage } from './UI'
 
 type Data = Record<string, unknown>
@@ -15,6 +16,7 @@ type Adapter = {
   owner: string
   name: string
   campaign?: string
+  hideNotes?:boolean
   exit: () => void
   ready: (data: Data) => void
   change: (data: Data) => void
@@ -36,22 +38,48 @@ export function Editor() {
 }
 function Connected({ id, campaign }: { id?: string; campaign: string }) {
   const user = useUser()
+  const [remote,update]=useState<Character>()
   const result = useResource(
     useCallback(async () => {
-      const [sheet, draft, group] = await Promise.all([
-        id ? api.character(id) : null,
+      const [draft, group] = await Promise.all([
         id ? null : api.characterDraft(),
         campaign ? api.readCampaign(campaign) : null,
       ])
+      const sheet=id ? group?.gm_id===user.id && !group.agents.some(a=>a.id===id&&a.user_id===user.id)
+        ? await linkedSheet(campaign,id) : await api.character(id) : null
       return { sheet, draft, group }
-    }, [id, campaign]),
+    }, [id, campaign,user.id]),
   )
   const back = campaign ? '/campanhas/' + campaign : '/agentes'
   if (result.value === undefined) return result.fallback
-  const data = result.value.sheet
-  if (data && data.owner_id !== user.id) return <ReadOnly sheet={data} back={back} />
-  return <Workspace current={data} draft={result.value.draft} campaign={campaign} back={back}
+  const data = remote??result.value.sheet
+  if (data && data.owner_id !== user.id) return <Linked initial={data as Shared} campaign={campaign} back={back}
+    name={result.value.group?.name} resource={result.value.group?.settings.resource}/>
+  return <Workspace key={data?.updated_at} current={data} onRemote={update} draft={result.value.draft} campaign={campaign} back={back}
     campaignName={result.value.group?.name} resource={result.value.group?.settings.resource} />
+}
+
+function Linked({initial,campaign,back,name,resource}:{initial:Shared;campaign:string;back:string;name?:string;resource?:string}){
+  const user=useUser()
+  const [sheet,set]=useState(initial),[editing,edit]=useState(false),[denied,deny]=useState(false)
+  const seq=useRef(0)
+  const sync=useCallback(async()=>{
+    const token=++seq.current
+    try{
+      const data=await linkedSheet(campaign,initial.id)
+      if(token!==seq.current)return
+      if(!data.editable||!editing||data.sharedNotes!==sheet.sharedNotes)set(data)
+      if(!data.editable||data.sharedNotes!==sheet.sharedNotes)edit(false)
+      deny(false)
+    }catch(e){if(token===seq.current && (!editing || (e instanceof Error && ['LINK_GONE','MEMBER_REQUIRED','GM_REQUIRED'].includes(e.message)))){deny(true);edit(false)}}
+  },[initial.id,sheet.sharedNotes,campaign,editing])
+  usePlayEvents(editing?'':campaign,user.id,sync)
+  if(denied)return <section className="card"><Link to={back}>Voltar à campanha</Link>
+    <p role="alert">Ficha indisponível. Confira o vínculo ou a conexão.</p><button onClick={sync}>Tentar novamente</button></section>
+  if(editing && sheet.editable)return <Workspace current={sheet} draft={null} campaign={campaign} back={back}
+    campaignName={name} resource={resource} delegated key={sheet.updated_at}
+    onRemote={next=>{set(next as Shared);if(!(next as Shared).editable)edit(false)}} onDenied={()=>{deny(true);edit(false)}}/>
+  return <><ReadOnly sheet={sheet} back={back} edit={sheet.editable?()=>edit(true):undefined}/></>
 }
 
 function Workspace({
@@ -61,6 +89,8 @@ function Workspace({
   draft,
   resource,
   campaignName,
+  delegated=false,
+  onRemote,onDenied,
 }: {
   current: Character | null
   campaign: string
@@ -68,6 +98,9 @@ function Workspace({
   draft: Data | null
   resource?: string
   campaignName?: string
+  delegated?: boolean
+  onRemote:(next:Character)=>void
+  onDenied?:()=>void
 }) {
   const user = useUser(),
     navigate = useNavigate()
@@ -79,6 +112,28 @@ function Workspace({
     active = useRef(true)
   const latest = useRef<Data | null>(null)
   const finishDraft = useRef<() => void>(() => {})
+  const stamp=useRef(current?.updated_at)
+  const callbacks=useRef({onRemote,onDenied})
+  callbacks.current={onRemote,onDenied}
+  const sequence=useRef(0)
+  const resync=useCallback(async()=>{
+    if(!current)return
+    const check=++sequence.current
+    const before=stamp.current
+    try{
+      const next=delegated?await linkedSheet(campaign,current.id):await api.character(current.id)
+      if(!active.current||check!==sequence.current)return
+      if(delegated&&(!(next as Shared).editable||(next as Shared).sharedNotes!==(current as Shared).sharedNotes)){
+        callbacks.current.onRemote(next);return
+      }
+      if(!dirty.current && before===stamp.current && next.updated_at!==before)callbacks.current.onRemote(next)
+    }catch(e){
+      if(!active.current||check!==sequence.current)return
+      if(delegated&&e instanceof Error&&['GM_REQUIRED','LINK_GONE','MEMBER_REQUIRED'].includes(e.message))callbacks.current.onDenied?.()
+      else fail('Não foi possível conferir a última versão da ficha.')
+    }
+  },[current,delegated,campaign])
+  usePlayEvents(current?campaign:'',user.id,resync,!!current&&!delegated)
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (dirty.current) {
@@ -117,6 +172,7 @@ function Workspace({
     }
     started.current = true
     let previous = '',
+      baseline:Data={},
       version = current,
       writing = false,
       delay = 0
@@ -149,16 +205,29 @@ function Workspace({
       writing = true
       fail('')
       try {
-        while (dirty.current) {
+        while (dirty.current && version) {
           const snapshot: Data = latest.current!
           // A campanha escolhe o rótulo durante a partida, sem mudar outras mesas.
-          const data: Data = { ...version.data, ...snapshot }
-          if (resource) data.pointsLabel = version.data.pointsLabel ?? 'PD'
-          const saved = await api.saveCharacter(user.id, sheetName(snapshot), data, version)
-          version = { ...version, ...saved, data }
+          // O editor preenche campos ausentes de fichas antigas ao abrir. Nunca
+          // gravar esses padrões por cima dos valores originais de outro jogador.
+          const data: Data = delegated
+            ? Object.fromEntries(Object.entries(snapshot).filter(([key,value])=>
+                (key!=='notes'||(current as Shared).sharedNotes) && key!=='pointsLabel' &&
+                JSON.stringify(value)!==JSON.stringify(baseline[key])))
+            : { ...version.data, ...snapshot }
+          if(delegated && !Object.keys(data).length){
+            if(snapshot===latest.current)dirty.current=false
+            continue
+          }
+          if (resource && !delegated) data.pointsLabel = version.data.pointsLabel ?? 'PD'
+          const saved:Pick<Character,'id'|'updated_at'> = delegated?await linkedSheet(campaign,version.id,{name:sheetName(snapshot),data,version:version.updated_at})
+            :await api.saveCharacter(user.id, sheetName(snapshot), data, version)
+          stamp.current=saved.updated_at
+          version = { ...version, ...saved, data:delegated?{...version.data,...data}:data }
+          baseline=snapshot
           if (snapshot === latest.current) dirty.current = false
         }
-        show('Salvo na conta')
+        show(delegated?'Salvo na ficha do agente':'Salvo na conta')
       } catch (e) {
         fail(api.explain(e))
         show('Alterações pendentes')
@@ -167,6 +236,7 @@ function Workspace({
       }
     }
     const adapter: Adapter = {
+      hideNotes:delegated&&!(current as Shared).sharedNotes,
       appearance: data => api.appearance(user.id, data),
       draft,
       saveDraft(data, now) {
@@ -184,7 +254,8 @@ function Workspace({
       exit,
       ready(data) {
         previous = JSON.stringify(clean(data))
-        show('Ficha da conta')
+        baseline=JSON.parse(previous)
+        show(delegated?'Edição autorizada pelo proprietário':'Ficha da conta')
       },
       change(data) {
         if (!previous || !current) return
@@ -285,6 +356,17 @@ function Workspace({
 }
 
 const labels: Record<string, string> = {
+  AGI:'Agilidade',FOR:'Força',INT:'Intelecto',PRE:'Presença',VIG:'Vigor',sanity:'Sanidade',
+  avatar:'Retrato',protection:'Proteção',resistances:'Resistências',proficiencies:'Proficiências',
+  equipment:'Equipamento',pointsLabel:'Recurso da ficha',pd:'Limite por turno',attribute:'Atributo',
+  modifier:'Modificador',weight:'Peso',photo:'Imagem',requirements:'Requisitos',mode:'Ativação',
+  activeItems:'Itens ativos',activations:'Ativações',scene:'Cena',originUse:'Poder de origem',
+  publicNotes:'Anotações públicas',affinity:'Afinidade',hpMax:'Vida máxima',damageProfile:'Resistências e vulnerabilidades',
+  graphScale:'Escala',dtBonus:'Ajuste da DT',classChoices:'Escolhas de classe',trainingPlan:'Treinamento',
+  bonuses:'Bônus',progression:'Progressão de classe',resourceRules:'Regras de recursos',skillFavorites:'Perícias favoritas',
+  attributeAdjustments:'Ajustes de atributos',loadAdjustment:'Ajuste de carga',loadPenalty:'Penalidade de carga',
+  hp:'Vida',determination:'Determinação',current:'Atual',max:'Máximo',conditions:'Condições',spent:'Gasto por turno',
+  turn:'Turno',effects:'Efeitos',cost:'Custo',quantity:'Quantidade',damage:'Dano',type:'Tipo',category:'Categoria',
   attributes: 'Atributos',
   defense: 'Defesa',
   inventory: 'Inventário',
@@ -294,7 +376,7 @@ const labels: Record<string, string> = {
   skills: 'Perícias',
   description: 'História',
   personality: 'Personalidade',
-  notes: 'Anotações',
+  notes: 'Anotações compartilhadas',
   appearance: 'Aparência',
   rituals: 'Rituais',
   abilities: 'Habilidades',
@@ -314,14 +396,15 @@ const labels: Record<string, string> = {
 }
 function Fields({ v, depth = 0 }: { v: unknown; depth?: number }) {
   if (depth > 12) return <span>…</span>
-  if (v === null || v === '') return <>—</>
+  if (v == null || v === '') return <>—</>
   if (typeof v === 'boolean') return <>{v ? 'Sim' : 'Não'}</>
-  if (typeof v !== 'object') return safeImage(v) ? <img width="90" alt="" src={String(v)} /> : <>{String(v)}</>
+  if (typeof v !== 'object') return safeImage(v) ? <img width="90" alt="" src={String(v)} /> : <span>{String(v)}</span>
+  if(!Object.keys(v).length)return <small>Nenhum registro.</small>
   return (
     <dl>
       {Object.entries(v).map(([key, item]) => (
         <div key={key}>
-          <dt>{Object.hasOwn(labels, key) ? labels[key] : key}</dt>
+          <dt>{Array.isArray(v)?'Nº '+(Number(key)+1):Object.hasOwn(labels, key) ? labels[key] : key}</dt>
           <dd>
             <Fields v={item} depth={depth + 1} />
           </dd>
@@ -330,12 +413,15 @@ function Fields({ v, depth = 0 }: { v: unknown; depth?: number }) {
     </dl>
   )
 }
-function ReadOnly({ sheet, back }: { sheet: Character; back: string }) {
+function ReadOnly({ sheet, back,edit }: { sheet: Character; back: string;edit?:()=>void }) {
   const a = person(sheet)
+  const first=['attributes','skills','inventory','abilities','rituals','publicNotes','notes','combat','combatAttacks','attacks','resources','progress']
+  const keys=[...first.filter(k=>Object.hasOwn(sheet.data,k)),...Object.keys(sheet.data).filter(k=>!first.includes(k))]
   return (
     <section className="stack">
       <Link to={back}>← Voltar</Link>
       <p className="overline">Ficha vinculada · Somente leitura</p>
+      {edit && <button className="primary" onClick={edit}>Editar ficha</button>}
       <div className="card split">
         <div className="stack">
           {a.avatar && <img width={96} alt="" src={a.avatar} />}
@@ -347,10 +433,10 @@ function ReadOnly({ sheet, back }: { sheet: Character; back: string }) {
         </div>
         <Pentagram values={a.attributes} />
       </div>
-      {Object.entries(sheet.data).map(([key, data]) => (
+      {keys.map(key => (
         <details key={key} className="card readonly">
           <summary>{Object.hasOwn(labels, key) ? labels[key] : key}</summary>
-          <Fields v={data} />
+          <Fields v={sheet.data[key]} />
         </details>
       ))}
     </section>
