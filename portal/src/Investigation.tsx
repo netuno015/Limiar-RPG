@@ -98,7 +98,8 @@ function Deduction({tools}:{tools:Tools}){
 }
 
 function AddEvidence({tools}:{tools:Tools}){
-  const [kind,set]=useState<'note'|'photo'|'document'>('note')
+  const [style,set]=useState<'note'|'photo'|'free'|'document'>('note')
+  const kind=style==='free'?'photo':style
   const [error,fail]=useState(''),[uploading,wait]=useState(false)
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
@@ -109,7 +110,7 @@ function AddEvidence({tools}:{tools:Tools}){
     try{
       const upload=file instanceof File&&file.size?await attachment(kind,file):{}
       if(!form.isConnected)return
-      if(await tools.run({action:'evidence',kind,title:data.get('title'),body:data.get('body'),...freePosition(tools.board),...upload})){
+      if(await tools.run({action:'evidence',kind,image_style:kind==='photo'?style:undefined,title:data.get('title'),body:data.get('body'),...freePosition(tools.board),...upload})){
         form.reset()
         set('note')
       }
@@ -117,8 +118,8 @@ function AddEvidence({tools}:{tools:Tools}){
   }
   return <form onSubmit={submit}>
     <small>Esta pista será revelada a toda a equipe. Para enviar a um único agente, use Segredos.</small>
-    <label>Tipo de pista<select value={kind} onChange={e=>set(e.target.value as typeof kind)}>
-      <option value="note">Texto</option><option value="photo">Fotografia</option><option value="document">Documento</option>
+    <label>Tipo de pista<select value={style} onChange={e=>set(e.target.value as typeof style)}>
+      <option value="note">Texto</option><option value="photo">Fotografia</option><option value="free">Imagem livre</option><option value="document">Documento</option>
     </select></label>
     <label>Título<input required name="title" maxLength={120}/></label>
     {kind!=='note'&&<label>Anexar arquivo<input key={kind} name="file" required={kind==='photo'} type="file" accept={allowed[kind].join(',')}/>

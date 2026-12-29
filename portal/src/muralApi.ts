@@ -2,7 +2,7 @@ import { supabase } from './supabase'
 
 export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|null}
 export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
-export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'
+export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'|'arrange'|'delete'
 export type Mutation = {p_campaign:string; p_board:string|null; p_version:number|null; p_action:Action; p_data:Record<string,unknown>}
 export type Point = {x:number;y:number}
 export const kinds = {note:'Anotação',photo:'Fotografia',document:'Documento',audio:'Áudio'}
@@ -11,11 +11,12 @@ export const states = {secret:'Secreta',revealed:'Revelada',individual:'Individu
 export const stateIcons = {secret:'lock',revealed:'eye',individual:'users',archived:'archive'} as const
 export type Kind = keyof typeof kinds
 export type Visibility = keyof typeof states
-export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null}
+export type Picture = {free:boolean;size:number;angle:number;layer:number;revision:string;editable:boolean}
+export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null;image?:Picture}
 export type Thread = {a:string;b:string;color:string}
 export type Person = {id:string;name:string}
 export type Metadata = {id:string;name:string;description:string;published:boolean;allow_notes:boolean}
-export type Listing = {boards:(Metadata & {count:number})[]}
+export type Listing = {boards:(Metadata & {count:number;version?:number})[]}
 export type Board = Metadata & {
   master:boolean; version:number|null; clues:Clue[]; threads:Thread[]; players:Person[]
   notes:{id:string;body:string;at:string;name:string;kind:'note'|'theory';mine:boolean}[]
@@ -52,7 +53,7 @@ export async function readBoard(scope:Scope) {
   if (error || !data || !('clues' in data)) return failure(error)
   return data
 }
-export async function writeBoard(campaign:string,board:Board|null,action:Action,fields:Record<string,unknown>) {
+export async function writeBoard(campaign:string,board:Pick<Board,'id'|'version'>|null,action:Action,fields:Record<string,unknown>) {
   const {data,error}=await supabase().rpc('mural_write',{
     p_campaign:campaign,p_board:board?.id??null,p_version:board?.version??null,p_action:action,p_data:fields,
   })

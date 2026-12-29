@@ -3,11 +3,25 @@
 ## Como usar em uma sessão
 
 1. Em [Campanhas](https://netuno015.github.io/Limiar-RPG/conta/campanhas), acesse uma campanha e abra **Murais → Criar mural**. O mural começa como rascunho do mestre.
-2. Adicione uma anotação, fotografia, gravação ou documento em **Nova pista**. A visibilidade inicial é **Secreta**. Salve para concluir a criação.
+2. Adicione uma anotação, fotografia, imagem livre, gravação ou documento em **Nova pista**. A visibilidade inicial é **Secreta**. Salve para concluir a criação.
 3. Arraste as pistas. As setas do teclado movem a pista selecionada e Shift aumenta o passo. Selecione uma pista, escolha outra em **Conectar a**, defina a cor e clique em **Conectar**. Use os controles de zoom e enquadramento para navegar.
 4. Confira **Visualizar como jogador**. A visão comum mostra as pistas reveladas a todos. Selecione um participante para incluir as pistas individuais dele. Essa prévia funciona mesmo em rascunho e não permite gravações.
 5. Em **Salvar e apresentar**, confirme a publicação. O mural abre para os jogadores com a campanha ou uma ficha aberta a partir dela. Eles podem fechar o mural sem sair da ficha. Quem chega depois pode abri-lo em **Murais**. Uma apresentação anterior não interrompe a entrada de um novo participante.
 6. Durante a sessão, abra a pista para revelar, ocultar, arquivar ou editar o público. Em **Configurações**, o mestre pode restringir as teorias e voltar o mural a rascunho.
+
+## Imagens e camadas
+
+- **Fotografia** mantém a moldura clara e a legenda. **Imagem livre** mostra só a imagem, com a transparência original de PNG ou WebP. O título, a descrição e a visibilidade continuam disponíveis nos detalhes da pista.
+- Selecione a imagem e mude **Estilo da imagem** para alternar entre os dois modelos. O arquivo, a posição e os fios são mantidos. Ao voltar para **Imagem livre**, os ajustes anteriores reaparecem.
+- **Tamanho** controla o lado mais longo, de 40 a 1.200 px, mantendo a proporção. **Rotação** vai de −180° a 180°. **Camada** coloca a imagem atrás das pistas comuns com valores negativos ou à frente com valores positivos. Para selecionar uma pista coberta, abra **Pistas** e escolha seu título.
+- Arraste a imagem ou use as setas. Aguarde **Alterações salvas** antes de sair. A ampliação de leitura continua independente do enquadramento salvo no mural.
+- O mestre pode ajustar todas as imagens ativas. Quem tiver permissão para enviar pistas também pode ajustar as próprias imagens enquanto estiverem reveladas e o mestre não tiver assumido a edição. Há um limite de 60 ajustes por minuto por jogador em cada mural.
+
+## Excluir um mural
+
+Em **Murais**, abra o menu de três pontos do cartão, escolha **Excluir mural** e confira o nome antes de selecionar **Excluir permanentemente**. **Cancelar** preserva todo o conteúdo. O mestre é o proprietário dos murais da campanha. O banco confere esse vínculo e a versão aberta no cartão. Se houver conflito, atualize a lista e revise o mural antes de repetir a operação.
+
+A exclusão é definitiva para todos os participantes. Remove as pistas, inclusive as arquivadas, anexos, permissões, fios, publicações, histórico, cadernos, segredos e apresentações daquele mural. Não remove agentes, a campanha ou outros murais. Arquivos já baixados pelos participantes permanecem nos dispositivos deles.
 
 ## Investigar com a equipe
 
@@ -49,7 +63,7 @@ O banco verifica a associação à campanha, o papel e a visibilidade para cada 
 
 ## Validação
 
-O esquema do mural e a [extensão de investigação](supabase/migrations/20261228223613_investigacao_jogadores.sql) mantêm as tabelas privadas bloqueadas para acesso direto pelos papéis do cliente. A tabela de notificações tem leitura individual e não aceita escrita direta dos jogadores.
+O esquema do mural, a [extensão de investigação](supabase/migrations/20261228223613_investigacao_jogadores.sql) e a [migração de imagens e exclusão](supabase/migrations/20261229001152_mural_imagens_exclusao.sql) mantêm as tabelas privadas bloqueadas para acesso direto pelos papéis do cliente. A tabela de notificações tem leitura individual e não aceita escrita direta dos jogadores.
 
 Os testes usam PostgreSQL local em memória e sessões simuladas no Chromium. Cobrem permissões por campanha, audiência, arquivos, histórico, retirada de membro, fios, prévias, movimentação, alterações simultâneas, apresentação, zoom de fotos, áudio, link de PDF, publicação de teorias e atualização após perda de visibilidade. O teste de apresentação simula o canal de eventos e consulta as regras reais da migração no banco de teste. Nenhuma campanha de jogador foi usada.
 

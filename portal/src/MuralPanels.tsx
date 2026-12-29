@@ -40,7 +40,7 @@ export function freePosition(board:Board) {
 }
 const log:Record<Action,string>={create:'Criou o mural',edit:'Atualizou o mural',present:'Apresentou o mural',
   move:'Moveu uma pista',clue:'Salvou uma pista',visibility:'Alterou a visibilidade',connect:'Ligou pistas',disconnect:'Removeu o fio',
-  note:'Publicou na discussão',remove_note:'Retirou da discussão'}
+  note:'Publicou na discussão',remove_note:'Retirou da discussão',delete:'Excluiu o mural',arrange:'Ajustou uma imagem'}
 
 export function History({board}:{board:Board}) {
   return <><small>Até 100 alterações recentes · Apenas o mestre</small>
@@ -100,7 +100,8 @@ export function Discussion({board,busy,save,preview=false,children}:EditProps & 
 
 export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
   const auto=useTextSave(save,busy)
-  const [kind,choose]=useState<Kind>(item?.kind||'note')
+  const [style,choose]=useState<Kind|'free'>(item?.kind==='photo'&&item.image?.free?'free':item?.kind||'note')
+  const kind=style==='free'?'photo':style
   const [state,change]=useState<Visibility>(item?.visibility||'secret')
   const [audience,set]=useState(item?.audience||[])
   const [uploading,wait]=useState(false), [error,fail]=useState('')
@@ -118,6 +119,7 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
       const content=file?await attachment(kind,file):{}
       if(!form.isConnected)return
       const ok=await save('clue',{id:item?.id,kind,title:fields.get('title'),body:fields.get('body'),visibility:state,
+        image_style:kind==='photo'?style:undefined,
         audience:state==='individual'?audience:[],...freePosition(board),...content})
       if(ok)close()
     }catch(e){fail(message(e))}
@@ -131,9 +133,11 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
     const f=new FormData(e.currentTarget)
     auto.schedule('clue',{id:item.id,title:f.get('title'),body:f.get('body'),visibility:item.visibility,audience:item.audience})
   }}>
-    <label>Tipo de pista<select disabled={!!item} value={kind} onChange={e=>choose(e.target.value as Kind)}>
-      {Object.entries(kinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    <label>Tipo de pista<select disabled={!!item && item.kind!=='photo'} value={style} onChange={e=>choose(e.target.value as typeof style)}>
+      {Object.entries({...kinds,free:'Imagem livre'}).filter(([key])=>!item||key===item.kind||(item.kind==='photo'&&key==='free'))
+        .map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </select></label>
+    {kind==='photo' && <small>{style==='free'?'Sem moldura. PNG e WebP mantêm a transparência.':'Fotografia com moldura clara e legenda.'}</small>}
     <label>Título<input name="title" required autoFocus maxLength={120} defaultValue={item?.title}/></label>
     {item && <small>{auto.pending?'Salvando texto…':'O texto é salvo automaticamente com a visibilidade atual. Para editar em sigilo, oculte a pista antes.'}</small>}
     {kind!=='note' && <label>{item?.file_id?'Substituir arquivo':'Anexar arquivo'}
@@ -171,7 +175,7 @@ export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
   })
   const archived=clue.visibility==='archived'
   return <>
-    <div className="mural-tag"><Icon name={symbols[clue.kind]}/>{kinds[clue.kind]} {board.master && <b>{states[clue.visibility]}</b>}</div>
+    <div className="mural-tag"><Icon name={symbols[clue.kind]}/>{clue.image?.free?'Imagem livre':kinds[clue.kind]} {board.master && <b>{states[clue.visibility]}</b>}</div>
     {board.master && clue.visibility==='individual' && <small>Visível para {board.players.filter(p=>clue.audience.includes(p.id)).map(p=>p.name).join(', ')||'nenhum jogador'}</small>}
     {clue.file_id && (clue.kind==='audio'?<Evidence key={clue.file_id} scope={scope} clue={clue}/>:
       <button className="mural-enlarge" aria-label={clue.kind==='document'?'Ampliar documento':'Ampliar fotografia'} onClick={()=>open(true)}>

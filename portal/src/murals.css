@@ -1,5 +1,9 @@
 /* Arquivo de investigação */
 .mural-shelves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:18px}
+.mural-case{position:relative;display:grid;min-width:0}
+.mural-case .mural-cover{width:100%;height:100%}
+.mural-case .mural-options{position:absolute;top:10px;right:10px;z-index:1;background:#191823ed;min-height:42px;min-width:42px}
+.mural-case .mural-options:hover{color:var(--lavender);border-color:var(--accent)}
 .mural-shelf .mural-cover{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;align-items:stretch;gap:0;padding:0;overflow:hidden;text-align:left;background:#171622;border:1px solid var(--line);border-radius:16px}
 .mural-cover:hover{border-color:var(--accent);transform:translateY(-2px)}
 .mural-print,.mural-stage{background-color:#11111a;background-image:radial-gradient(#444256 1px,transparent 1px),radial-gradient(ellipse at top,#25203788,transparent 75%);background-size:20px 20px,100% 100%;position:relative;overflow:hidden}
@@ -51,8 +55,13 @@ dialog.mural-window[open]{margin:auto;padding:0;display:flex;flex-direction:colu
 .mural-window .mural-pin{position:absolute;display:flex;flex-direction:column;width:220px;height:180px;border:1px solid #d9cba8;border-radius:3px;padding:14px;gap:9px;color:#29252c;background:#eee6ce;box-shadow:2px 7px 16px #0009,inset 1px 1px #fff7;align-items:stretch;text-align:left;justify-content:flex-start;transform:rotate(var(--tilt));cursor:grab;user-select:none;touch-action:none;letter-spacing:0;font-size:14px}
 .mural-window .mural-pin.photo,.mural-window .mural-pin.document{background:#f4f0e5;border-color:#e6e0d1}
 .mural-window .mural-pin.audio{background:#292837;border-color:#625d79;color:#edeaf4}
-.mural-window .mural-pin:is(:hover,:focus-visible,[aria-pressed=true]){outline:3px solid var(--accent);outline-offset:4px;z-index:1;transform:rotate(0)}
-.mural-window .mural-pin:active{cursor:grabbing;z-index:2}
+.mural-window .mural-pin{z-index:51}
+.mural-window .mural-pin:not(.loose):is(:hover,:focus-visible,[aria-pressed=true]){outline:3px solid var(--accent);outline-offset:4px;transform:rotate(0)}
+.mural-window .mural-pin:active{cursor:grabbing}
+.mural-window .mural-pin.loose{display:block;min-width:0;min-height:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;translate:-50% -50%;transform:rotate(var(--tilt));transition:none;color:var(--lavender)}
+.mural-pin.loose::before,.mural-pin.loose::after{display:none}
+.mural-pin.loose:focus-visible{outline:2px dashed var(--accent);outline-offset:3px}
+.mural-pin.loose .mural-thumb,.mural-pin.loose img{display:block;width:100%;height:100%;background:transparent;object-fit:contain;border-radius:0}
 .mural-pin::before{content:"";position:absolute;top:-7px;left:calc(50% - 7px);width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#ffa3a7,#c8394e 38%,#782637 80%);box-shadow:1px 3px 4px #26152666}
 .mural-tag{font:600 11px var(--figures);text-transform:uppercase;letter-spacing:.03em;gap:5px}
 .mural-tag span,.mural-tag b{margin-left:auto;display:flex;gap:4px;align-items:center;letter-spacing:0;font:600 11px var(--ui);text-transform:none}
@@ -75,6 +84,12 @@ dialog.mural-window[open]{margin:auto;padding:0;display:flex;flex-direction:colu
 .mural-side-title button{flex:none}
 .mural-panel form,.mural-panel label:not(.mural-check){display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .mural-panel label:not(.mural-check){gap:6px;font-size:.93rem}
+.mural-adjust{display:grid;gap:12px;margin:0;border:1px solid var(--line);border-radius:12px;padding:14px}
+.mural-adjust legend{padding-inline:6px;color:var(--lavender)}
+.mural-adjust :is(label>span,small){display:flex;justify-content:space-between}
+.mural-adjust b{font:500 .92rem var(--figures);color:var(--lavender)}
+.mural-adjust input[type=range]{padding:0;margin:0;min-height:24px;width:100%;accent-color:var(--accent);cursor:pointer;touch-action:pan-y}
+.mural-adjust small:first-of-type{margin-top:-12px}
 .mural-panel :is(input,textarea,select){max-width:100%;font:400 1rem/1.5 var(--ui)}
 .mural-panel .mural-people{min-width:0;display:grid;gap:8px;border-radius:10px;padding:12px;border:1px solid var(--line)}
 .mural-entry{border-top:1px solid var(--line);padding-top:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:.96rem;overflow-wrap:anywhere}
@@ -117,6 +132,13 @@ dialog.mural-window[open]{margin:auto;padding:0;display:flex;flex-direction:colu
   .mural-zoom{bottom:8px;left:9px}
   .mural-zoom button{min-width:42px;min-height:42px}
   .mural-window .mural-pin[data-movable=false]{touch-action:auto;cursor:pointer}
+}
+@media(max-width:840px) and (min-height:640px){
+  .mural-workarea:has(.mural-adjust){flex-direction:column}
+  .mural-panel:has(.mural-adjust){position:relative;inset:auto;width:100%;flex:0 1 62%;min-height:0;border-left:none;border-top:1px solid var(--line)}
+  .mural-panel:has(.mural-adjust) .mural-adjust{gap:8px;padding:10px 14px}
+  .mural-panel:has(.mural-adjust) label{gap:2px}
+  .mural-window:has(.mural-adjust) .mural-status{bottom:auto;top:65px;right:8px}
 }
 @media(max-height:510px){
   .mural-top{padding:6px;flex-wrap:nowrap}

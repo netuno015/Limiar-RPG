@@ -79,6 +79,10 @@ export function Murals({campaign,master}:{campaign:string;master:boolean}) {
   const {revision,open}=useContext(Session)
   const [boards,set]=useState<Listing['boards']>()
   const [creating,create]=useState(false)
+  const [manage,select]=useState<Listing['boards'][number]>()
+  const [confirming,ask]=useState(false)
+  const [notice,tell]=useState('')
+  const [removeError,warn]=useState('')
   const [busy,wait]=useState(false)
   const [error,fail]=useState('')
   const [attempt,retry]=useState(0)
@@ -88,6 +92,29 @@ export function Murals({campaign,master}:{campaign:string;master:boolean}) {
       .catch(e=>{if(live){set(undefined);fail(message(e))}})
     return ()=>{live=false}
   },[campaign,revision,attempt])
+  function cancel(){
+    if(busy)return
+    select(undefined)
+    ask(false)
+    warn('')
+  }
+  async function remove(){
+    if(!master || !manage?.version || busy || !confirming)return
+    wait(true)
+    warn('')
+    try{
+      await writeBoard(campaign,{id:manage.id,version:manage.version},'delete',{confirmed:true})
+      set(list=>list?.filter(b=>b.id!==manage.id))
+      tell('Mural “'+manage.name+'” excluído.')
+      select(undefined)
+      ask(false)
+      retry(n=>n+1)
+    }catch(e){
+      warn(e instanceof Error && e.message==='mural_conflict'?
+        'O mural mudou. Cancele e confira a versão atual antes de excluir.':message(e))
+      retry(n=>n+1)
+    }finally{wait(false)}
+  }
   async function start(fields:FormData){
     if(busy)return
     wait(true)
@@ -106,19 +133,40 @@ export function Murals({campaign,master}:{campaign:string;master:boolean}) {
       {master && <button className="primary" onClick={()=>{fail('');create(true)}}><Icon name="plus"/>Criar mural</button>}
     </div>
     {error && !creating && <p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>Tentar novamente</button></p>}
+    {notice && <p role="status">{notice}</p>}
     {!boards && !error && <p role="status">Consultando murais…</p>}
     {boards && !boards.length && <div className="card mural-empty"><Icon name="thread"/>
       <h3>{master?'Abra uma nova investigação':'Nenhum mural publicado'}</h3>
       <p>{master?'Reúna documentos, conecte as evidências e escolha o que cada jogador pode descobrir.':'Quando o mestre apresentar um mural, ele abrirá nesta tela.'}</p>
     </div>}
     <div className="mural-shelves">
-      {boards?.map((b,i)=><button className="mural-cover" key={b.id} onClick={()=>open(b.id)}>
+      {boards?.map((b,i)=><article className="mural-case" key={b.id}>
+        <button className="mural-cover" onClick={()=>open(b.id)}>
         <span className="mural-print"><i/><i/><i/><span>CASO {String(i+1).padStart(2,'0')}</span></span>
         <span className="mural-caption"><small>{b.published?'Publicado':'Rascunho'} · {b.count} {b.count===1?'pista':'pistas'}</small>
           <strong>{b.name}</strong>{b.description && <span>{b.description}</span>}
           <b>Abrir mural <Icon name="arrow"/></b></span>
-      </button>)}
+        </button>
+        {master && <button className="mural-options square" aria-label={'Gerenciar mural '+b.name} aria-haspopup="dialog"
+          onClick={()=>{select(b);tell('')}}><Icon name="dots"/></button>}
+      </article>)}
     </div>
+    {master && manage && (confirming?
+      <Modal key="delete" title="Excluir mural" close={cancel}>
+        <p>Tem certeza de que deseja excluir permanentemente o mural “{manage.name}”?</p>
+        <p>As pistas, arquivos, fios, teorias, cadernos e segredos deste mural serão apagados para todos. Esta ação não pode ser desfeita.</p>
+        {removeError && <p role="alert">{removeError}</p>}
+        <div className="actions">
+          <button disabled={busy} onClick={cancel}>Cancelar</button>
+          <button className="danger" disabled={busy||!manage.version} onClick={()=>void remove()}>
+            {busy?'Excluindo…':'Excluir permanentemente'}
+          </button>
+        </div>
+      </Modal>:
+      <Modal key="manage" title={manage.name} close={cancel}>
+        <button onClick={()=>{open(manage.id);cancel()}}>Abrir mural</button>
+        <button className="danger" onClick={()=>ask(true)}>Excluir mural</button>
+      </Modal>)}
     {creating && <Modal title="Criar mural" close={()=>{if(!busy)create(false)}}>
       <form onSubmit={e=>{e.preventDefault();void start(new FormData(e.currentTarget))}}>
         <label>Nome do mural<input autoFocus required name="name" maxLength={100} placeholder="Sanatório abandonado"/></label>

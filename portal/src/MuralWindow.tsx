@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './UI'
-import { everyone, message, readBoard, writeBoard, type Board, type Person, type Point, type Save, type Scope } from './muralApi'
+import { everyone, listing, message, readBoard, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope } from './muralApi'
 import { MuralCanvas } from './MuralCanvas'
 import { ClueForm, Discussion, History, Inspector, Settings } from './MuralPanels'
 import { investigate, execute, remember, type Workspace, type Steps, type Command } from './investigationApi'
@@ -9,6 +9,29 @@ import { Investigation, ClueActions, Reactions, Presentation, CluePermission } f
 type Panel='list'|'archive'|'history'|'discussion'|'new'|'edit'|'details'|'settings'|'lab'|''
 const titles={list:'Evidências',archive:'Arquivo do mestre',history:'Histórico',discussion:'Teorias e anotações',
   new:'Nova pista',edit:'Editar pista',details:'Detalhes',settings:'Configurações do mural',lab:'Investigar','':''}
+
+function ImageControls({image,disabled,change,hold}:{image:Picture;disabled:boolean;change:(value:Picture)=>void;hold:(value:boolean)=>void}){
+  const range=(field:'size'|'angle'|'layer',label:string,min:number,max:number,unit='')=>
+    <label><span>{label}<b>{image[field]}{unit}</b></span>
+      <input type="range" aria-label={label} min={min} max={max} value={image[field]}
+        onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);hold(true)}}
+        onLostPointerCapture={()=>hold(false)} onBlur={()=>hold(false)}
+        onChange={e=>change({...image,[field]:e.currentTarget.valueAsNumber})}/>
+    </label>
+  return <fieldset className="mural-adjust" disabled={disabled}>
+    <legend>Imagem no mural</legend>
+    <label>Estilo da imagem<select value={image.free?'free':'photo'} onChange={e=>change({...image,free:e.target.value==='free'})}>
+      <option value="photo">Fotografia</option><option value="free">Imagem livre</option>
+    </select></label>
+    {image.free && <>
+      {range('size','Tamanho',40,1200,' px')}
+      {range('angle','Rotação',-180,180,'°')}
+      {range('layer','Camada',-50,50)}
+      <small><span>Atrás</span><span>À frente</span></small>
+      <small>Arraste a imagem no mural ou use as setas para mover. Os ajustes são salvos automaticamente.</small>
+    </>}
+  </fieldset>
+}
 
 export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:string;id:string;revision:number;close:()=>void;presentation?:string}){
   const ref=useRef<HTMLDialogElement>(null)
@@ -27,7 +50,10 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
   const [discovery,announce]=useState('')
   const known=useRef<Set<string>|null>(null)
   const [focus,center]=useState<Point>()
-  const [busy,wait]=useState(false), lock=useRef(false)
+  const [writing,wait]=useState(false), lock=useRef(false)
+  const [draft,adjust]=useState<{id:string;image:Picture}>()
+  const [sliding,hold]=useState(false)
+  const busy=writing||!!draft
   const [error,fail]=useState(''), [notice,tell]=useState('')
   const serial=useRef(0)
   const deferred=useRef(false)
@@ -57,7 +83,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       if(request!==serial.current)return
       set(undefined)
       load(undefined)
-      fail(message(e))
+      fail(e instanceof Error && e.message==='mural_denied'?'Mural excluído ou acesso encerrado.':message(e))
     }
   },[scope])
   useEffect(()=>{
@@ -66,9 +92,17 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     return ()=>{el.close();serial.current++}
   },[])
   useEffect(()=>{
-    if(lock.current || editVersion.current!==null)deferred.current=true
-    else void refresh()
-  },[refresh,revision])
+    if(lock.current || editVersion.current!==null){
+      deferred.current=true
+      // Mesmo com o formulário aberto, descarte a visão de um mural removido.
+      if(!lock.current){
+        const request=serial.current
+        void listing(campaign).then(boards=>{
+          if(request===serial.current && !boards.some(b=>b.id===id))void refresh()
+        }).catch(e=>{if(request===serial.current && e.message==='mural_denied')void refresh()})
+      }
+    }else void refresh()
+  },[refresh,revision,campaign,id])
   useEffect(()=>{
     if(deferred.current && !busy && !editing){
       deferred.current=false
@@ -131,7 +165,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     try{
       // Une a edição à versão aberta. Atualizações de outra janela não podem
       // transformar texto de uma pista secreta em texto público por acidente.
-      const result=await writeBoard(campaign,editVersion.current===null?board:{...board,version:editVersion.current},action,data)
+      const result=await writeBoard(campaign,{id,version:editVersion.current??board.version},action,data)
       if(editVersion.current!==null)editVersion.current=result.version
       await refresh()
       if(action==='clue' && !data.id && data.visibility!=='archived')center({x:Number(data.x),y:Number(data.y)})
@@ -151,6 +185,24 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     }finally{wait(false);lock.current=false}
   }
   const clue=board?.clues.find(c=>c.id===selected)
+  const pending=draft && draft.id===clue?.id && clue.image?.editable && clue.visibility!=='archived'
+    && clue.image.revision===draft.image.revision ? draft.image : undefined
+  const canvas=board && pending?{...board,clues:board.clues.map(c=>c.id===selected?{...c,image:pending}:c)}:board
+  useEffect(()=>{
+    if(!draft || writing)return
+    if(!pending){
+      adjust(undefined)
+      hold(false)
+      if(board)fail('A pista mudou em outra sessão. Confira a versão atual antes de ajustar novamente.')
+      return
+    }
+    if(sliding)return
+    const {revision,free,size,angle,layer}=pending
+    const timer=window.setTimeout(()=>{
+      void save('arrange',{id:draft.id,revision,free,size,angle,layer}).finally(()=>adjust(undefined))
+    },350)
+    return ()=>window.clearTimeout(timer)
+  },[draft,pending,writing,sliding,board])
   const master=!!board?.master && !viewer
   const discovered=board?.clues.find(c=>c.id===discovery)
   const canLeave=()=>!busy && (!editing || confirm('Fechar o formulário e descartar alterações não confirmadas?'))
@@ -225,13 +277,13 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
         </>}
       </div>
       <div className="mural-workarea">
-        <MuralCanvas board={board} scope={scope} selected={panel==='details'?selected:undefined} choose={choose}
+        <MuralCanvas board={canvas!} scope={scope} selected={panel==='details'?selected:undefined} choose={choose}
           contributions={tools?.data.items}
           save={save} busy={busy||editing} add={()=>toggle('new')} focus={focus}/>
         {showPanel && <section className="mural-panel" key={panel+selected}>
           <div className="mural-side-title">
             <h3>{panel==='details'?clue?.title:titles[panel]}</h3>
-            <button className="square quiet" aria-label="Fechar painel" onClick={()=>toggle('')}><Icon name="cross"/></button>
+            <button className="square quiet" aria-label="Fechar painel" disabled={busy} onClick={()=>toggle('')}><Icon name="cross"/></button>
           </div>
           {(panel==='list'||panel==='archive') && <>
             {panel==='list' && board.description && <p className="prose">{board.description}</p>}
@@ -247,7 +299,9 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
           {master && panel==='history' && <History board={board}/>}
           {master && panel==='settings' && <>{tools && <CluePermission {...tools}/>}<Settings {...props}/></>}
           {master && (panel==='new'||panel==='edit') && <ClueForm {...props} item={panel==='edit'?clue:undefined}/>}
-          {panel==='details' && clue && <Inspector {...props} scope={scope} clue={clue} choose={id=>choose(id,true)} edit={()=>show('edit')}/>}
+          {panel==='details' && clue?.image?.editable && clue.visibility!=='archived' &&
+            <ImageControls image={pending||clue.image} disabled={writing} hold={hold} change={image=>adjust({id:clue.id,image})}/>}
+          {panel==='details' && clue && <Inspector {...props} scope={scope} clue={pending?{...clue,image:pending}:clue} choose={id=>choose(id,true)} edit={()=>show('edit')}/>}
           {panel==='details' && clue && tools && <ClueActions {...tools} clue={clue}/>}
         </section>}
       </div>
