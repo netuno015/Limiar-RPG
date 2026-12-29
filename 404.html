@@ -11,8 +11,8 @@
     const prefix = '/Limiar-RPG/conta/';
     if (location.pathname.startsWith(prefix)) {
       const path = location.pathname.slice(prefix.length - 1);
-      if (/^\/(?:agentes(?:\/novo)?|ameacas|regras|dashboard|login|auth\/callback(?:\/convite\/[\w-]+)?|convite\/[\w-]+|campanhas(?:\/[\w-]+)?|fichas(?:\/[\w-]+)?)$/.test(path)) {
-        const fragment = path.startsWith('/auth/callback') ? location.hash : '';
+      if (/^\/(?:agentes(?:\/novo)?|ameacas|regras|dashboard|login|auth\/recovery|auth\/callback(?:\/convite\/[\w-]+)?|convite\/[\w-]+|campanhas(?:\/[\w-]+)?|fichas(?:\/[\w-]+)?)$/.test(path)) {
+        const fragment = path.startsWith('/auth/') ? location.hash : '';
         location.replace(prefix + '#rota=' + encodeURIComponent(path + location.search + fragment));
       }
     }

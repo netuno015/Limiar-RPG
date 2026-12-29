@@ -26,6 +26,7 @@ export function invitePath(path: string): string | null {
 }
 
 export const callbackPath = '/auth/callback'
+export const recoveryPath = '/auth/recovery'
 export function confirmationPath(target: string) {
   return callbackPath + (invitePath(target) || '')
 }

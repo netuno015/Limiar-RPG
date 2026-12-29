@@ -21,21 +21,32 @@ export async function linkedSheet(campaign:string,id:string,update?:Fields){
   if(!('owner_id' in result)||result.id!==id)throw new Error('LINK_GONE')
   return result
 }
-export function usePlayEvents(campaign:string,user:string,refresh:()=>void,ownSheet=false){
+export function usePlayEvents(campaign:string,user:string,refresh:()=>void|Promise<void>,ownSheet=false){
   useEffect(()=>{
     if(!campaign&&!ownSheet)return
     const client=supabase()
     // Uma ficha aberta em Meus agentes também pode participar de um combate.
     const config={schema:'public',table:'play_events',filter:ownSheet?'user_id=eq.'+user:'campaign_id=eq.'+campaign}
-    const wake=()=>{if(!document.hidden)refresh()}
+    // Uma leitura por vez. Agrupa rajadas de notificações e revalida ao reconectar.
+    let active=true,reading=false,pending=false
+    const wake=async()=>{
+      if(!active||document.hidden)return
+      if(reading){pending=true;return}
+      reading=true
+      try{await refresh()}
+      finally{
+        reading=false
+        if(pending){pending=false;void wake()}
+      }
+    }
     const channel=client.channel('partida-'+campaign+user)
       .on('postgres_changes',{...config,event:'INSERT'},wake)
       .on('postgres_changes',{...config,event:'UPDATE'},wake)
       .subscribe(s=>{if(s==='SUBSCRIBED')wake()})
-    const timer=campaign?window.setInterval(wake,15000):undefined
+    const timer=window.setInterval(wake,15000)
     window.addEventListener('online',wake)
     document.addEventListener('visibilitychange',wake)
-    return ()=>{void client.removeChannel(channel);clearInterval(timer)
+    return ()=>{active=false;void client.removeChannel(channel);clearInterval(timer)
       window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake)}
   },[campaign,user,refresh,ownSheet])
 }
@@ -59,7 +70,7 @@ export function usePlay(id:string,user:string){
       }
     }finally{if(writing){wait(false);lock.current=false}}
   },[id])
-  const refresh=useCallback(()=>void send('read'),[send])
+  const refresh=useCallback(()=>send('read'),[send])
   useEffect(()=>{set(undefined);fail('');refresh();return ()=>{token.current++}},[refresh])
   usePlayEvents(id,user,refresh)
   return {value,send,error,busy,refresh}
@@ -99,7 +110,7 @@ export function Combat({game,agents}:{game:Game;agents:AgentLink[]}){
   const {busy,send}=game
   const [values,set]=useState<Record<string,string>>({})
   const [omitted,omit]=useState<string[]>([])
-  if(!turn)return <p role="status">Consultando turnos…</p>
+  if(!turn)return game.error?null:<p role="status">Consultando turnos…</p>
   const {revision,order,round,position}=turn
   const active=order[position]
   const roster=agents.filter(a=>!omitted.includes(a.id))

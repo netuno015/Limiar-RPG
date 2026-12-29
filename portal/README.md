@@ -91,30 +91,33 @@ Para uma instalação nova, aplique os arquivos de [migração](../supabase/migr
 
 No projeto LIMIAR RPG em São Paulo, a atualização inicial dos vínculos está registrada como `20261222223728_portal_agentes_campanhas`. Evite reaplicar o SQL. O [Supabase usa uma URL de retorno padrão](https://supabase.com/docs/guides/auth/redirect-urls) quando o endereço solicitado não está autorizado. Publicar o React não altera esses campos.
 
-1. Em [Authentication → URL Configuration](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/url-configuration), salve os valores abaixo. Adicione os dois retornos em entradas separadas. Remova entradas de desenvolvimento e curingas amplos do projeto de produção.
+1. Em [Authentication → URL Configuration](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/url-configuration), salve os valores abaixo. Adicione os três retornos em entradas separadas. Remova entradas de desenvolvimento e curingas amplos do projeto de produção.
 
 | Campo | Valor |
 | --- | --- |
-| Site URL | `https://netuno015.github.io/Limiar-RPG/conta/` |
+| Site URL | `https://netuno015.github.io/Limiar-RPG/` |
 | Redirect URLs · cadastro comum | `https://netuno015.github.io/Limiar-RPG/conta/auth/callback` |
 | Redirect URLs · cadastro pelo convite | `https://netuno015.github.io/Limiar-RPG/conta/auth/callback/convite/*` |
+| Redirect URLs · recuperação de senha | `https://netuno015.github.io/Limiar-RPG/conta/auth/recovery` |
 
 2. Em [Providers](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/providers), mantenha **Email** e **Confirm email** habilitados. O `*` acima permite um único segmento. O portal aceita apenas um UUID de convite nesse segmento. O aceite exige outra ação do jogador e validação no banco.
-3. Para confirmar em outro aparelho, cole o conteúdo de [confirmation.html](../supabase/templates/confirmation.html) em [Email Templates → Confirm signup](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/templates) e salve. O [modelo](https://supabase.com/docs/guides/auth/auth-email-templates) usa `RedirectTo`, com `SiteURL` como alternativa. A confirmação só acontece ao clicar no botão do portal. O fragmento com `TokenHash` fica fora da requisição ao Pages e é removido do endereço antes da verificação. Desative a reescrita de links pelo serviço de e-mail.
+3. Em [Email Templates](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/templates), atualize **Confirm signup** com [confirmation.html](../supabase/templates/confirmation.html) e **Reset password** com [recovery.html](../supabase/templates/recovery.html). Os [modelos](https://supabase.com/docs/guides/auth/auth-email-templates) usam `RedirectTo` e recorrem a `SiteURL` quando necessário. O portal pede a confirmação ou a nova senha antes de consumir o link. O fragmento com `TokenHash` fica fora da requisição ao Pages e é removido do endereço antes da verificação. Desative a reescrita de links pelo serviço de e-mail.
 4. Se mantiver o modelo padrão com `ConfirmationURL`, o [PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow) precisa do navegador que iniciou o cadastro para abrir a sessão automaticamente. Em outro navegador, entre com a senha após a confirmação. O portal mantém o destino do convite nos dois casos.
 5. Para envio a jogadores externos, configure [SMTP](https://supabase.com/dashboard/project/yhiacxkmkpzrvqrwxufl/auth/smtp) com um remetente autorizado. [O serviço padrão do Supabase limita o envio à equipe do projeto](https://supabase.com/docs/guides/auth/auth-smtp). Guarde credenciais apenas no provedor.
 
 ### Hospedagem
 
 - Em [GitHub Pages](https://github.com/netuno015/Limiar-RPG/settings/pages), mantenha a publicação da branch `main`, pasta `/(root)`, com HTTPS. Mantenha `404.html` na raiz do repositório e a base do Vite em `/Limiar-RPG/conta/`. A raiz do jogo hospeda o editor local.
-- Deixe `VITE_APP_URL` vazia no Pages. O portal combina `window.location.origin` com a base do Vite. Para fixar o endereço em outro ambiente, defina `VITE_APP_URL` com a URL HTTPS completa do portal antes do build. Se informar só a origem, o portal usa a base do Vite. Atualize os três campos do Supabase para o mesmo endereço.
+- Deixe `VITE_APP_URL` vazia no Pages. O portal combina `window.location.origin` com a base do Vite. A raiz reconhece os retornos de autenticação e os encaminha ao portal. Para outra hospedagem, defina `VITE_APP_URL` com a URL HTTPS completa do portal antes do build. Se informar só a origem, o portal usa a base do Vite. Ajuste o endereço principal e os três retornos do Supabase.
 - Na raiz do repositório, execute `pnpm --dir portal run pages` e publique `conta/` junto com os fontes e `404.html`. Variáveis Vite são incorporadas na compilação. O Pages não exige variáveis em tempo de execução nem servidor Render.
 - Em outra hospedagem, preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` antes de `pnpm --dir portal run build`. Publique `portal/dist` e encaminhe rotas internas para seu `index.html`. Na instalação Node opcional, use `LIMIAR_PUBLIC_URL` com a origem HTTPS do Node ou deixe o Render fornecer `RENDER_EXTERNAL_URL`.
-- Para desenvolvimento, copie `portal/.env.example` para `portal/.env.local` com a URL e a chave publicável de um projeto separado. Somente nele use `http://localhost:5173/` e os retornos `http://localhost:5173/auth/callback` e `http://localhost:5173/auth/callback/convite/*`. Na pasta `portal`, rode `pnpm install --frozen-lockfile` e `pnpm dev`.
+- Para desenvolvimento, copie `portal/.env.example` para `portal/.env.local` com a URL e a chave publicável de um projeto separado. Somente nele use `http://localhost:5173/` e os retornos `/auth/callback`, `/auth/callback/convite/*` e `/auth/recovery` nessa origem. Na pasta `portal`, rode `pnpm install --frozen-lockfile` e `pnpm dev`.
 
 ### Verificação após salvar
 
 Abra um convite, crie a conta e abra o e-mail mais recente no celular. Confirme o cadastro e confira se o portal exibe a campanha correta antes do aceite. Para uma conta já cadastrada, tente entrar com a senha. Se a confirmação estiver pendente, use **Reenviar confirmação**. Alterar as URLs não corrige mensagens já enviadas.
+
+O aviso **E-mail confirmado com sucesso!** exige a validação do link e da identidade pelo Auth. Para testar a [recuperação de senha](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail), use **Esqueci minha senha**, abra o link novo e informe a nova senha nos dois campos. Entre com ela e confirme que o mesmo link já utilizado não permite outra troca. Uma sessão de recuperação é isolada da sessão do portal. O modelo padrão do provedor com PKCE precisa do navegador original. O modelo com hash permite completar a recuperação em outro aparelho.
 
 ## Verificações
 

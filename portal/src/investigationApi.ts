@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Board, Scope } from './muralApi'
+import { attachmentBlob, type Board, type Scope } from './muralApi'
 
 export type EntryKind = 'journal'|'secret'|'favorite'|'thread'|'goal'|'comment'|'found'|'deduction'|'suspect'|'vote'|'reply'|'evidence'
 export type Entry = {
@@ -44,7 +44,7 @@ export async function downloadPrivate(scope:Scope,item:Entry){
   if(!('content' in result)||result.mime!==item.mime)throw new Error('mural_denied')
   const ext=new Map([['image/png','png'],['image/jpeg','jpg'],['image/webp','webp'],['application/pdf','pdf']]).get(result.mime)
   if(!ext)throw new Error('mural_file')
-  const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(result.content),c=>c.charCodeAt(0))],{type:result.mime}))
+  const url=URL.createObjectURL(attachmentBlob(result.content,result.mime,1048576))
   const link=document.createElement('a')
   link.href=url
   link.download='evidencia-privada.'+ext

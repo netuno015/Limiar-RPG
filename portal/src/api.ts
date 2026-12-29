@@ -170,6 +170,15 @@ export async function characters(owner: string) {
   if (error) throw error
   return data
 }
+export async function characterStamp(id: string, owner: string) {
+  if (!isId(id) || !isId(owner)) throw new Error('CHARACTER_UNAVAILABLE')
+  const { data, error } = await supabase().from('characters').select('updated_at')
+    .eq('id', id).eq('owner_id', owner).maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error('CHARACTER_UNAVAILABLE')
+  return data.updated_at
+}
+
 export async function character(id: string): Promise<Character> {
   if (!isId(id)) throw new Error('CHARACTER_UNAVAILABLE')
   const { data, error } = await supabase().from('characters').select('*').eq('id', id).maybeSingle()
@@ -204,7 +213,7 @@ export async function saveCharacter(
   const values = { name: name.trim(), data: content }
   if (new Blob([JSON.stringify(values)]).size > 1600000) throw new Error('SIZE')
   const request = current
-    ? db.update(values).eq('id', current.id).eq('updated_at', current.updated_at)
+      ? db.update(values).eq('owner_id', owner).eq('id', current.id).eq('updated_at', current.updated_at)
     : db.insert({ ...values, owner_id: owner })
   const { data, error } = await request.select('id,updated_at').maybeSingle()
   if (error?.code === '23514') throw new Error('SIZE')

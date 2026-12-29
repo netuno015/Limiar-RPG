@@ -105,13 +105,13 @@ function Workspace({
   const user = useUser(),
     navigate = useNavigate()
   const [error, fail] = useState(''),
+    [syncError, setSyncError] = useState(''),
     [status, show] = useState('Carregando editor…')
   const started = useRef(false),
     flush = useRef<() => Promise<void>>(async () => {}),
     dirty = useRef(false),
     active = useRef(true)
   const latest = useRef<Data | null>(null)
-  const finishDraft = useRef<() => void>(() => {})
   const stamp=useRef(current?.updated_at)
   const callbacks=useRef({onRemote,onDenied})
   callbacks.current={onRemote,onDenied}
@@ -121,8 +121,15 @@ function Workspace({
     const check=++sequence.current
     const before=stamp.current
     try{
+      if (!delegated) {
+        const stampOnServer = await api.characterStamp(current.id, user.id)
+        if (!active.current || check !== sequence.current) return
+        setSyncError('')
+        if (stampOnServer === stamp.current || dirty.current || before !== stamp.current) return
+      }
       const next=delegated?await linkedSheet(campaign,current.id):await api.character(current.id)
       if(!active.current||check!==sequence.current)return
+      setSyncError('')
       if(delegated&&(!(next as Shared).editable||(next as Shared).sharedNotes!==(current as Shared).sharedNotes)){
         callbacks.current.onRemote(next);return
       }
@@ -130,9 +137,9 @@ function Workspace({
     }catch(e){
       if(!active.current||check!==sequence.current)return
       if(delegated&&e instanceof Error&&['GM_REQUIRED','LINK_GONE','MEMBER_REQUIRED'].includes(e.message))callbacks.current.onDenied?.()
-      else fail('Não foi possível conferir a última versão da ficha.')
+      else setSyncError('Não foi possível conferir a última versão da ficha.')
     }
-  },[current,delegated,campaign])
+  },[current,delegated,campaign,user.id])
   usePlayEvents(current?campaign:'',user.id,resync,!!current&&!delegated)
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -142,7 +149,7 @@ function Workspace({
       }
     }
     const check = (e: MouseEvent) => {
-      if (dirty.current && (e.target as Element)?.closest('a,nav button')) {
+      if (dirty.current && (e.target as Element)?.closest('a,nav button,.dock .tools .quiet')) {
         e.preventDefault()
         e.stopPropagation()
         void flush.current()
@@ -152,15 +159,20 @@ function Workspace({
     const timer = setTimeout(() => {
       if (!started.current) fail('O editor demorou para carregar. Recarregue a página.')
     }, 20000)
+    const savePending = () => { if (dirty.current) void flush.current() }
+    const background = () => { if (document.hidden) savePending() }
     window.addEventListener('beforeunload', warn)
+    document.addEventListener('visibilitychange', background)
+    window.addEventListener('online', savePending)
     document.addEventListener('click', check, true)
     return () => {
       active.current = false
       clearTimeout(timer)
       window.removeEventListener('beforeunload', warn)
+      document.removeEventListener('visibilitychange', background)
+      window.removeEventListener('online', savePending)
       document.removeEventListener('click', check, true)
-      finishDraft.current()
-      if (dirty.current) void flush.current()
+      savePending()
     }
   }, [])
   function open(element: HTMLIFrameElement) {
@@ -178,30 +190,44 @@ function Workspace({
       delay = 0
     let draftTimer = 0,
       draftQueue = Promise.resolve(),
+      draftRevision = 0,
       unsent: Data | null = null,
       submitting = false
     function sendDraft() {
       clearTimeout(draftTimer)
       const data = unsent
       if (!data || submitting) return
+      const revision = draftRevision
       unsent = null
       draftQueue = draftQueue
         .then(() => api.storeDraft(user.id, data))
         .then(() => {
-          if (!unsent) show('Rascunho salvo na conta')
+          if (draftRevision !== revision) return
+          dirty.current = false
+          fail('')
+          show('Rascunho salvo na conta')
         })
         .catch(() => {
-          if (!unsent) {
+          if (draftRevision === revision) {
             unsent = data
+            show('Alterações pendentes')
             fail('O rascunho não foi salvo. Tente salvar novamente.')
           }
         })
     }
-    finishDraft.current = sendDraft
-    const exit = () => navigate(back)
+    const exit = async () => {
+      if (submitting) return
+      await flush.current()
+      if (active.current && !dirty.current && !submitting) navigate(back)
+    }
     flush.current = async () => {
       clearTimeout(delay)
-      if (!version || writing || !dirty.current || !latest.current) return
+      if (!version) {
+        sendDraft()
+        await draftQueue
+        return
+      }
+      if (writing || !dirty.current || !latest.current) return
       writing = true
       fail('')
       try {
@@ -243,6 +269,9 @@ function Workspace({
         if (submitting) return
         clearTimeout(draftTimer)
         unsent = structuredClone(data)
+        ++draftRevision
+        latest.current = unsent
+        dirty.current = true
         fail('')
         show('Preparando rascunho…')
         if (now) sendDraft()
@@ -277,6 +306,8 @@ function Workspace({
           const result = await api.saveCharacter(user.id, sheetName(data), {
             ...clean(data), pointsLabel: resource ?? data.pointsLabel,
           })
+          dirty.current = false
+          unsent = null
           await api
             .storeDraft(user.id, null)
             .catch(() => fail('Agente criado. Não foi possível limpar o rascunho.'))
@@ -311,6 +342,7 @@ function Workspace({
         <Link to={back}>← Voltar {campaign ? 'à campanha' : 'aos agentes'}</Link>
         <small aria-live="polite">{status}</small>
       </div>
+      {syncError && <p role="alert">{syncError} <button onClick={resync}>Atualizar</button></p>}
       {error && (
         <div className="actions">
           <p role="alert">{error}</p>
@@ -321,7 +353,7 @@ function Workspace({
                 onClick={() => {
                   const link = document.createElement('a')
                   link.href = URL.createObjectURL(
-                    new Blob([JSON.stringify({ version: 1, character: latest.current })], {
+                    new Blob([JSON.stringify({ version: 1, [current ? 'character' : 'draft']: latest.current })], {
                       type: 'application/json',
                     }),
                   )

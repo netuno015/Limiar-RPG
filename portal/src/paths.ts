@@ -1,4 +1,4 @@
-import { appUrl, confirmationPath, isId } from './urls'
+import { appUrl, confirmationPath, isId, recoveryPath } from './urls'
 
 export { isId }
 export const base = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -14,10 +14,16 @@ export function inviteUrl(code: string) {
 export function confirmationUrl(target: string) {
   return new URL(confirmationPath(target).slice(1), portalUrl()).href
 }
+export function recoveryUrl() {
+  return new URL(recoveryPath.slice(1), portalUrl()).href
+}
 
 // Apenas segmentos conhecidos. Nunca usar URLs externas, barras invertidas ou destinos recursivos.
 export function destination(raw: string | null): string | null {
   if (!raw || raw.length > 96) return null
+  const [path, campaign, extra] = raw.split('?campanha=')
+  if (campaign && extra === undefined && isId(campaign) && path &&
+    (path === '/agentes/novo' || (path.startsWith('/fichas/') && isId(path.slice(8))))) return raw
   if (['/', '/agentes', '/agentes/novo', '/dashboard', '/fichas', '/campanhas', '/campanhas/nova', '/ameacas', '/regras'].includes(raw)) return raw
   // O componente pode explicar o erro de um código malformado sem chamar o banco.
   if (/^\/convite\/[a-z0-9_-]+$/i.test(raw)) return raw
@@ -29,7 +35,7 @@ export function destination(raw: string | null): string | null {
 const slot = 'limiar.portal.retorno'
 export function loginUrl(path: string) {
   const safe = destination(path)
-  return safe ? '/login?redirect=' + safe : '/login'
+  return safe ? '/login?redirect=' + (safe.includes('?') ? encodeURIComponent(safe) : safe) : '/login'
 }
 export function remember(path: string, confirmation = false) {
   const safe = destination(path)

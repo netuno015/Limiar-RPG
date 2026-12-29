@@ -1,14 +1,15 @@
 import { base, destination } from './paths'
-import { callbackPath, invitePath } from './urls'
+import { callbackPath, invitePath, recoveryPath } from './urls'
 
 export type AuthReturn =
   | { kind: 'pkce'; code: string }
   | { kind: 'email'; token: string }
+  | { kind: 'recovery'; token: string }
   | { kind: 'invalid' }
 
 export function isReturnFragment({ hash, pathname }: Location): boolean {
   const path = pathname.slice(base.length)
-  if (path !== '/' && path !== '' && path !== callbackPath && !path.startsWith(callbackPath + '/convite/')) return false
+  if (path !== '/' && path !== '' && path !== callbackPath && path !== recoveryPath && !path.startsWith(callbackPath + '/convite/')) return false
   const params = new URLSearchParams(hash.slice(1))
   return ['token_hash', 'error', 'error_code', 'access_token', 'refresh_token', 'rota'].some(key => params.has(key))
 }
@@ -21,7 +22,7 @@ export function readReturn(): AuthReturn {
     ? new URLSearchParams(current.hash.slice(1)).get('rota') : null
   if (route) {
     const path = route.split(/[?#]/, 1)[0] || ''
-    if (destination(path) || path === '/login' || path === callbackPath ||
+    if (destination(path) || path === '/login' || path === callbackPath || path === recoveryPath ||
         (path.startsWith(callbackPath) && invitePath(path.slice(callbackPath.length)))) {
       current.href = current.origin + base + route
     } else {
@@ -34,15 +35,21 @@ export function readReturn(): AuthReturn {
   const query = current.searchParams
   const fragment = new URLSearchParams(current.hash.slice(1))
   const has = (key: string) => query.has(key) || fragment.has(key)
-  const failure = ['error', 'error_code', 'access_token', 'refresh_token'].some(has)
+  const failure = ['error', 'error_code', 'error_description', 'access_token', 'refresh_token', 'token'].some(has)
+    || ['code', 'token_hash', 'type'].some(k => query.getAll(k).length + fragment.getAll(k).length > 1)
   const code = query.get('code')
   const token = fragment.get('token_hash') || query.get('token_hash')
   const type = fragment.get('type') || query.get('type')
   const atRoot = path === '/' || !path
-  if (path === callbackPath || invite || (atRoot && (failure || code || token))) {
-    history.replaceState(null, '', base + callbackPath + (invite || ''))
-    if (!failure && code && !token) return { kind: 'pkce', code }
-    if (!failure && token && !code && type === 'email') return { kind: 'email', token }
+  const reset = path === recoveryPath || (atRoot && type === 'recovery')
+  if (path === callbackPath || reset || invite || (atRoot && (failure || has('code') || has('token_hash')))) {
+    history.replaceState(null, '', base + (reset ? recoveryPath : callbackPath + (invite || '')))
+    if (!failure && code && !has('token_hash') && !has('type') && !fragment.has('code') && code.length <= 2048)
+      return { kind: 'pkce', code }
+    if (!failure && token && !has('code') && token.length <= 2048 && type === (reset ? 'recovery' : 'email'))
+      return { kind: reset ? 'recovery' : 'email', token }
+  } else if (failure || has('token_hash') || has('code')) {
+    history.replaceState(null, '', base + callbackPath)
   } else if (route) {
     history.replaceState(null, '', current.pathname + current.search)
   }

@@ -7,10 +7,20 @@ import { media, clamp, kinds, states, stateIcons, symbols, type Board, type Clue
 const queue:Array<()=>void>=[]
 let loading=0
 async function thumbnailFile(scope:Scope,clue:Clue,signal:AbortSignal){
-  if(loading>=5)await new Promise<void>(resolve=>queue.push(resolve))
+  if(signal.aborted)throw new DOMException('Cancelado','AbortError')
+  if(loading>=5)await new Promise<void>((resolve,reject)=>{
+    const resume=()=>{signal.removeEventListener('abort',cancel);resolve()}
+    function cancel(){
+      const index=queue.indexOf(resume)
+      if(index!==-1)queue.splice(index,1)
+      reject(new DOMException('Cancelado','AbortError'))
+    }
+    queue.push(resume)
+    signal.addEventListener('abort',cancel,{once:true})
+  })
   else loading++
   try{
-    signal.throwIfAborted()
+    if(signal.aborted)throw new DOMException('Cancelado','AbortError')
     return await media(scope,clue,signal)
   }finally{
     const next=queue.shift()
@@ -20,10 +30,12 @@ async function thumbnailFile(scope:Scope,clue:Clue,signal:AbortSignal){
 }
 export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue:Clue;thumbnail?:boolean;onAspect?:(ratio:number)=>void}) {
   const [url,set]=useState(''), [failed,fail]=useState(false)
+  const [attempt,retry]=useState(0)
   const box=useRef<HTMLDivElement>(null)
   const [visible,show]=useState(!thumbnail)
   useEffect(()=>{
     if(!thumbnail || !box.current)return
+    if(typeof IntersectionObserver==='undefined'){show(true);return}
     const observer=new IntersectionObserver(([item])=>show(!!item?.isIntersecting),{rootMargin:'160px'})
     observer.observe(box.current)
     return ()=>observer.disconnect()
@@ -40,10 +52,16 @@ export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue
       set(resource)
     }).catch(()=>{if(!controller.signal.aborted)fail(true)})
     return ()=>{controller.abort();if(resource)URL.revokeObjectURL(resource)}
-  },[visible,scope.p_campaign,scope.p_board,scope.p_viewer,clue.id,clue.file_id])
+  },[visible,scope.p_campaign,scope.p_board,scope.p_viewer,clue.id,clue.file_id,clue.mime,clue.kind,thumbnail,attempt])
+  useEffect(()=>{
+    if(!failed || !visible)return
+    const reload=()=>retry(n=>n+1)
+    window.addEventListener('online',reload)
+    return ()=>window.removeEventListener('online',reload)
+  },[failed,visible])
   return <div ref={box} className={thumbnail?'mural-thumb':'mural-file'}>
-    {failed?<small>Arquivo indisponível</small>:!url?<small>Carregando…</small>:
-      clue.kind==='audio'?<audio preload="metadata" aria-label={clue.title} controls src={url}/>:
+    {failed?<><small>Arquivo indisponível</small>{!thumbnail && <button type="button" onClick={()=>retry(n=>n+1)}>Tentar novamente</button>}</>:!url?<small>Carregando…</small>:
+      clue.kind==='audio'?<audio preload="metadata" aria-label={clue.title} controls src={url} onError={()=>fail(true)}/>:
       clue.mime==='application/pdf'?<>
         <a className="button" target="_blank" rel="noopener noreferrer" href={url}>Abrir PDF ampliado <Icon name="arrow"/></a>
         <a download="documento.pdf" href={url}>Baixar PDF</a>

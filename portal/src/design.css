@@ -102,5 +102,20 @@ dialog[open] { animation:open-modal .24s }
  .workspace iframe { height:calc(100dvh - 225px) }
 }
 @media(max-width:380px) { .dock .brand-mark { width:30px } .dock .brand-name { width:65px } .dock nav a { font-size:10px } }
+.dock { container-type:inline-size; flex-wrap:wrap }
+@container (max-width:940px) {
+ .dock nav { order:3; flex-basis:100%; justify-content:space-around; border-top:1px solid #ffffff12 }
+}
+@container (max-width:315px) {
+ .dock .brand { min-width:0; justify-self:start }
+ .dock .brand-mark { width:30px }
+ .dock .brand-name { width:65px }
+ .dock nav { min-width:0; display:grid; grid-template-columns:.86fr 1.17fr .95fr 1.02fr; align-items:stretch; gap:2px }
+ .dock nav a { white-space:normal; text-align:center; line-height:1.22; min-width:0; font-size:10px; justify-content:flex-start; overflow-wrap:anywhere }
+}
+@container (max-width:280px) {
+ .dock .brand span { display:none }
+ .dock .brand-mark { width:36px }
+}
 [data-reduced="true"] * , [data-reduced="true"] *::before { animation:none !important; transition:none !important; backdrop-filter:none !important }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important } }

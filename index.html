@@ -2,6 +2,20 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <script>
+    // O retorno padrão do Auth pode chegar à raiz do Pages, onde fica o editor local.
+    if (location.hostname === 'netuno015.github.io' && /^\/Limiar-RPG\/(?:index\.html)?$/.test(location.pathname)) {
+      const authFields = ['code', 'token_hash', 'access_token', 'refresh_token', 'error_code', 'error'];
+      const params = [new URLSearchParams(location.search), new URLSearchParams(location.hash.slice(1))];
+      if (params.some(part => authFields.some(field => part.has(field)))) {
+        const path = params.some(part => part.get('type') === 'recovery') ? '/auth/recovery' : '/auth/callback';
+        const route = path + location.search + location.hash;
+        history.replaceState(null, '', location.pathname);
+        location.replace('/Limiar-RPG/conta/#rota=' + encodeURIComponent(route));
+      }
+    }
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101014">
   <title>Limiar — Ficha de agente</title>
@@ -33,8 +47,8 @@
   <script src="assent/regras.js?v=turnos-1" defer></script>
   <script src="assent/ataques.js?v=pericias-1" defer></script>
   <script src="assent/ameacas.js" defer></script>
-  <script src="assent/api.js" defer></script>
-  <script src="assent/criacao.js?v=origens-2" defer></script>
+  <script src="assent/api.js?v=conexao-2" defer></script>
+  <script src="assent/criacao.js?v=rascunho-3" defer></script>
   <script src="assent/armas.js?v=pericias-1" defer></script>
   <script src="assent/ataques-ui.js?v=origens-1" defer></script>
   <script src="assent/biblioteca.js?v=acervo-1" defer></script>

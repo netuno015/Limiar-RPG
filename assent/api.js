@@ -42,11 +42,14 @@
     for (let attempt = 0; ; attempt++) {
       if (navigator.onLine === false) throw networkError();
       let response, result;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout ?? (path.startsWith('platform/auth/') ? 15000 : 10000));
       try {
         response = await fetch(url, { method, headers, body, credentials: 'same-origin', redirect: 'error',
-          cache: 'no-store', signal: AbortSignal.timeout(timeout ?? (path.startsWith('platform/auth/') ? 15000 : 10000)) });
+          cache: 'no-store', signal: controller.signal });
         if (response.headers.get('content-type')?.includes('application/json')) result = await response.json();
       } catch { /* Queda ou resposta truncada. Abaixo decidimos se a operação pode ser repetida. */ }
+      finally { clearTimeout(timer); }
       if ((!result || [502, 503, 504].includes(response.status)) && canReplay && attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, retryDelay(0)));
         continue;

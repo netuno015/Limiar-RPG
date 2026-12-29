@@ -9,6 +9,23 @@ export default {
   plugins: [sharedModules('/Limiar-RPG/assent/'), {
     name: 'limiar-pages-assets',
     apply: 'build',
+    generateBundle() {
+      // Os dois retornos fixos têm página própria no Pages. Só a variante
+      // dinâmica com UUID de convite precisa do roteador em 404.html.
+      for (const route of ['auth/callback', 'auth/recovery']) {
+        this.emitFile({
+          type: 'asset', fileName: route + '/index.html',
+          source: `<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Limiar RPG · Conta</title>
+<script>location.replace('/Limiar-RPG/conta/#rota=' + encodeURIComponent('/${route}' + location.search + location.hash))</script>
+</head><body style="background:#101014;color:#eee">Abrindo o portal do Limiar…</body></html>
+`
+        })
+      }
+    },
     transformIndexHtml(html, { bundle }) {
       const entry = bundle['assets/portal.js']
       const styles = bundle['assets/index.css']

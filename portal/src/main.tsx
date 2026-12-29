@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import { Guard, Login, Confirmation, SessionProvider } from './auth'
+import { Recovery } from './Recovery'
 import { Dashboard, CampaignPage } from './Campaigns'
 import { CreateCampaign } from './CampaignWizard'
 import { Invitation } from './Invitation'
@@ -16,7 +18,14 @@ import '../../assent/tokens.css'
 import './design.css'
 import './murals.css'
 
-const authReturn = readReturn()
+let authReturn = readReturn()
+function EmailLink({ recovery = false }: { recovery?: boolean }) {
+  // O link só pertence à primeira abertura. Sair e voltar pelo histórico
+  // não reaproveita o código nem mantém o segredo no roteador.
+  const [result] = useState(authReturn)
+  useEffect(() => { authReturn = { kind: 'invalid' } }, [])
+  return recovery ? <Recovery result={result} /> : <Confirmation result={result} />
+}
 // Dois e-mails abertos na mesma aba podem diferir só pelo fragmento.
 // Descarte a tela anterior e leia o novo link antes de permitir a confirmação.
 window.addEventListener('hashchange', () => {
@@ -30,8 +39,9 @@ function Portal() {
   return <SessionProvider>
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route path="/auth/callback" element={<Confirmation result={authReturn} />} />
-      <Route path="/auth/callback/convite/:codigo" element={<Confirmation result={authReturn} />} />
+      <Route path="/auth/recovery" element={<EmailLink recovery />} />
+      <Route path="/auth/callback" element={<EmailLink />} />
+      <Route path="/auth/callback/convite/:codigo" element={<EmailLink />} />
       <Route element={<Guard />}>
         <Route element={<Frame />}>
           <Route path="/" element={<Navigate to="/agentes" replace />} />

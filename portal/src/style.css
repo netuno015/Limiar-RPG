@@ -33,6 +33,7 @@ nav button { margin-left: auto }
 .card, form, label { display: grid; gap: 16px; min-width: 0 }
 .card { padding: clamp(20px, 4vw, 32px); border: 1px solid var(--line); border-radius: 16px; background: #191820; align-content: start; box-shadow: 0 16px 60px #0002 }
 .narrow { width: min(100%, 480px); margin: clamp(4px, 4vh, 38px) auto 0 }
+.auth-success { background: #12332b; border: 1px solid #427e69; color: #d5ffe9; padding: 12px 18px; border-radius: 12px; text-align: center; overflow-wrap: anywhere }
 .tile { color: inherit }
 .tile span { color: var(--accent) }
 .tile:hover { border-color: var(--accent); text-decoration: none }

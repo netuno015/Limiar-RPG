@@ -94,6 +94,8 @@ async function session(t, options = {}) {
       const path = url.pathname.slice(base.length)
       const files = {
         '/': 'conta/index.html',
+        '/auth/recovery/': 'conta/auth/recovery/index.html',
+        '/auth/callback/': 'conta/auth/callback/index.html',
         '/favicon.ico': 'conta/favicon.ico',
         '/limiar-aba.svg': 'conta/limiar-aba.svg',
         '/assets/portal.js': 'conta/assets/portal.js',
@@ -138,7 +140,7 @@ async function session(t, options = {}) {
     const headers = {
       'access-control-allow-origin': origin,
       'access-control-allow-headers': '*',
-      'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+      'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     }
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     const path = url.pathname
@@ -153,6 +155,13 @@ async function session(t, options = {}) {
       options.themes = { version: body.version ?? 1, library: body.library }
       return respond({ version: options.themes.version }, 200)
     }
+    if (path === '/auth/v1/recover') {
+      redirects.push(url.searchParams.get('redirect_to'))
+      const request = req.postDataJSON()
+      if (!request.code_challenge || request.email !== user.email) unexpected.push('recuperação')
+      if (options.rateLimit) return respond({ error_code: 'over_email_send_rate_limit', msg: 'Rate limit' }, 429)
+      return respond({})
+    }
     if (path === '/auth/v1/signup' || path === '/auth/v1/resend') {
       const body = req.postDataJSON()
       redirects.push(url.searchParams.get('redirect_to'))
@@ -166,7 +175,9 @@ async function session(t, options = {}) {
     if (path === '/auth/v1/token' || path === '/auth/v1/verify') {
       if (path.endsWith('/verify')) {
         const body = req.postDataJSON()
-        if (body.type !== 'email' || body.token_hash !== 'pkce_verificacao') unexpected.push('OTP')
+        if (body.token_hash === 'expirado') return respond({ error_code: 'otp_expired', msg: 'Expired' }, 403)
+        const valid = body.type === 'email' ? 'pkce_verificacao' : body.type === 'recovery' ? 'pkce_reset' : null
+        if (!valid || body.token_hash !== valid) unexpected.push('OTP')
       }
       if (options.unconfirmed && url.searchParams.get('grant_type') === 'password') {
         return respond({ error_code: 'email_not_confirmed', msg: 'Email not confirmed' }, 400)
@@ -181,7 +192,17 @@ async function session(t, options = {}) {
         user,
       })
     }
-    if (path === '/auth/v1/user') return respond(user)
+    if (path === '/auth/v1/user') {
+      if (req.method() === 'PUT') {
+        if (req.headers().authorization !== 'Bearer ' + token || !req.postDataJSON().password)
+          unexpected.push('senha sem verificação')
+        if (!options.updates) unexpected.push('troca indevida')
+        else options.updates.push('update')
+        if (options.weak && options.updates.length === 1)
+          return respond({ error_code: 'same_password', msg: 'Use another password' }, 422)
+      }
+      return respond(user)
+    }
     if (path === '/auth/v1/logout') return route.fulfill({ status: 204, headers })
     if (req.headers().authorization !== 'Bearer ' + token) unexpected.push('sem sessão')
     if (path === '/rest/v1/mural_events' || path.startsWith('/rest/v1/rpc/mural_')) {
@@ -197,6 +218,7 @@ async function session(t, options = {}) {
     }
     if (path === '/rest/v1/character_drafts') {
       if (req.method() === 'POST') {
+        if (options.draftOffline) return respond({message:'offline'},503)
         characterDraft = req.postDataJSON().content
         return route.fulfill({ status: 201, headers })
       }
@@ -287,6 +309,7 @@ async function session(t, options = {}) {
         if (!id && url.searchParams.get('owner_id') !== 'eq.' + user.id)
           unexpected.push('sem filtro de proprietário')
         if (id && options.failReadback) return respond({ message:'offline' }, 500)
+        if (id && options.reads) options.reads.push(url.searchParams.get('select'))
         if (marker) return respond(sheets.filter(s => s.owner_id === user.id && s.data.localImport === marker))
         return respond(
           sheets.filter((s) =>
@@ -391,6 +414,7 @@ test('cadastro sem convite usa callback exato e recebe PKCE na Site URL', async 
   assert.deepEqual(redirects, [root + '/auth/callback'])
   await page.goto(root + '/?code=test-confirmation')
   await page.waitForURL(root + '/agentes')
+  await page.getByText('E-mail confirmado com sucesso!').waitFor()
   assert.equal(calls.filter((p) => p === '/auth/v1/token').length, 1)
 })
 test('modelo do Supabase confirma em outro navegador e mantém o convite sem armazenamento anterior', async (t) => {
@@ -410,6 +434,7 @@ test('modelo do Supabase confirma em outro navegador e mantém o convite sem arm
   assert.deepEqual(calls, [])
   await button.click()
   await page.getByRole('button', { name: 'Aceitar Convite' }).waitFor()
+  await page.getByText('E-mail confirmado com sucesso!').waitFor()
   assert.equal(page.url(), root + '/convite/' + code)
   assert.equal(calls.filter((p) => p === '/auth/v1/verify').length, 1)
   assert.ok(!calls.includes('/rest/v1/rpc/accept_invite'))
@@ -454,6 +479,120 @@ test('conta pendente recebe opção de reenvio com o mesmo destino permitido', a
   await page.getByRole('button', { name: 'Reenviar confirmação' }).click()
   await page.getByText(/link mais recente/).waitFor()
   assert.deepEqual(redirects, [inviteCallback])
+})
+const resetPath = root + '/auth/recovery'
+async function requestRecovery(page) {
+  await page.goto(root + '/convite/' + code)
+  await page.getByRole('button', { name: 'Esqueci minha senha' }).click()
+  await page.getByLabel('E-mail').fill(user.email)
+  await page.getByRole('button', { name: 'Enviar link de recuperação' }).click()
+}
+async function resetPassword(page, repeat = 'nova senha de teste') {
+  await page.getByLabel('Nova senha', { exact: true }).fill('nova senha de teste')
+  await page.getByLabel('Repita a senha').fill(repeat)
+  await page.getByRole('button', { name: 'Salvar nova senha' }).click()
+}
+test('recuperação pelo template em outro aparelho não abre sessão da conta e só consome o link uma vez', async t => {
+  const original = await session(t)
+  await requestRecovery(original.page)
+  await original.page.getByText(/Se houver uma conta/).waitFor()
+  assert.deepEqual(original.redirects, [resetPath])
+  const template = await readFile(new URL('../../supabase/templates/recovery.html', import.meta.url), 'utf8')
+  const link = template.match(/href="([^"]+)"/)[1]
+    .replace('{{ if .RedirectTo }}{{ .RedirectTo }}{{ else }}{{ .SiteURL }}{{ end }}', original.redirects[0])
+    .replace('{{ .TokenHash }}', 'pkce_reset').replace('&amp;', '&')
+  const updates = []
+  const { page, calls } = await session(t, { updates, weak: true })
+  await page.setViewportSize({ width: 320, height: 670 })
+  await page.goto(link)
+  await resetPassword(page, 'outra senha de teste')
+  await page.getByText(/precisam ser iguais/).waitFor()
+  assert.deepEqual(calls, [])
+  assert.equal(page.url(), resetPath)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  await resetPassword(page)
+  await page.getByText(/diferente da anterior/).waitFor()
+  await resetPassword(page)
+  await page.getByText(/Senha alterada com sucesso/).waitFor()
+  assert.equal(calls.filter(p => p === '/auth/v1/verify').length, 1)
+  assert.equal(updates.length, 2)
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('local-test')), false)
+  await page.getByText('Ir para o login').click()
+  await page.getByRole('heading', { name: 'Entrar no Limiar' }).waitFor()
+})
+test('recuperação PKCE na mesma aba permite voltar ao convite pelo login', async t => {
+  const updates = []
+  const { page, redirects } = await session(t, { updates })
+  await requestRecovery(page)
+  await page.getByText(/Se houver uma conta/).waitFor()
+  await page.goto(redirects[0] + '?code=reset-pkce')
+  await resetPassword(page)
+  await page.getByText(/Senha alterada com sucesso/).waitFor()
+  assert.equal(updates.length, 1)
+  await page.getByText('Ir para o login').click()
+  await login(page)
+  await page.waitForURL(root + '/convite/' + code)
+})
+test('recuperação não usa a sessão já aberta nem aceita retorno ambíguo', async t => {
+  const { page, calls } = await session(t)
+  await page.goto(root + '/login')
+  await login(page)
+  await page.waitForURL(root + '/agentes')
+  for (const fragment of ['#token_hash=pkce_verificacao&type=email', '?code=x#token_hash=y&type=recovery',
+    '#token_hash=x&token_hash=y&type=recovery', '#access_token=antigo&refresh_token=antigo']) {
+    await page.goto(resetPath + fragment)
+    await page.getByText(/Link inválido/).waitFor()
+    assert.equal(page.url(), resetPath)
+  }
+  assert.ok(!calls.includes('/auth/v1/verify'))
+  await page.goto(resetPath + '#token_hash=expirado&type=recovery')
+  await resetPassword(page)
+  await page.getByText(/Link inválido/).waitFor()
+  await page.goto(root + '/agentes')
+  await page.getByRole('button', { name: 'Sair' }).waitFor()
+  assert.ok(!calls.includes('/auth/v1/logout'))
+})
+test('recuperação com limite de envio permite tentar novamente', async t => {
+  const { page } = await session(t, { rateLimit: true })
+  await requestRecovery(page)
+  await page.getByText(/Muitas solicitações/).waitFor()
+  assert.ok(await page.getByRole('button', { name: 'Enviar link de recuperação' }).isEnabled())
+})
+test('raiz oficial direciona confirmações e recuperação sem reter o segredo no endereço', async t => {
+  const { page, calls } = await session(t)
+  const site = origin + '/Limiar-RPG/'
+  await page.goto(site + '#token_hash=expirado&type=email')
+  await page.getByRole('button', { name: 'Confirmar e-mail' }).click()
+  await page.getByRole('alert').waitFor()
+  assert.equal(page.url(), root + '/auth/callback')
+  assert.equal(await page.getByText(/E-mail confirmado com sucesso/).count(), 0)
+  await page.goto(site + '#token_hash=pkce_reset&type=recovery')
+  await page.getByRole('heading', { name: 'Redefinir senha' }).waitFor()
+  assert.equal(page.url(), resetPath)
+  assert.equal(calls.filter(p => p === '/auth/v1/verify').length, 1)
+})
+test('páginas estáticas de retorno preservam a verificação e limpam o histórico', async t => {
+  const { page, calls } = await session(t)
+  await page.goto(root + '/auth/callback/#token_hash=pkce_verificacao&type=email')
+  await page.getByRole('button', { name: 'Confirmar e-mail' }).waitFor()
+  assert.equal(page.url(), root + '/auth/callback')
+  await page.getByRole('link', { name: 'Limiar RPG' }).click()
+  await page.getByText('Entrar no Limiar').waitFor()
+  await page.goBack()
+  await page.getByRole('alert').waitFor()
+  await page.goto(resetPath + '/#token_hash=pkce_reset&type=recovery')
+  await page.getByLabel('Nova senha', {exact:true}).waitFor()
+  assert.equal(page.url(), resetPath)
+  assert.deepEqual(calls, [])
+})
+test('login mantém somente o parâmetro de campanha válido no link da ficha', async t => {
+  const { page } = await session(t)
+  const path = '/fichas/' + randomUUID()
+  for (const param of ['?campanha=' + campaignId, '?campanha=//outra.invalid', '?campanha=' + campaignId + '&x=2']) {
+    await page.goto(root + path + param)
+    await page.getByRole('heading', { name: 'Entrar no Limiar' }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('redirect'), path + (param === '?campanha=' + campaignId ? param : ''))
+  }
 })
 test('guardas não expõem fichas e recusam redirecionamento externo', async (t) => {
   const { page, calls } = await session(t)
@@ -644,6 +783,50 @@ test('login, sessão restaurada, criação dentro da campanha, confirmação, ed
   assert.equal(await editor.locator('#identity-content .origin-link').innerText(), 'Policial')
 })
 
+test('falha do rascunho impede saída, mantém o editor ativo e salva a versão mais recente ao reconectar', async t => {
+  const options = { draftOffline: true }
+  const { page } = await session(t, options)
+  await page.goto(root + '/agentes/novo')
+  await login(page)
+  const frame = page.frameLocator('iframe')
+  const name = frame.getByLabel('Nome do personagem')
+  await name.fill('Rascunho A')
+  await frame.locator('[data-wizard=exit]').click()
+  await page.getByText(/rascunho não foi salvo/).waitFor()
+  assert.equal(page.url(), root + '/agentes/novo')
+  const prevented = await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', {cancelable:true})))
+  assert.ok(prevented)
+  await name.fill('Rascunho B')
+  options.draftOffline = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByText('Rascunho salvo na conta').waitFor()
+  await page.reload()
+  assert.equal(await name.inputValue(), 'Rascunho B')
+  await frame.locator('[data-wizard=exit]').click()
+  await page.waitForURL(root + '/agentes')
+})
+test('ao reconectar a ficha do dono consulta só a versão e recarrega apenas quando mudou', async t => {
+  const item = { id:randomUUID(), owner_id:user.id, name:'Antes', updated_at:new Date().toISOString(), data:{} }
+  const reads = []
+  const { page } = await session(t, { sheets:[item], reads })
+  await page.addInitScript(() => {
+    Object.defineProperty(AbortSignal, 'any', { value: undefined })
+    Object.defineProperty(AbortSignal, 'timeout', { value: undefined })
+  })
+  await page.goto(root + '/fichas/' + item.id)
+  await login(page)
+  const title = page.frameLocator('iframe').locator('#character-title')
+  await title.getByText('Antes').waitFor()
+  const version = page.waitForResponse(r => new URL(r.url()).searchParams.get('select') === 'updated_at')
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await version
+  assert.equal(reads.filter(s => s === '*').length, 1)
+  item.name = 'Depois'
+  item.updated_at = new Date().toISOString()
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await title.getByText('Depois').waitFor()
+  assert.equal(reads.filter(s => s === '*').length, 2)
+})
 test('ficha básica mantém notas longas ao editar, mestre só lê e jogador alheio é bloqueado', async (t) => {
   const item = {
     id: randomUUID(),
@@ -667,6 +850,9 @@ test('ficha básica mantém notas longas ao editar, mestre só lê e jogador alh
   await master.page.goto(path + '?campanha=' + campaign.id)
   await login(master.page)
   await master.page.getByText('Ficha vinculada · Somente leitura').waitFor()
+  assert.equal(master.page.url(),path + '?campanha=' + campaign.id)
+  assert.ok(master.calls.includes('/rest/v1/rpc/campaign_play'))
+  assert.ok(!master.calls.includes('/rest/v1/characters'))
   assert.equal(await master.page.locator('iframe').count(), 0)
   const player = await session(t, { sheets: [other] })
   await player.page.goto(path)
@@ -718,6 +904,27 @@ test('temas privados em dois navegadores, conflito de versão e isolamento entre
   assert.notEqual(await another.locator('[data-style="color"]').inputValue(),'#AC14D3')
 })
 
+test('perfil mantém a escala após recarregar e cabe em celular estreito', async t => {
+  const { page } = await session(t)
+  await page.setViewportSize({width:320,height:720})
+  await page.goto(root + '/')
+  await login(page)
+  await page.getByTitle('Perfil e configurações').click()
+  const scale = page.getByRole('slider')
+  await scale.press('End')
+  await page.getByText(/Escala do portal · 125%/).waitFor()
+  await page.getByRole('button',{name:'Fechar',exact:true}).click()
+  for (const width of [320,360,390,430,768,1112,1366]) {
+    await page.setViewportSize({width,height:720})
+    await capture(page,'perfil-zoom-'+width)
+  }
+  await page.setViewportSize({width:320,height:720})
+  await page.reload()
+  await page.getByTitle('Perfil e configurações').click()
+  assert.equal(await scale.inputValue(),'125')
+  await page.getByRole('button',{name:'Voltar a 100%'}).click()
+  await page.getByText(/Escala do portal · 100%/).waitFor()
+})
 test('páginas de agentes, campanhas, regras e ameaças privadas em oito resoluções', async t => {
   const data = [['Maya Duarte','Combatente','Militar'],['Theo Lima','Especialista','Investigador'],['Íris Alves','Ocultista','Acadêmica']]
   const sheets = data.map(([name,job,origin],i) => ({
@@ -1070,6 +1277,22 @@ test('jogador não consulta o painel nem vê os indicadores na campanha, mesmo s
   assert.equal(calls.includes('/rest/v1/rpc/campaign_agent_status'),false)
 })
 
+test('falha de consulta do combate termina o carregamento e permite atualizar', async t => {
+  let offline = true
+  const { page } = await session(t, { master:true, member:true, play:async()=>{
+    if (offline) throw new Error('MEMBER_REQUIRED')
+    return { mode:'classic', links:{}, turns:{ order:[], round:0, position:0, revision:null } }
+  } })
+  await page.goto(root+'/campanhas/'+campaign.id)
+  await login(page)
+  await page.getByRole('button',{name:'Combate',exact:true}).click()
+  const retry = page.getByRole('alert').getByRole('button',{name:'Atualizar'})
+  await retry.waitFor()
+  assert.equal(await page.getByText('Consultando turnos…').count(),0)
+  offline = false
+  await retry.click()
+  await page.getByRole('button',{name:'Iniciar combate'}).waitFor()
+})
 test('controle da campanha persiste modos, turnos e edição autorizada sem anotações privadas',async t=>{
   const env=await muralDatabase(t)
   const {query,login:asUser,campaign:cid,gm,one,rpc}=env
@@ -1424,6 +1647,9 @@ test('imagens livres em WebP podem ser ajustadas pelo jogador autorizado sem per
   })
   await page.getByLabel('Tipo de pista').selectOption('free')
   await page.getByLabel('Título',{exact:true}).fill('Selo')
+  await page.locator('input[type=file]').setInputFiles({name:'selo.webp',mimeType:'image/webp',buffer:Buffer.alloc(100)})
+  await click('Publicar pista')
+  await page.getByText(/Arquivo inválido/).waitFor()
   await page.locator('input[type=file]').setInputFiles({name:'selo.webp',mimeType:'image/webp',buffer:Buffer.from(webp,'base64')})
   await click('Publicar pista')
   await page.waitForSelector('.loose[style*="width: 200px"] img')

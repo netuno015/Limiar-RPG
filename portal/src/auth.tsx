@@ -3,10 +3,12 @@ import type { User } from '@supabase/supabase-js'
 import { Link, Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from './supabase'
 import { confirmationUrl, destination, forget, isId, loginUrl, recall, remember } from './paths'
+import { ForgotPassword } from './Recovery'
 import type { AuthReturn } from './return'
 
 type SessionState = { state: 'loading' | 'guest' | 'error' } | { state: 'ready'; user: User }
 const Session = createContext<SessionState>({ state: 'loading' })
+const Confirmed = createContext<(id: string) => void>(() => {})
 let explicitLogout = false
 export function useUser() {
   const current = useContext(Session)
@@ -16,15 +18,26 @@ export function useUser() {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ state: 'loading' })
+  const [confirmed, setConfirmed] = useState('')
+  useEffect(() => {
+    if (!confirmed) return
+    const timer = setTimeout(() => setConfirmed(''), 9000)
+    return () => clearTimeout(timer)
+  }, [confirmed])
+  useEffect(() => {
+    if (session.state !== 'loading') return
+    const timer = setTimeout(() => setSession(old => old.state === 'loading' ? { state: 'error' } : old), 25000)
+    return () => clearTimeout(timer)
+  }, [session.state])
   useEffect(() => {
     const { auth } = supabase()
     let generation = 0
     let timer: ReturnType<typeof setTimeout>
-    const watchdog = setTimeout(() => setSession(old => old.state === 'loading' ? { state: 'error' } : old), 25000)
     const { data } = auth.onAuthStateChange((event, candidate) => {
       const ticket = ++generation
       clearTimeout(timer)
       if (!candidate || event === 'SIGNED_OUT') {
+        setConfirmed('')
         setSession({ state: 'guest' })
         return
       }
@@ -34,15 +47,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
           const { data: verified, error } = await auth.getUser()
           if (ticket !== generation) return
-          if (error || !verified.user) {
+          if (error || !verified.user || candidate.user.id !== verified.user.id) {
             setSession({ state: error?.status === 401 || error?.status === 403 ? 'guest' : 'error' })
           } else setSession({ state: 'ready', user: verified.user })
         } catch { if (ticket === generation) setSession({ state: 'error' }) }
       }, 0)
     })
-    return () => { ++generation; clearTimeout(timer); clearTimeout(watchdog); data.subscription.unsubscribe() }
+    return () => { ++generation; clearTimeout(timer); data.subscription.unsubscribe() }
   }, [])
-  return <Session.Provider value={session}>{children}</Session.Provider>
+  return <Session.Provider value={session}><Confirmed.Provider value={setConfirmed}>
+    {session.state === 'ready' && confirmed === session.user.id &&
+      <p className="auth-success" role="status">E-mail confirmado com sucesso!</p>}
+    {children}
+  </Confirmed.Provider></Session.Provider>
 }
 
 function SessionCheck() {
@@ -61,8 +78,8 @@ function SignInRedirect({ path }: { path: string }) {
 
 export function Guard() {
   const session = useContext(Session)
-  const { pathname } = useLocation()
-  if (session.state === 'guest') return <SignInRedirect path={explicitLogout ? '/agentes' : pathname} />
+  const { pathname, search } = useLocation()
+  if (session.state === 'guest') return <SignInRedirect path={explicitLogout ? '/agentes' : destination(pathname + search) || pathname} />
   if (session.state !== 'ready') return <SessionCheck />
   return <Outlet key={session.user.id} />
 }
@@ -108,12 +125,14 @@ export function Login() {
   const session = useContext(Session)
   const [target] = useState(() => destination(query.get('redirect')) || (recall()?.startsWith('/convite/') && recall()) || '/agentes')
   const [register, setRegister] = useState(false)
+  const [forgot, setForgot] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [failure, setFailure] = useState('')
   const [pendingEmail, setPendingEmail] = useState('')
   if (session.state === 'ready') return <Continue to={target} />
   if (session.state !== 'guest') return <SessionCheck />
+  if (forgot) return <ForgotPassword back={() => setForgot(false)} target={target} />
 
   async function resend() {
     if (!pendingEmail || busy) return
@@ -184,6 +203,9 @@ export function Login() {
       <button className="primary" disabled={busy}>{busy ? 'Aguarde…' : register ? 'Cadastrar' : 'Entrar'}</button>
     </form>
     {pendingEmail && <button className="quiet" disabled={busy} onClick={resend}>Reenviar confirmação</button>}
+    {!register && <button className="quiet" disabled={busy} onClick={() => {
+      setNotice(''); setFailure(''); setPendingEmail(''); setForgot(true)
+    }}>Esqueci minha senha</button>}
     <button className="quiet" disabled={busy} onClick={() => { setRegister(!register); setFailure(''); setNotice(''); setPendingEmail('') }}>
       {register ? 'Já tenho conta' : 'Criar conta'}
     </button>
@@ -192,23 +214,31 @@ export function Login() {
 
 export function Confirmation({ result }: { result: AuthReturn }) {
   const session = useContext(Session)
+  const report = useContext(Confirmed)
+  const [verified, setVerified] = useState('')
   const { codigo } = useParams()
   const [target] = useState(() => codigo && isId(codigo) ? '/convite/' + codigo : recall(true) || recall() || '/agentes')
   const [state, setState] = useState<'prompt'|'waiting'|'error'|'verified'>(
     result.kind === 'email' ? 'prompt' : result.kind === 'pkce' ? 'waiting' : 'error'
   )
   useEffect(() => {
-    if (state !== 'waiting' || result.kind === 'invalid') return
+    if (state !== 'waiting' || (result.kind !== 'pkce' && result.kind !== 'email')) return
     let active = true
+    const timeout = setTimeout(() => { active = false; setState('error') }, 30000)
     const { auth } = supabase()
     const verification = result.kind === 'email'
       ? auth.verifyOtp({ type: 'email', token_hash: result.token })
       : auth.exchangeCodeForSession(result.code)
     void verification.then(({ data, error }) => {
-      if (active) setState(error || !data.session ? 'error' : 'verified')
+      if (!active) return
+      if (error || !data.session?.user.id) return setState('error')
+      setVerified(data.session.user.id)
+      setState('verified')
     }).catch(() => { if (active) setState('error') })
-    return () => { active = false }
+    return () => { active = false; clearTimeout(timeout) }
   }, [result, state])
+  const complete = state === 'verified' && session.state === 'ready' && session.user.id === verified
+  useEffect(() => { if (complete) report(verified) }, [complete, verified, report])
   if (state === 'prompt') {
     if (session.state === 'ready') return <section className="card narrow">
       <p>Você já entrou em uma conta. Para confirmar outra, saia e abra o e-mail novamente.</p>
@@ -221,10 +251,10 @@ export function Confirmation({ result }: { result: AuthReturn }) {
       <button className="primary" onClick={() => setState('waiting')}>Confirmar e-mail</button>
     </section>
   }
-  if (state === 'error') return <section className="card narrow">
+  if (state === 'error' || (state === 'verified' && !complete && session.state !== 'loading')) return <section className="card narrow">
     <p role="alert">Não foi possível iniciar a sessão pelo link. Tente entrar com sua senha. Se o e-mail ainda estiver pendente, solicite uma nova confirmação no login.</p>
     <Link to={loginUrl(target)} replace>Ir para o login</Link>
   </section>
-  if (state === 'verified' && session.state === 'ready') return <Continue to={target} />
+  if (complete) return <Continue to={target} />
   return <SessionCheck />
 }

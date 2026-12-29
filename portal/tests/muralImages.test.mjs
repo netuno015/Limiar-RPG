@@ -4,6 +4,8 @@ import { muralDatabase } from './muralDb.mjs'
 
 test('imagens livres mantêm arquivo, fios e sigilo e a exclusão só afeta o mural confirmado pelo mestre',async t=>{
   const {db,query,rpc,login,campaign,other,gm,one,two,out}=await muralDatabase(t)
+  const indexes = await query("select indexdef from pg_indexes where schemaname='public' and tablename='mural_events'")
+  assert.ok(indexes.some(i=>i.indexdef.includes('(campaign_id, user_id)')))
   const create=async name=>(await rpc('mural_write',campaign,null,null,'create',{name,allow_notes:true})).mural_write
   const {id}=await create('Quarto 15'),keep=await create('Outra cena')
   const read=async(viewer=null,b=id)=>(await rpc('mural_read',campaign,b,viewer)).mural_read

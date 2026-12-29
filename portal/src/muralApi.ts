@@ -81,17 +81,37 @@ export const allowed = {
 export async function attachment(kind:Kind,file:File) {
   const mime=({'audio/x-wav':'audio/wav','audio/x-m4a':'audio/mp4'} as Record<string,string>)[file.type] || file.type
   if (!allowed[kind].includes(mime) || file.size>4194304 || file.size<12) throw new Error('mural_file')
+  // Confere a decodificação, mas envia o arquivo original, inclusive seu canal alfa.
+  if (mime.startsWith('image/')) {
+    const image = new Image()
+    const url = URL.createObjectURL(file)
+    try {
+      image.src = url
+      await image.decode()
+      if (!image.naturalWidth || !image.naturalHeight) throw new Error()
+    } catch { throw new Error('mural_file') }
+    finally { URL.revokeObjectURL(url) }
+  }
   return new Promise<{content:string;mime:string}>((resolve,reject)=>{
     const reader=new FileReader()
     reader.onload=()=>resolve({mime,content:String(reader.result).split(',')[1]!})
-    reader.onerror=()=>reject(new Error('mural_file'))
+    reader.onerror=reader.onabort=()=>reject(new Error('mural_file'))
     reader.readAsDataURL(file)
   })
 }
+export function attachmentBlob(content: string, mime: string, limit = 4194304) {
+  // O Postgres pode inserir quebras de linha no Base64. Limite antes e depois
+  // da decodificação e evite a lista intermediária de milhões de caracteres.
+  if (content.length > 1.5 * limit) throw new Error('mural_file')
+  const binary = atob(content)
+  if (!binary.length || binary.length > limit) throw new Error('mural_file')
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; ++i) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
 export async function media(scope:Scope,clue:Clue,signal:AbortSignal) {
   const {data,error}=await supabase().rpc('mural_file',{...scope,p_clue:clue.id}).abortSignal(signal)
-  if (error || !data || !allowed[clue.kind].includes(data.mime) || data.mime!==clue.mime) return failure(error)
-  const bytes=Uint8Array.from(atob(data.content),c=>c.charCodeAt(0))
-  return new Blob([bytes],{type:data.mime})
+  if (signal.aborted || error || !data || !allowed[clue.kind].includes(data.mime) || data.mime!==clue.mime) return failure(error)
+  return attachmentBlob(data.content, data.mime)
 }
 export const clamp=(v:number,max:number)=>Math.max(0,Math.min(max,Math.round(v)))

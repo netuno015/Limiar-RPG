@@ -279,7 +279,8 @@
       error = '';
       if (action === 'origin') return chooseOrigin();
       if (action === 'prev' || action === 'next' || action === 'step') return go(action === 'step' ? Number(option) : draft.step + (action === 'prev' ? -1 : 1));
-      if (action === 'exit') { close(); host.exit(); return; }
+      // No portal a saída pode ser recusada se o rascunho não for salvo.
+      if (action === 'exit') { if (!host.portal) close(); host.exit(); return; }
       if (action === 'save') {
         if (host.portal) host.portal.saveDraft(draft, true);
         else if (save()) host.toast('Rascunho salvo neste dispositivo.');
