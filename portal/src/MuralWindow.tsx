@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './UI'
-import { everyone, listing, message, readBoard, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope } from './muralApi'
+import { defaultTack, everyone, listing, message, readBoard, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope, type Tack } from './muralApi'
 import { MuralCanvas } from './MuralCanvas'
+import { UvEditor } from './UvEditor'
 import { inverse, Secrets } from './Studio'
 import { ClueForm, Discussion, History, Inspector, Settings } from './MuralPanels'
 import { investigate, execute, remember, type Workspace, type Steps, type Command } from './investigationApi'
@@ -12,6 +13,8 @@ const titles={list:'Evidências',archive:'Arquivo do mestre',history:'Histórico
   new:'Nova pista',edit:'Editar pista',details:'Detalhes',settings:'Configurações do mural',lab:'Investigar','':''}
 
 function ImageControls({image,disabled,change,hold}:{image:Picture;disabled:boolean;change:(value:Picture)=>void;hold:(value:boolean)=>void}){
+  const pin=image.pin||defaultTack
+  const tack=(update:Partial<Tack>)=>change({...image,pin:{...pin,...update}})
   const range=(field:'size'|'angle'|'layer',label:string,min:number,max:number,unit='')=>
     <label><span>{label}<b>{image[field]}{unit}</b></span>
       <input type="range" aria-label={label} min={min} max={max} value={image[field]}
@@ -29,6 +32,16 @@ function ImageControls({image,disabled,change,hold}:{image:Picture;disabled:bool
       {range('angle','Rotação',-180,180,'°')}
       {range('layer','Camada',-50,50)}
       <small><span>Atrás</span><span>À frente</span></small>
+      <div className="uv-pin-options">
+        <label className="mural-check"><input type="checkbox" checked={pin.shown}
+          onChange={e=>tack({shown:e.target.checked})}/>Exibir alfinete</label>
+        {pin.shown&&<>
+          <label className="mural-check"><input type="color" aria-label="Cor do alfinete" value={pin.color}
+            onChange={e=>tack({color:e.target.value})}/>Cor do alfinete</label>
+          <label className="mural-check"><input type="checkbox" checked={pin.anchor}
+            onChange={e=>tack({anchor:e.target.checked})}/>Ligar barbantes ao alfinete</label>
+        </>}
+      </div>
       <small>Arraste a imagem no mural ou use as setas para mover. Os ajustes são salvos automaticamente.</small>
     </>}
   </fieldset>
@@ -52,6 +65,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
   const known=useRef<Set<string>|null>(null)
   const [focus,center]=useState<Point>()
   const [full,maximize]=useState(false)
+  const [uvEdit,openUv]=useState('')
   const received=useRef('')
   const [writing,wait]=useState(false), lock=useRef(false)
   const [draft,adjust]=useState<{id:string;image:Picture}>()
@@ -211,9 +225,9 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       return
     }
     if(sliding)return
-    const {revision,free,size,angle,layer}=pending
+    const {revision,free,size,angle,layer,pin}=pending
     const timer=window.setTimeout(()=>{
-      void save('arrange',{id:draft.id,revision,free,size,angle,layer}).finally(()=>adjust(undefined))
+      void save('arrange',{id:draft.id,revision,free,size,angle,layer,pin}).finally(()=>adjust(undefined))
     },350)
     return ()=>window.clearTimeout(timer)
   },[draft,pending,writing,sliding,board])
@@ -337,6 +351,11 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
           {master && panel==='history' && <History board={board}/>}
           {master && panel==='settings' && <>{tools && <CluePermission {...tools}/>}<Settings {...props}/></>}
           {master && (panel==='new'||panel==='edit') && <ClueForm {...props} item={panel==='edit'?clue:undefined}/>}
+          {master && panel==='details' && clue?.image && clue.visibility!=='archived' &&
+            <button className="uv-open" aria-label="Tinta UV na imagem" disabled={busy} onClick={()=>openUv(clue.id)}>
+              <span aria-hidden="true">✧</span> Tinta UV na imagem
+              {!!clue.image.marks?.length && <small>{clue.image.marks.length}</small>}
+            </button>}
           {panel==='details' && clue && clue.visibility!=='archived' &&
             <Secrets key={clue.id+String(clue.hasUV)+String(clue.sealed)+String(board.version??revision)} board={board} clue={clue} busy={busy} campaign={campaign} save={save} preview={previewing}/>}
           {panel==='details' && clue?.image?.editable && !clue.fixed && clue.visibility!=='archived' &&
@@ -346,6 +365,9 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
         </section>}
       </div>
     </>}
+    {master && uvEdit && clue?.id===uvEdit && clue.image && clue.visibility!=='archived' &&
+      <UvEditor key={clue.id} clue={clue} scope={scope} busy={busy} close={()=>openUv('')}
+        save={marks=>save('light',{id:clue.id,file:clue.file_id,marks})}/>}
     {onStage && tools && <Presentation {...tools} target={onStage} close={()=>{present(undefined);dismiss(presentation)}}/>}
     {(busy||notice) && <div role="status" className="mural-status">{busy?'Salvando…':notice}</div>}
     {discovered && !busy && !notice && <div role="status" className="mural-discovery">

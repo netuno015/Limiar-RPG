@@ -40,7 +40,7 @@ export function freePosition(board:Board) {
 }
 const log:Record<Action,string>={create:'Criou o mural',edit:'Atualizou o mural',present:'Apresentou o mural',
   layout:'Organizou pistas',duplicate:'Duplicou uma pista',ink:'Desenhou',erase:'Apagou um traço',spotlight:'Apresentou uma pista',
-  seal:'Preparou uma pista',uv:'Lanterna UV',unlock:'Abriu um enigma',
+  seal:'Preparou uma pista',uv:'Lanterna UV',light:'Editou tinta UV na imagem',unlock:'Abriu um enigma',
   move:'Moveu uma pista',clue:'Salvou uma pista',visibility:'Alterou a visibilidade',connect:'Ligou pistas',disconnect:'Removeu o fio',
   note:'Publicou na discussão',remove_note:'Retirou da discussão',delete:'Excluiu o mural',arrange:'Ajustou uma imagem'}
 
@@ -117,6 +117,7 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
     const form=e.currentTarget
     const fields=new FormData(form)
     const file=fileInput.current?.files?.[0]
+    if(file && item?.image?.marks?.length && !confirm('Substituir esta imagem também remove a tinta UV do arquivo anterior. Continuar?'))return
     wait(true)
     fail('')
     try{

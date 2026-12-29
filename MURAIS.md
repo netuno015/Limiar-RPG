@@ -31,9 +31,19 @@ O mestre pode usar **Seleção múltipla** ou clicar com Shift para marcar pista
 
 As [regras de acesso do mural](supabase/migrations/20261229005912_mural_ferramentas.sql) também valem para as prévias e para a leitura dos anexos. Prepare as proteções antes de publicar.
 
+## Tinta invisível nas imagens
+
+1. Como mestre, selecione uma fotografia ou imagem livre e abra **Tinta UV na imagem**. Use **+ Texto UV** para escrever ou **Desenhar UV** para fazer um traço com o mouse ou o dedo.
+2. Escolha a camada, use **Mover** e arraste ou toque na imagem. Ajuste cor, tamanho, rotação e posição. Para um desenho, também é possível mudar a espessura. **Excluir camada** apaga só a camada selecionada.
+3. Confira o efeito em **Testar luz** e clique em **Salvar tinta UV**. Cada imagem aceita até 48 camadas, com até 240 caracteres por texto e 3.200 pontos de desenho no total. A tinta acompanha a imagem e as trocas de estilo. Substituir o arquivo remove a tinta anterior após confirmação.
+4. No mural, pressione **U** ou toque em **UV**. Passe o cursor ou deslize o dedo sobre a imagem. Ajuste **Foco** para explorar uma área maior ou menor. A imagem ampliada também tem lanterna. Desligue a luz para voltar a movimentar as pistas.
+
+A posição da luz é individual e o tamanho do foco fica salvo no dispositivo. A tinta salva é sincronizada com quem pode consultar a imagem. A iluminação é uma mecânica de descoberta. Para controlar quem recebe a pista, use a visibilidade ou a senha. A **Mensagem UV** dos detalhes continua disponível separadamente.
+
 ## Imagens e camadas
 
-- **Fotografia** mantém a moldura clara e a legenda. **Imagem livre** mostra só a imagem, com a transparência original de PNG ou WebP. O título, a descrição e a visibilidade continuam disponíveis nos detalhes da pista.
+- **Fotografia** mantém a moldura clara e a legenda. **Imagem livre** mantém a transparência original de PNG ou WebP e dispensa a moldura. O título, a descrição e a visibilidade continuam disponíveis nos detalhes da pista.
+- Na imagem livre, use **Exibir alfinete** e **Cor do alfinete** para personalizar o topo. **Ligar barbantes ao alfinete** faz as conexões acompanharem esse ponto na rotação e no redimensionamento. Se desmarcar essa opção ou ocultar o alfinete, os fios voltam ao centro. Os ajustes são salvos automaticamente.
 - Selecione a imagem e mude **Estilo da imagem** para alternar entre os dois modelos. O arquivo, a posição e os fios são mantidos. Ao voltar para **Imagem livre**, os ajustes anteriores reaparecem.
 - **Tamanho** controla o lado mais longo, de 40 a 1.200 px, mantendo a proporção. **Rotação** vai de −180° a 180°. **Camada** coloca a imagem atrás das pistas comuns com valores negativos ou à frente com valores positivos. Para selecionar uma pista coberta, abra **Pistas** e escolha seu título.
 - Arraste a imagem ou use as setas. Aguarde **Alterações salvas** antes de sair. A ampliação de leitura continua independente do enquadramento salvo no mural.

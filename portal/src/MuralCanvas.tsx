@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from 'react'
 import { MiniMap, margin, useCamera } from './MuralCamera'
 import { Icon, Modal } from './UI'
-import { media, clamp, kinds, states, stateIcons, symbols, type Board, type Clue, type Point, type Scope, type Save } from './muralApi'
+import { media, clamp, kinds, states, stateIcons, symbols, defaultTack, type Board, type Clue, type Point, type Scope, type Save, type UvMark } from './muralApi'
+import { Beam, FocusSize, Ink, useFocusSize, useLight } from './Ultraviolet'
 
 // Limita as transferências simultâneas ao enquadrar dezenas de anexos.
 const queue:Array<()=>void>=[]
@@ -28,7 +29,8 @@ async function thumbnailFile(scope:Scope,clue:Clue,signal:AbortSignal){
     else loading--
   }
 }
-export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue:Clue;thumbnail?:boolean;onAspect?:(ratio:number)=>void}) {
+export function Evidence({scope,clue,thumbnail=false,onAspect,marks}:{scope:Scope;clue:Clue;thumbnail?:boolean;onAspect?:(ratio:number)=>void;marks?:UvMark[]}) {
+  const [ratio,setRatio]=useState(0)
   const [url,set]=useState(''), [failed,fail]=useState(false)
   const [attempt,retry]=useState(0)
   const box=useRef<HTMLDivElement>(null)
@@ -59,35 +61,56 @@ export function Evidence({scope,clue,thumbnail=false,onAspect}:{scope:Scope;clue
     window.addEventListener('online',reload)
     return ()=>window.removeEventListener('online',reload)
   },[failed,visible])
-  return <div ref={box} className={thumbnail?'mural-thumb':'mural-file'}>
+  return <div ref={box} className={thumbnail?'mural-thumb':'mural-file'} data-uv={!!clue.image?.uvKey}>
     {failed?<><small>Arquivo indisponível</small>{!thumbnail && <button type="button" onClick={()=>retry(n=>n+1)}>Tentar novamente</button>}</>:!url?<small>Carregando…</small>:
       clue.kind==='audio'?<audio preload="metadata" aria-label={clue.title} controls src={url} onError={()=>fail(true)}/>:
       clue.mime==='application/pdf'?<>
         <a className="button" target="_blank" rel="noopener noreferrer" href={url}>Abrir PDF ampliado <Icon name="arrow"/></a>
         <a download="documento.pdf" href={url}>Baixar PDF</a>
-      </>:thumbnail?<img alt="" decoding="async" src={url} draggable={false} onError={()=>fail(true)}
-        onLoad={({currentTarget:img})=>onAspect?.(img.naturalWidth/img.naturalHeight)}/>:
-        <Examine key={url} url={url} name={clue.title} failed={()=>fail(true)}/>}
+      </>:thumbnail?<><img alt="" decoding="async" src={url} draggable={false} onError={()=>fail(true)}
+        onLoad={({currentTarget:img})=>{
+          const aspect=img.naturalWidth/img.naturalHeight
+          setRatio(aspect);onAspect?.(aspect)
+        }}/>
+        {!!marks?.length&&!!ratio&&<Ink thumbnail marks={marks} ratio={ratio}/>}</>:
+        <Examine key={url} url={url} scope={scope} clue={clue} name={clue.title} failed={()=>fail(true)}/>}
   </div>
 }
 
-function Examine({url,name,failed}:{url:string;name:string;failed:()=>void}){
+function Examine({url,name,failed,scope,clue}:{url:string;name:string;failed:()=>void;scope:Scope;clue:Clue}){
   const [zoom,scale]=useState(1),[turn,rotate]=useState(0),[ratio,resize]=useState(1)
   const [marking,highlight]=useState(false),[pins,place]=useState<Point[]>([])
   const sideways=turn%2===1
+  const [lamp,light]=useState(false)
+  const photo=useRef<HTMLDivElement>(null)
+  const focus=useFocusSize()
+  const layer=useLight({master:!!clue.image?.marks,clues:[clue]},scope,lamp)
+  const marks=clue.image?.marks||layer.layers?.[clue.image?.uvKey||'']
+  useEffect(()=>{
+    const toggle=(e:KeyboardEvent)=>{
+      if(!shortcut(e)||!photo.current?.closest('dialog')?.contains(e.target as Node))return
+      e.preventDefault();highlight(false);light(on=>!on)
+    }
+    window.addEventListener('keydown',toggle)
+    return ()=>window.removeEventListener('keydown',toggle)
+  },[])
   return <>
     <div className="mural-buttons">
       <button aria-label="Reduzir imagem" disabled={zoom<=.5} onClick={()=>scale(z=>z-.25)}><Icon name="minus"/></button>
       <button aria-label="Tamanho inicial" onClick={()=>scale(1)}>{Math.round(zoom*100)}%</button>
       <button aria-label="Ampliar imagem" disabled={zoom>=5} onClick={()=>scale(z=>z+.25)}><Icon name="plus"/></button>
       <button onClick={()=>rotate(n=>(n+1)%4)}>Girar 90°</button>
-      <button aria-pressed={marking} onClick={()=>highlight(v=>!v)}>Destacar detalhe</button>
+      <button aria-pressed={marking} onClick={()=>{light(false);highlight(v=>!v)}}>Destacar detalhe</button>
+      <button aria-pressed={lamp} aria-keyshortcuts="U" onClick={()=>{highlight(false);light(v=>!v)}}>Lanterna UV da imagem</button>
       {!!pins.length && <button onClick={()=>place(list=>list.slice(0,-1))}>Desfazer destaque</button>}
     </div>
     {marking && <small>Toque na imagem para marcar. Os destaques ficam só nesta visualização.</small>}
-    <div className="mural-photo">
+    {lamp&&<FocusSize {...focus}/>}
+    {lamp&&layer.failed&&<button onClick={layer.retry}>Tentar carregar tinta novamente</button>}
+    <div className="uv-examine">
+    <div className={'mural-photo'+(lamp?' uv-on':'')} ref={photo}>
       <div className="case-frame" style={{width:100*zoom+'%',aspectRatio:sideways?1/ratio:ratio}}>
-        <div style={{width:sideways?100*ratio+'%':'100%',transform:'translate(-50%,-50%) rotate('+turn*90+'deg)'}}>
+        <div className="uv-rotor" style={{width:sideways?100*ratio+'%':'100%',transform:'translate(-50%,-50%) rotate('+turn*90+'deg)'}}>
           <img alt={name} src={url} draggable={false} style={{cursor:marking?'crosshair':'auto'}} onError={failed}
             onLoad={e=>resize(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)}
             onClick={e=>{
@@ -97,17 +120,23 @@ function Examine({url,name,failed}:{url:string;name:string;failed:()=>void}){
               for(let i=0;i<turn;i++)[x,y]=[y,1-x]
               place(list=>[...list.slice(-39),{x,y}])
             }}/>
+          {lamp&&!!marks?.length&&<Ink marks={marks} ratio={ratio}/>}
           {pins.map(({x,y},i)=><i aria-hidden="true" key={i} style={{left:100*x+'%',top:100*y+'%'}}/>)}
         </div>
       </div>
     </div>
+    {lamp&&<Beam target={photo} radius={focus.radius}/>}
+    </div>
   </>
 }
 
-const Thumbnail=memo(Evidence,(a,b)=>a.scope===b.scope && a.clue.id===b.clue.id && a.clue.file_id===b.clue.file_id && a.clue.mime===b.clue.mime)
+const shortcut=(e:KeyboardEvent)=>!e.isComposing&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&
+  e.key.toLowerCase()==='u'&&!(e.target as HTMLElement)?.closest?.('input:not([type=range]),textarea,select,[contenteditable],audio')
+const Thumbnail=memo(Evidence,(a,b)=>a.scope===b.scope && a.clue.id===b.clue.id && a.clue.file_id===b.clue.file_id &&
+  a.clue.mime===b.clue.mime && a.clue.image?.uvKey===b.clue.image?.uvKey && a.marks===b.marks)
 type Drag = {item:Clue;start:Point;ratio:number;point:Point;moved:boolean}
 const center=(p:Point)=>({x:p.x+110,y:p.y+90})
-// O centro da pista é fixo nos dois estilos e serve de âncora para os fios.
+// A troca de estilo mantém o centro fixo. O alfinete pode deslocar a âncora dos fios.
 function dimensions(item:Clue,ratios:Record<string,number>){
   if(!item.image?.free)return {width:220,height:180}
   const r=ratios[item.file_id!]||1
@@ -124,8 +153,7 @@ function bounds(items:Clue[],ratios:Record<string,number>){
   const width=Math.max(...boxes.map(c=>c.x+c.dx))-left,height=Math.max(...boxes.map(c=>c.y+c.dy))-top
   return {width,height,x:left+width/2,y:top+height/2}
 }
-function wire(from:Point,to:Point){
-  const a=center(from),b=center(to)
+function wire(a:Point,b:Point){
   return `M${a.x},${a.y} Q${(a.x+b.x)/2},${(a.y+b.y)/2+Math.min(52,Math.abs(a.x-b.x)*.08)} ${b.x},${b.y}`
 }
 
@@ -141,6 +169,21 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   const [map,toggleMap]=useState(false),[options,toggle]=useState(false)
   const [multi,pickMany]=useState(false),[picked,pick]=useState<string[]>([])
   const [drawing,draw]=useState(false),[color,tint]=useState('#ff6a79'),[weight,thicken]=useState(6)
+  const [lamp,light]=useState(false)
+  const focusSize=useFocusSize()
+  const layer=useLight(board,scope,lamp)
+  function toggleLamp(){
+    if(drag.current||points.current.length)return
+    draw(false);pickMany(false);pick([]);toggle(false);light(on=>!on)
+  }
+  useEffect(()=>{
+    function press(e:KeyboardEvent){
+      if(!shortcut(e)||viewport.current?.closest('dialog')?.querySelector('dialog[open]'))return
+      e.preventDefault();toggleLamp()
+    }
+    window.addEventListener('keydown',press)
+    return ()=>window.removeEventListener('keydown',press)
+  },[])
   const [stroke,paint]=useState<number[][]>([])
   const points=useRef<number[][]>([])
   const selectedItems=board.master?active.filter(c=>picked.includes(c.id)):[]
@@ -159,6 +202,26 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   const positions=new Map<string,Point>(active.map(c=>[c.id,c]))
   const current=active.find(c=>c.id===moving?.id)
   if(moving&&current)for(const point of shifted(current,moving))positions.set(point.id,point)
+  const anchors=new Map(active.map(c=>{
+    const p=center(positions.get(c.id)!),pin=c.image?.pin||defaultTack
+    if(!c.image?.free||!pin.shown||!pin.anchor)return [c.id,p] as const
+    const angle=c.image.angle*Math.PI/180
+    const offset=dimensions(c,ratios).height/2
+    return [c.id,{x:p.x+Math.sin(angle)*offset,y:p.y-Math.cos(angle)*offset}] as const
+  }))
+  // O corpo da imagem pode cobrir o barbante que chega pelo lado oposto.
+  // Repita apenas o trecho dentro dela, abaixo da cabeça do alfinete.
+  const attached=new Map<string,string[]>()
+  function attach(a:string,b:string,key:string){
+    for(const id of [a,b]){
+      const list=attached.get(id)||[]
+      list.push(key)
+      attached.set(id,list)
+    }
+  }
+  for(const t of contributions)if(t.kind==='thread'&&t.color&&anchors.has(t.refs[0]!)&&anchors.has(t.refs[1]!))
+    attach(t.refs[0]!,t.refs[1]!,'thread-'+t.id)
+  for(const t of board.threads)if(anchors.has(t.a)&&anchors.has(t.b))attach(t.a,t.b,'wire-'+t.a+t.b)
   function layout(data:Record<string,unknown>){
     void save('layout',{items:selectedItems.map(c=>({id:c.id,...data}))}).then(ok=>{if(ok){pick([]);pickMany(false)}})
   }
@@ -208,7 +271,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   const fixedGroups=new Set(active.flatMap(c=>c.bundle&&c.fixed?[c.bundle]:[]))
   const blocked=(c:Clue)=>c.fixed||!!(c.bundle&&fixedGroups.has(c.bundle))
   const blockedSelection=selectedItems.some(blocked)
-  const movable=(item:Clue)=>!full && !drawing && (board.master||!!item.image?.editable) && !blocked(item) &&
+  const movable=(item:Clue)=>!lamp && !full && !drawing && (board.master||!!item.image?.editable) && !blocked(item) &&
     !(blockedSelection&&picked.includes(item.id))
   function movePin(item:Clue,{x,y}:Point){
     if(board.master)return save('layout',{items:shifted(item,{x,y})})
@@ -248,9 +311,10 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   }
   const pen=board.master && drawing && !full
   return <div className="mural-stage">
-    <div className={'mural-viewport'+(pen?' inking':'')} ref={viewport} tabIndex={0} aria-label="Área de investigação"
+    <div className={'mural-viewport'+(pen?' inking':lamp?' uv-on':'')} ref={viewport} tabIndex={0} aria-label="Área de investigação"
       onTouchMove={()=>{follow.current=false}}
       onPointerDown={e=>{
+        if(lamp&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);return}
         if(pen && e.button===0 && !busy){
           points.current=[];e.currentTarget.setPointerCapture(e.pointerId);mark(e)
         }else camera.down(e)
@@ -267,22 +331,24 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
           <svg className="mural-wires" aria-hidden="true" width="4100" height="2900">
             {contributions.map(t=>{
               if(t.kind!=='thread'||!t.color)return null
-              const a=positions.get(t.refs[0]!),b=positions.get(t.refs[1]!)
+              const a=anchors.get(t.refs[0]!),b=anchors.get(t.refs[1]!)
               if(!a||!b)return null
-              return <path key={t.id} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={4} strokeDasharray="10 4"><title>{t.body}</title></path>
+              return <path key={t.id} id={'thread-'+t.id} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={4} strokeDasharray="10 4"><title>{t.body}</title></path>
             })}
             {board.threads.map(t=>{
-              const a=positions.get(t.a),b=positions.get(t.b)
+              const a=anchors.get(t.a),b=anchors.get(t.b)
               if(!a || !b)return null
-              return <path key={t.a+t.b} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={t.weight||4} strokeLinecap="round" strokeDasharray={t.pattern==='dash'?'16 12':t.pattern==='dot'?'1 '+((t.weight||4)*2+4):undefined}/>
+              return <path key={t.a+t.b} id={'wire-'+t.a+t.b} d={wire(a,b)} fill="none" stroke={t.color} strokeWidth={t.weight||4} strokeLinecap="round" strokeDasharray={t.pattern==='dash'?'16 12':t.pattern==='dot'?'1 '+((t.weight||4)*2+4):undefined}/>
             })}
           </svg>
           {active.map(item=>{
             const p=positions.get(item.id)!
             const loose=item.image?.free
+            const tack=item.image?.pin||defaultTack
             const pos=loose?center(p):p
+            const bounds=dimensions(item,ratios)
             return <button key={item.id} data-clue={item.id} data-movable={movable(item)} className={'mural-pin '+(loose?'loose':item.kind)}
-              style={{left:pos.x,top:pos.y,...dimensions(item,ratios),zIndex:51+(item.image?.layer??item.layer??0),
+              style={{left:pos.x,top:pos.y,...bounds,zIndex:51+(item.image?.layer??item.layer??0),
                 '--tilt':(loose?item.image!.angle:((item.id.charCodeAt(0)%5)-2)*.7)+'deg'} as CSSProperties}
               aria-pressed={selected===item.id||picked.includes(item.id)} data-picked={board.master && picked.includes(item.id)} aria-label={item.title+(board.master?' · '+states[item.visibility]:'')}
               onPointerDown={e=>start(e,item)} onPointerMove={slide} onPointerUp={()=>stop()} onPointerCancel={()=>stop(true)}
@@ -294,6 +360,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
                   y:clamp(item.y+step*(Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp')),2600)})
               }}
               onClick={e=>{
+                if(lamp)return
                 if(!ignoreClick.current||e.detail===0){
                   if(!full&&board.master&&(multi||e.shiftKey||e.ctrlKey||e.metaKey)){
                     pickMany(true);pick(list=>list.includes(item.id)?list.filter(k=>k!==item.id):[...list,item.id])
@@ -305,9 +372,16 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
               {!loose && <span className="mural-tag"><Icon name={symbols[item.kind]}/>{kinds[item.kind]}
                 {board.master && <span data-state={item.visibility}><Icon name={stateIcons[item.visibility]}/>{states[item.visibility]}</span>}</span>}
               {item.mime?.startsWith('image/')?<Thumbnail key={item.file_id} scope={scope} clue={item} thumbnail
+                marks={lamp?(item.image?.marks||layer.layers?.[item.image?.uvKey||'']):undefined}
                 onAspect={ratio=>measure(old=>old[item.file_id!]===ratio?old:{...old,[item.file_id!]:ratio})}/>:
                 item.kind==='audio'?<span className="mural-wave">{Array.from({length:40},(_,i)=><i key={i} style={{height:(12+Math.abs(Math.sin(i*2.1)*Math.cos(i*.24))*80)+'%'}}/>)}</span>:
                 <span className="mural-fragment">{item.body || (item.mime?'Documento em PDF':'')}</span>}
+              {loose&&tack.shown&&tack.anchor&&attached.has(item.id)&&<svg aria-hidden="true" className="uv-pin-wire">
+                <g transform={`translate(${bounds.width/2} ${bounds.height/2}) rotate(${-item.image!.angle}) translate(${-pos.x} ${-pos.y})`}>
+                  {attached.get(item.id)!.map(id=><use key={id} href={'#'+id}/>)}
+                </g>
+              </svg>}
+              {loose&&tack.shown&&<span aria-hidden="true" className="uv-tack" style={{'--tack':tack.color} as CSSProperties}/>}
               {!loose && item.tag&&<span className="studio-pin-tag">{item.tag}</span>}
               {!loose && <strong>{(item.sealed||item.fixed)&&<Icon name="lock"/>}{favorites.has(item.id)&&<span aria-label="Favorita">★ </span>}{item.title}</strong>}
             </button>
@@ -319,6 +393,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
         </div>
       </div>
     </div>
+    {lamp&&<Beam target={viewport} radius={focusSize.radius}/>}
     {!active.length && <div className="mural-blank"><Icon name="thread"/>
       <h3>{board.master?'Comece com uma pista':'Nenhuma pista revelada'}</h3>
       <p>{board.master?'Arraste as evidências pelo mural e ligue as que têm algo em comum.':'As próximas descobertas aparecerão aqui durante a sessão.'}</p>
@@ -338,8 +413,8 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
         </>}
         {board.master&&<>
         <div className="studio-row">
-          <button aria-pressed={multi} onClick={()=>{pickMany(!multi);pick([]);draw(false);toggle(false)}}>Seleção múltipla</button>
-          <button aria-pressed={drawing} onClick={()=>{draw(!drawing);pickMany(false);pick([]);toggle(false)}}>Desenhar</button>
+          <button aria-pressed={multi} onClick={()=>{light(false);pickMany(!multi);pick([]);draw(false);toggle(false)}}>Seleção múltipla</button>
+          <button aria-pressed={drawing} onClick={()=>{light(false);draw(!drawing);pickMany(false);pick([]);toggle(false)}}>Desenhar</button>
         </div>
         {multi&&<>
           <small>{selectedItems.length} selecionadas · Toque nas pistas e arraste em conjunto.</small>
@@ -367,6 +442,11 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
       <button onClick={()=>camera.changeZoom(1-zoom)} aria-label="Tamanho original">{Math.round(zoom*100)}%</button>
       <button aria-label="Ampliar mural" onClick={()=>camera.changeZoom(.2)}><Icon name="plus"/></button>
       <button onClick={()=>{follow.current=true;fit()}} aria-label="Enquadrar pistas" title="Enquadrar pistas"><Icon name="fit"/></button>
+      <button className="uv-switch" aria-label="Lanterna UV do mural" aria-keyshortcuts="U" title="Lanterna UV (U)" aria-pressed={lamp} onClick={toggleLamp}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M3 11 13 21l3-3-1-6 5-5-3-3-5 5-6-1Z" transform="rotate(90 12 12)"/><path d="m17 3-1 2m6 2-3 1m3 4h-2"/></svg> UV
+      </button>
+      {lamp&&<div className="uv-settings"><FocusSize {...focusSize}/>
+        {layer.failed&&<button onClick={layer.retry}>Recarregar tinta UV</button>}</div>}
     </div>
     {preview && <Modal title={preview.title} wide close={()=>expand('')}><Evidence scope={scope} clue={preview}/></Modal>}
   </div>

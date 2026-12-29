@@ -7,6 +7,7 @@ type Fields=Record<string,unknown>
 export function inverse(board:Board,op:Action,data:Fields,result:{version:number;copied?:string}):Graphic|undefined{
   const step=(op:Action,data:Fields):Graphic=>({action:'graphic',id:board.id,op,data,revision:result.version})
   const clue=board.clues.find(c=>c.id===data.id)
+  if(op==='light' && clue?.image)return step(op,{id:clue.id,file:clue.file_id,marks:clue.image.marks||[]})
   if(op==='layout' && Array.isArray(data.items)){
     const items=data.items.map((item:Fields)=>{
       const old=board.clues.find(c=>c.id===item.id)!
@@ -22,8 +23,8 @@ export function inverse(board:Board,op:Action,data:Fields,result:{version:number
   if((op==='move'||op==='arrange') && clue){
     if('x' in data)return step(op,{id:clue.id,x:clue.x,y:clue.y})
     if(clue.image){
-      const {free,size,angle,layer}=clue.image
-      return step(op,{id:clue.id,free,size,angle,layer})
+      const {free,size,angle,layer,pin}=clue.image
+      return step(op,{id:clue.id,free,size,angle,layer,pin})
     }
   }
   if(op==='ink')return step('erase',{id:data.id})

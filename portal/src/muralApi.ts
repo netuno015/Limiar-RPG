@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|null}
 export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
 export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'|'arrange'|'delete'
-  |'layout'|'duplicate'|'seal'|'unlock'|'uv'|'ink'|'erase'|'spotlight'
+  |'layout'|'duplicate'|'seal'|'unlock'|'uv'|'light'|'ink'|'erase'|'spotlight'
 export type Mutation = {p_campaign:string; p_board:string|null; p_version:number|null; p_action:Action; p_data:Record<string,unknown>}
 export type Point = {x:number;y:number}
 export const kinds = {note:'Anotação',photo:'Fotografia',document:'Documento',audio:'Áudio'}
@@ -12,7 +12,12 @@ export const states = {secret:'Secreta',revealed:'Revelada',individual:'Individu
 export const stateIcons = {secret:'lock',revealed:'eye',individual:'users',archived:'archive'} as const
 export type Kind = keyof typeof kinds
 export type Visibility = keyof typeof states
-export type Picture = {free:boolean;size:number;angle:number;layer:number;revision:string;editable:boolean}
+export type UvMark = {id:string;x:number;y:number;color:string;size:number;angle:number} &
+  ({kind:'text';text:string}|{kind:'stroke';width:number;points:[number,number][]})
+export type Tack = {color:string;shown:boolean;anchor:boolean}
+export const defaultTack:Tack = {color:'#bd384d',shown:true,anchor:true}
+export type Picture = {free:boolean;size:number;angle:number;layer:number;revision:string;editable:boolean
+  pin?:Tack;uvKey?:string|null;marks?:UvMark[]}
 export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null;image?:Picture
   fixed?:boolean;bundle?:string|null;tag?:string;layer?:number;protected?:boolean;sealed?:boolean;uv?:string;hasUV?:boolean
   masks?:Array<{start:number;text:string}>;redacted?:boolean;agent_access?:string[]}
@@ -34,6 +39,7 @@ export const everyone = '00000000-0000-0000-0000-000000000000'
 export function message(error: unknown) {
   const code=error instanceof Error?error.message:''
   const messages:Record<string,string>={
+    mural_light_limit:'Limite de tinta UV atingido. Reduza o número ou o comprimento dos traços.',
     puzzle_wait:'Muitas tentativas. Aguarde um minuto e tente novamente.',
     wrong_answer:'Senha incorreta. Confira as pistas e tente novamente.',
     position_locked:'Desbloqueie a pista ou mova o grupo inteiro.',
@@ -61,6 +67,11 @@ export async function listing(id:string) {
 export async function readBoard(scope:Scope) {
   const {data,error}=await supabase().rpc('mural_read',scope)
   if (error || !data || !('clues' in data)) return failure(error)
+  return data
+}
+export async function readLight(scope:Scope,signal:AbortSignal) {
+  const {data,error}=await supabase().rpc('mural_light',scope).abortSignal(signal)
+  if(error || !data)return failure(error)
   return data
 }
 export async function writeBoard(campaign:string,board:Pick<Board,'id'|'version'>|null,action:Action,fields:Record<string,unknown>) {

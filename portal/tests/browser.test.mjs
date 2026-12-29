@@ -1506,9 +1506,9 @@ async function muralSession(t){
       if(command==='mural_events')return env.query('select * from public.mural_events')
       const {p_board,p_viewer,p_clue,p_action,p_version,p_data}=body
       assert.equal(body.p_campaign,campaignId)
-      const params=command==='mural_read'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
+      const params=command==='mural_read'||command==='mural_light'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
         command==='mural_workspace'?[p_board,p_action,p_data]:[p_board,p_version,p_action,p_data]
-      assert.ok(['mural_read','mural_file','mural_write','mural_workspace'].includes(command))
+      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace'].includes(command))
       const result=(await env.rpc(command,env.campaign,...params))[command]
       if(delayed && p_action==='clue'){
         delayed=false
@@ -1671,6 +1671,159 @@ test('imagens livres em WebP podem ser ajustadas pelo jogador autorizado sem per
   await page.waitForSelector('.loose[style*="1deg"] img')
   await click('Selo')
   assert.equal(await page.getByRole('slider',{name:'Rotação'}).inputValue(),'1')
+})
+
+test('lanterna na imagem acompanha foco, toque, camadas, alfinete, giro e atualização em outra sessão',async t=>{
+  const {env,enter,notifyPlayer}=await muralSession(t)
+  const {rpc,campaign}=env
+  const board=(await rpc('mural_write',campaign,null,null,'create',{name:'Arquivo 07'})).mural_write.id
+  const view=async()=>(await rpc('mural_read',campaign,board,null)).mural_read
+  async function save(action,data){
+    return rpc('mural_write',campaign,board,(await view()).version,action,data)
+  }
+  const base=await browser.newPage()
+  const content=await base.evaluate(()=>{
+    const c=document.createElement('canvas')
+    c.width=1200;c.height=600
+    const g=c.getContext('2d')
+    g.fillStyle='#151b24';g.fillRect(0,0,c.width,c.height)
+    g.fillStyle='#516079';g.font='32px monospace';g.fillText('ARQUIVO 07  /  ANEXO B',40,70)
+    g.strokeStyle='#2b364a'
+    for(let x=0;x<1200;x+=50)g.strokeRect(x,0,50,600)
+    return c.toDataURL().split(',')[1]
+  })
+  await base.close()
+  await save('clue',{kind:'photo',title:'Negativo',image_style:'free',mime:'image/png',content,visibility:'revealed',x:300,y:200})
+  const photo=(await view()).clues[0]
+  await save('arrange',{id:photo.id,revision:photo.image.revision,free:true,size:520,angle:0,layer:3})
+  await save('clue',{kind:'note',title:'Sinal',body:'Examinar a imagem',visibility:'revealed',x:750,y:210})
+  const note=(await view()).clues.find(c=>c.id!==photo.id)
+  await save('connect',{a:photo.id,b:note.id,color:'#de3149'})
+  await save('present',{})
+  const gm=await enter(true),player=await enter(false)
+  const click=(p,name)=>p.getByRole('button',{name,exact:true}).click()
+  const shot=async(p,name)=>{if(process.env.MURAL_SNAPSHOTS)await p.screenshot({path:'.limiar/'+name+'.png'})}
+  for(const page of [gm,player]){
+    await click(page,'Murais')
+    await page.locator('.mural-cover').click()
+    await page.waitForSelector('.loose[style*="height: 260px"] img')
+  }
+  const pin=gm.locator('.mural-pin.loose')
+  const wire=gm.locator('.mural-wires path')
+  const focus=player.locator('.uv-switch')
+  assert.match(await wire.getAttribute('d'),/410,160/)
+  await pin.click()
+  await click(gm,'Tinta UV na imagem')
+  await click(gm,'+ Texto UV')
+  await gm.getByLabel('Texto invisível').fill('CHAVE UV')
+  await gm.getByLabel('Texto invisível').press('u')
+  assert.equal(await gm.locator('.uv-switch').getAttribute('aria-pressed'),'false')
+  await gm.getByLabel('Texto invisível').fill('CHAVE UV')
+  const surface=gm.locator('.uv-surface')
+  const r=await surface.boundingBox()
+  await gm.mouse.click(r.x+.5*r.width,r.y+.29*r.height)
+  await click(gm,'Desenhar UV')
+  await gm.mouse.move(r.x+.19*r.width,r.y+.68*r.height)
+  await gm.mouse.down()
+  await gm.mouse.move(r.x+.81*r.width,r.y+.68*r.height,{steps:26})
+  await gm.mouse.up()
+  await click(gm,'Mover')
+  await gm.getByLabel('Rotação UV',{exact:true}).press('ArrowRight')
+  await gm.getByLabel('Tamanho UV',{exact:true}).press('ArrowRight')
+  await shot(gm,'uv-editor')
+  await click(gm,'Testar luz')
+  await gm.mouse.move(r.x+.5*r.width,r.y+.29*r.height)
+  await surface.locator('.uv-ink[style*="opacity: 1"]').waitFor()
+  await click(gm,'Salvar tinta UV')
+  await gm.locator('.uv-editor').waitFor({state:'hidden'})
+  notifyPlayer('UPDATE')
+  await player.locator('.loose .mural-thumb[data-uv=true]').waitFor()
+  assert.equal(await player.locator('.uv-ink').count(),0)
+  assert.ok(!(await player.content()).includes('CHAVE UV'))
+  await player.keyboard.press('u')
+  await player.locator('.uv-switch[aria-pressed=true]').waitFor()
+  const screen=player.locator('.loose .uv-ink')
+  await screen.waitFor({state:'attached'})
+  const slider=player.getByLabel('Tamanho do foco UV')
+  await slider.press('Home')
+  const bbox=await screen.boundingBox()
+  const px=bbox.x+.26*bbox.width,py=bbox.y+.68*bbox.height
+  await player.mouse.move(px,py)
+  await player.waitForFunction(()=>getComputedStyle(document.querySelector('.loose .uv-ink')).opacity==='1')
+  assert.match(await screen.evaluate(el=>getComputedStyle(el).maskImage),/radial-gradient/)
+  const frame=await player.screenshot()
+  const levels=await player.evaluate(async({src,x,y,far})=>{
+    const img=new Image()
+    img.src='data:image/png;base64,'+src
+    await img.decode()
+    const c=document.createElement('canvas');c.width=img.width;c.height=img.height
+    const ctx=c.getContext('2d');ctx.drawImage(img,0,0)
+    return [x,far].map(z=>Math.max(...ctx.getImageData(z-2,y-4,5,9).data.filter((_,i)=>i%4===1)))
+  },{src:frame.toString('base64'),x:Math.round(px),y:Math.round(py),far:Math.round(bbox.x+.74*bbox.width)})
+  assert.ok(levels[0]>120&&levels[1]<90,'luz local '+levels)
+  await shot(player,'uv-jogador')
+  const before=await screen.evaluate(el=>el.style.getPropertyValue('--spot'))
+  await screen.evaluate((el,{x,y})=>el.closest('.mural-viewport').dispatchEvent(new PointerEvent('pointermove',{
+    pointerType:'touch',isPrimary:true,clientX:x,clientY:y,bubbles:true})),{x:px+15,y:py})
+  await player.waitForFunction(v=>document.querySelector('.loose .uv-ink').style.getPropertyValue('--spot')!==v,before)
+  await player.waitForFunction(()=>document.querySelector('.uv-beam').style.opacity==='1')
+  await screen.evaluate(el=>el.closest('.mural-viewport').dispatchEvent(new PointerEvent('pointerup',{
+    pointerType:'touch',isPrimary:true,bubbles:true})))
+  await player.waitForFunction(()=>document.querySelector('.uv-beam').style.opacity==='0')
+  await player.mouse.move(2,2)
+  await player.waitForFunction(()=>getComputedStyle(document.querySelector('.loose .uv-ink')).opacity==='0')
+  await focus.click()
+  await focus.click()
+  assert.equal(await slider.inputValue(),'36')
+  await slider.press('u')
+  await player.locator('.mural-pin.loose').click()
+  await click(player,'Ampliar fotografia')
+  await player.locator('.mural-photo img').evaluate(img=>img.decode())
+  await click(player,'Girar 90°')
+  await player.keyboard.press('u')
+  await player.locator('.mural-photo.uv-on .uv-ink').waitFor({state:'attached'})
+  assert.equal(await focus.getAttribute('aria-pressed'),'false')
+  await player.locator('.mural-photo').hover()
+  await player.locator('.uv-examine .uv-beam[style*="opacity: 1"]').waitFor()
+  await player.keyboard.press('Escape')
+  await click(player,'Fechar painel')
+  await focus.click()
+  const change=async(label,value)=>{
+    await gm.getByLabel(label,{exact:true}).evaluate((el,v)=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v)
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    },value)
+    await gm.getByText('Alterações salvas',{exact:true}).waitFor()
+  }
+  await change('Cor do alfinete','#22ccee')
+  notifyPlayer('UPDATE')
+  await player.locator('.uv-tack[style*="22ccee"]').waitFor()
+  await gm.getByLabel('Ligar barbantes ao alfinete').uncheck()
+  await gm.getByText('Alterações salvas',{exact:true}).waitFor()
+  assert.match(await wire.getAttribute('d'),/410,290/)
+  await gm.getByLabel('Ligar barbantes ao alfinete').check()
+  await gm.getByText('Alterações salvas',{exact:true}).waitFor()
+  await change('Rotação',90)
+  assert.match(await wire.getAttribute('d'),/540,290/)
+  await gm.getByLabel('Exibir alfinete').uncheck()
+  await gm.getByText('Alterações salvas',{exact:true}).waitFor()
+  assert.equal(await pin.locator('.uv-tack').count(),0)
+  await gm.getByLabel('Estilo da imagem').selectOption('photo')
+  await gm.getByText('Alterações salvas',{exact:true}).waitFor()
+  notifyPlayer('UPDATE')
+  await player.locator('.mural-pin.photo .uv-ink').waitFor({state:'attached'})
+  await click(gm,'Tinta UV na imagem')
+  await gm.setViewportSize({width:390,height:844})
+  assert.equal(await gm.locator('.uv-editor option').count(),2)
+  await gm.getByLabel('Texto invisível').fill('OUTRO ENIGMA')
+  await shot(gm,'uv-editor-mobile')
+  assert.ok(await gm.locator('.uv-editor').evaluate(el=>el.closest('dialog').scrollWidth<=el.closest('dialog').clientWidth+1))
+  await click(gm,'Excluir camada')
+  await click(gm,'Excluir camada')
+  await click(gm,'Salvar tinta UV')
+  await gm.locator('.uv-editor').waitFor({state:'hidden'})
+  notifyPlayer('UPDATE')
+  await player.locator('.mural-pin.photo .uv-ink').waitFor({state:'detached'})
 })
 
 test('imagens livres sincronizam o enquadramento e a exclusão confirmada com o celular',async t=>{
