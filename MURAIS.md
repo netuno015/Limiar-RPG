@@ -9,6 +9,18 @@
 5. Em **Salvar e apresentar**, confirme a publicação. O mural abre para os jogadores com a campanha ou uma ficha aberta a partir dela. Eles podem fechar o mural sem sair da ficha. Quem chega depois pode abri-lo em **Murais**. Uma apresentação anterior não interrompe a entrada de um novo participante.
 6. Durante a sessão, abra a pista para revelar, ocultar, arquivar ou editar o público. Em **Configurações**, o mestre pode restringir as teorias e voltar o mural a rascunho.
 
+## Aparência e sons do mural
+
+O mestre pode abrir **Aparência** na lista de murais ou na barra do quadro. Escolha uma miniatura com um toque ou com as setas do teclado. **Aplicar à campanha** atualiza todos os murais dessa campanha para os participantes conectados. **Cancelar** ou **Esc** fecha a prévia sem publicar mudanças.
+
+- **Normal** mantém o fundo escuro pontilhado e os cartões originais. Esse é o modelo inicial das campanhas que já existiam na atualização.
+- **Cortiça** é o padrão de novas campanhas. Usa papéis, fotografias com alfinetes e barbantes vermelhos.
+- **Quadro Negro** usa uma lousa escura, escrita de giz e fios coloridos.
+
+As posições, imagens, permissões, cores escolhidas para os fios e anotações permanecem salvas. A troca não consome uma etapa de desfazer. Se a aparência mudar em outra aba ou dispositivo durante a prévia, reabra o seletor para conferir a escolha atual.
+
+Cada participante pode ativar **Câmera e ferramentas → Sons do mural**. Ao tocar em uma pista, movê-la ou iniciar um desenho, ouve-se um toque discreto, um alfinete com papel ou o risco do giz, conforme a superfície. O som começa desligado e a escolha fica neste navegador.
+
 ## Navegar e organizar
 
 Abra **Câmera e ferramentas** no canto superior do mural. Ajuste a sensibilidade de 0,5× a 3× no navegador. Use WASD, arraste o fundo ou segure o botão central do mouse. A roda aproxima e afasta a região sob o cursor. No celular, deslize o fundo e use os botões de zoom. Toque ou arraste no **Minimapa** para navegar. **Centralizar evidências** reenquadra as pistas visíveis. **Tela cheia** oculta os menus até sair pelo botão ou com Esc.

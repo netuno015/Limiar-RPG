@@ -104,6 +104,8 @@ async function session(t, options = {}) {
         '/assets/eclipse.webp': 'conta/assets/eclipse.webp',
         '/assets/retrato.jpg': 'conta/assets/retrato.jpg',
         '/assets/limiar.svg': 'conta/assets/limiar.svg',
+        '/assets/mural-cork.webp': 'conta/assets/mural-cork.webp',
+        '/assets/mural-chalk.webp': 'conta/assets/mural-chalk.webp',
       }
       const types = {
         woff2: 'font/woff2',
@@ -1506,9 +1508,10 @@ async function muralSession(t){
       if(command==='mural_events')return env.query('select * from public.mural_events')
       const {p_board,p_viewer,p_clue,p_action,p_version,p_data}=body
       assert.equal(body.p_campaign,campaignId)
-      const params=command==='mural_read'||command==='mural_light'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
+      const params=command==='mural_surface'?[body.p_model,body.p_revision]:
+        command==='mural_read'||command==='mural_light'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
         command==='mural_workspace'?[p_board,p_action,p_data]:[p_board,p_version,p_action,p_data]
-      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace'].includes(command))
+      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace','mural_surface'].includes(command))
       const result=(await env.rpc(command,env.campaign,...params))[command]
       if(delayed && p_action==='clue'){
         delayed=false
@@ -1671,6 +1674,109 @@ test('imagens livres em WebP podem ser ajustadas pelo jogador autorizado sem per
   await page.waitForSelector('.loose[style*="1deg"] img')
   await click('Selo')
   assert.equal(await page.getByRole('slider',{name:'Rotação'}).inputValue(),'1')
+})
+
+test('aparência sincronizada tem prévia, cancelamento e sons locais sem mover as pistas',async t=>{
+  const {env,enter,notifyPlayer}=await muralSession(t)
+  const {rpc,campaign}=env
+  const board=(await rpc('mural_write',campaign,null,null,'create',{name:'Os desaparecidos do vale'})).mural_write.id
+  const view=async()=>(await rpc('mural_read',campaign,board,null)).mural_read
+  const save=async(action,data)=>rpc('mural_write',campaign,board,(await view()).version,action,data)
+  const content=(await readFile(new URL('../../conta/assets/retrato.jpg',import.meta.url))).toString('base64')
+  await save('clue',{kind:'note',title:'Último avistamento',body:'A câmera parou às 23h40. Quem ainda tinha a chave?',visibility:'revealed',x:320,y:290})
+  await save('clue',{kind:'photo',title:'A testemunha',mime:'image/jpeg',content,visibility:'revealed',x:650,y:160})
+  await save('clue',{kind:'document',title:'Registro da portaria',body:'02 JAN   •   Entrada norte\n00h10   —   Sem registro de saída.',visibility:'revealed',x:965,y:355})
+  await save('clue',{kind:'note',title:'Ponto de encontro',body:'Estação velha, na margem do rio. Investigar o túnel.',visibility:'revealed',x:630,y:555})
+  const [a,b,c,d]=(await view()).clues.sort((a,b)=>a.y-b.y)
+  await save('connect',{a:a.id,b:b.id,color:'#eb5368'})
+  await save('connect',{a:a.id,b:c.id,color:'#eb5368'})
+  await save('connect',{a:c.id,b:d.id,color:'#57badb',pattern:'dash'})
+  await save('present',{})
+  const gm=await enter(true),player=await enter(false)
+  const btn=(page,name)=>page.getByRole('button',{name,exact:true})
+  const pick=name=>gm.getByRole('radio',{name,exact:true})
+  const open=async()=>btn(await gm.locator('.mural-window').count()?gm.locator('.mural-window'):gm.locator('.mural-shelf'),'Aparência do mural').click()
+  const apply=()=>btn(gm,'Aplicar à campanha').click()
+  const stage=(page,key)=>page.locator('.mural-stage[data-surface='+key+']').waitFor()
+  const shot=async(page,name)=>{
+    if(process.env.MURAL_SNAPSHOTS){
+      await page.evaluate(()=>document.fonts.ready)
+      await page.screenshot({path:'.limiar/surface-'+name+'.png',animations:'disabled'})
+    }
+  }
+  for(const page of [gm,player]){
+    await btn(page,'Murais').click()
+    await page.locator('.mural-cover').waitFor()
+    if(page===player)assert.equal(await btn(page,'Aparência do mural').count(),0)
+    if(page===gm){
+      await open()
+      assert.equal(await pick('Cortiça').isChecked(),true)
+      await pick('Cortiça').press('ArrowRight')
+      assert.equal(await pick('Quadro Negro').isChecked(),true)
+      await shot(gm,'picker')
+      await btn(gm,'Cancelar').click()
+    }
+    await page.locator('.mural-cover').click()
+    await stage(page,'cork')
+    await page.locator('.mural-pin.photo img').evaluate(img=>img.decode())
+  }
+  await shot(gm,'cork')
+  const coords=()=>player.locator('.mural-pin').evaluateAll(pins=>pins.map(el=>[el.dataset.clue,el.style.cssText]))
+  const positions=await coords()
+  assert.equal(await btn(player,'Aparência do mural').count(),0)
+  await player.evaluate(()=>{
+    window.clips=[]
+    const start=AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start=function(...args){
+      const data=this.buffer.getChannelData(0)
+      window.clips.push(data.reduce((s,n)=>s+n*n,0))
+      return start.apply(this,args)
+    }
+  })
+  const toggle=()=>btn(player,'Câmera e ferramentas').click()
+  await toggle()
+  const sound=player.getByLabel('Sons do mural')
+  assert.equal(await sound.isChecked(),false)
+  await sound.check()
+  await toggle()
+  await open()
+  await pick('Quadro Negro').check()
+  await apply()
+  await stage(gm,'chalk')
+  notifyPlayer('UPDATE')
+  await stage(player,'chalk')
+  assert.deepEqual(await coords(),positions)
+  await shot(gm,'chalk')
+  await shot(player,'player')
+  await player.locator('.mural-pin.note').first().click()
+  await btn(player,'Fechar painel').click()
+  assert.equal(await player.evaluate(()=>window.clips.length),2)
+  await gm.setViewportSize({width:360,height:800})
+  await open()
+  await pick('Normal').check()
+  await shot(gm,'mobile')
+  assert.ok(await gm.locator('.surface-picker').evaluate(el=>el.closest('dialog').scrollWidth<=el.closest('dialog').clientWidth+1))
+  await apply()
+  await stage(gm,'normal')
+  notifyPlayer('UPDATE')
+  await stage(player,'normal')
+  assert.deepEqual(await coords(),positions)
+  await player.locator('.mural-pin.photo').click()
+  await btn(player,'Fechar painel').click()
+  await toggle()
+  await sound.uncheck()
+  await toggle()
+  await player.locator('.mural-pin.photo').click()
+  const clips=await player.evaluate(()=>window.clips)
+  assert.equal(clips.length,3)
+  assert.equal(new Set(clips).size,3)
+  assert.ok(clips.every(energy=>energy>0))
+  await gm.reload()
+  await btn(gm,'Murais').click()
+  await gm.locator('.mural-cover').click()
+  await stage(gm,'normal')
+  await open()
+  assert.equal(await pick('Normal').isChecked(),true)
 })
 
 test('lanterna na imagem acompanha foco, toque, camadas, alfinete, giro e atualização em outra sessão',async t=>{

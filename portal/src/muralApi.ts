@@ -25,8 +25,11 @@ export type Thread = {a:string;b:string;color:string;weight?:number;pattern?:'so
 export type Stroke = {id:string;points:number[][];color:string;weight:number}
 export type Person = {id:string;name:string}
 export type Metadata = {id:string;name:string;description:string;published:boolean;allow_notes:boolean}
-export type Listing = {boards:(Metadata & {count:number;version?:number})[]}
+export type SurfaceModel = 'normal'|'cork'|'chalk'
+export type Surface = {model:SurfaceModel;revision:number}
+export type Listing = {boards:(Metadata & {count:number;version?:number})[];surface:Surface}
 export type Board = Metadata & {
+  surface:Surface
   agents?:Array<Person & {owner:string}>
   drawings?:Stroke[];spotlight?:{id:string;token:string}
   master:boolean; version:number|null; clues:Clue[]; threads:Thread[]; players:Person[]
@@ -40,6 +43,7 @@ export function message(error: unknown) {
   const code=error instanceof Error?error.message:''
   const messages:Record<string,string>={
     mural_light_limit:'Limite de tinta UV atingido. Reduza o número ou o comprimento dos traços.',
+    mural_surface_conflict:'Outra sessão mudou a aparência. Confira a nova seleção antes de aplicar.',
     puzzle_wait:'Muitas tentativas. Aguarde um minuto e tente novamente.',
     wrong_answer:'Senha incorreta. Confira as pistas e tente novamente.',
     position_locked:'Desbloqueie a pista ou mova o grupo inteiro.',
@@ -62,7 +66,12 @@ function failure(error:{message:string;code:string}|null):never {
 export async function listing(id:string) {
   const {data,error}=await supabase().rpc('mural_read',{p_campaign:id,p_board:null,p_viewer:null})
   if (error || !data || !('boards' in data)) return failure(error)
-  return data.boards
+  return data
+}
+export async function changeSurface(campaign:string,model:SurfaceModel,revision:number) {
+  const {data,error}=await supabase().rpc('mural_surface',{p_campaign:campaign,p_model:model,p_revision:revision})
+  if(error||!data)return failure(error)
+  return data
 }
 export async function readBoard(scope:Scope) {
   const {data,error}=await supabase().rpc('mural_read',scope)

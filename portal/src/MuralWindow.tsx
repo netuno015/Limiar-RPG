@@ -3,6 +3,7 @@ import { Icon } from './UI'
 import { defaultTack, everyone, listing, message, readBoard, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope, type Tack } from './muralApi'
 import { MuralCanvas } from './MuralCanvas'
 import { UvEditor } from './UvEditor'
+import { SurfaceButton } from './MuralSurface'
 import { inverse, Secrets } from './Studio'
 import { ClueForm, Discussion, History, Inspector, Settings } from './MuralPanels'
 import { investigate, execute, remember, type Workspace, type Steps, type Command } from './investigationApi'
@@ -114,7 +115,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       // Mesmo com o formulário aberto, descarte a visão de um mural removido.
       if(!lock.current){
         const request=serial.current
-        void listing(campaign).then(boards=>{
+        void listing(campaign).then(({boards})=>{
           if(request===serial.current && !boards.some(b=>b.id===id))void refresh()
         }).catch(e=>{if(request===serial.current && e.message==='mural_denied')void refresh()})
       }
@@ -314,6 +315,8 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     {board && props && <>
       <div className="mural-toolbar">
         {master && <button className="primary" disabled={busy} onClick={()=>toggle('new')}><Icon name="plus"/>Nova pista</button>}
+        {master && board.surface && <SurfaceButton campaign={campaign} surface={board.surface} disabled={busy||editing}
+          update={surface=>{set(old=>old&&{...old,surface});void refresh()}}/>}
         {tools && <button className={master?'':'primary'} aria-pressed={panel==='lab'} onClick={()=>toggle('lab')}><Icon name="search"/>Investigar</button>}
         <button aria-pressed={panel==='list'} onClick={()=>toggle('list')}><Icon name="list"/>Pistas · {visible.length}</button>
         <button aria-pressed={panel==='discussion'} onClick={()=>toggle('discussion')}><Icon name="pinned"/>Teorias · {board.notes.length}</button>

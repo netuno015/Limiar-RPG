@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 
-export async function muralDatabase(t){
+export async function muralDatabase(t,{deferMigration}={}){
   const db=new PGlite({extensions:{pgcrypto}})
   t.after(()=>db.close())
   const query=async(sql,args=[])=>(await db.query(sql,args)).rows
@@ -19,7 +19,7 @@ export async function muralDatabase(t){
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     grant usage on schema auth to authenticated,anon; create publication supabase_realtime;`)
   const folder=new URL('../../supabase/migrations/',import.meta.url)
-  for(const file of (await readdir(folder)).filter(f=>f.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(file,folder),'utf8'))
+  for(const file of (await readdir(folder)).filter(f=>f.endsWith('.sql')&&f!==deferMigration).sort()) await db.exec(await readFile(new URL(file,folder),'utf8'))
   const ids=Array.from({length:4},()=>randomUUID()),[gm,one,two,out]=ids
   for(const id of ids)await query('insert into auth.users values ($1,$2)',[id,{display_name:'Agente'}])
   await login(gm)

@@ -3,6 +3,7 @@ import { MiniMap, margin, useCamera } from './MuralCamera'
 import { Icon, Modal } from './UI'
 import { media, clamp, kinds, states, stateIcons, symbols, defaultTack, type Board, type Clue, type Point, type Scope, type Save, type UvMark } from './muralApi'
 import { Beam, FocusSize, Ink, useFocusSize, useLight } from './Ultraviolet'
+import { useSurfaceSounds } from './surfaceSounds'
 
 // Limita as transferências simultâneas ao enquadrar dezenas de anexos.
 const queue:Array<()=>void>=[]
@@ -172,6 +173,8 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   const [lamp,light]=useState(false)
   const focusSize=useFocusSize()
   const layer=useLight(board,scope,lamp)
+  const model=board.surface?.model||'normal'
+  const sounds=useSurfaceSounds(model)
   function toggleLamp(){
     if(drag.current||points.current.length)return
     draw(false);pickMany(false);pick([]);toggle(false);light(on=>!on)
@@ -274,6 +277,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   const movable=(item:Clue)=>!lamp && !full && !drawing && (board.master||!!item.image?.editable) && !blocked(item) &&
     !(blockedSelection&&picked.includes(item.id))
   function movePin(item:Clue,{x,y}:Point){
+    sounds.tap()
     if(board.master)return save('layout',{items:shifted(item,{x,y})})
     return save('arrange',{id:item.id,revision:item.image?.revision,x,y})
   }
@@ -310,12 +314,13 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
     paint(points.current)
   }
   const pen=board.master && drawing && !full
-  return <div className="mural-stage">
+  return <div className="mural-stage" data-surface={model}>
     <div className={'mural-viewport'+(pen?' inking':lamp?' uv-on':'')} ref={viewport} tabIndex={0} aria-label="Área de investigação"
       onTouchMove={()=>{follow.current=false}}
       onPointerDown={e=>{
         if(lamp&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);return}
         if(pen && e.button===0 && !busy){
+          sounds.tap()
           points.current=[];e.currentTarget.setPointerCapture(e.pointerId);mark(e)
         }else camera.down(e)
       }}
@@ -362,6 +367,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
               onClick={e=>{
                 if(lamp)return
                 if(!ignoreClick.current||e.detail===0){
+                  sounds.tap()
                   if(!full&&board.master&&(multi||e.shiftKey||e.ctrlKey||e.metaKey)){
                     pickMany(true);pick(list=>list.includes(item.id)?list.filter(k=>k!==item.id):[...list,item.id])
                   }else choose(item.id)
@@ -393,6 +399,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
         </div>
       </div>
     </div>
+    {model!=='normal'&&<div className="surface-shade" aria-hidden="true"/>}
     {lamp&&<Beam target={viewport} radius={focusSize.radius}/>}
     {!active.length && <div className="mural-blank"><Icon name="thread"/>
       <h3>{board.master?'Comece com uma pista':'Nenhuma pista revelada'}</h3>
@@ -409,6 +416,10 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
           <label>Sensibilidade · {camera.sensitivity.toFixed(1)}×
           <input type="range" min=".5" max="3" step=".1" value={camera.sensitivity} onChange={e=>camera.configure(e.target.valueAsNumber)}/></label>
           <small>Use WASD ou arraste com o botão central. A roda aproxima o ponto sob o cursor.</small>
+          <label className="mural-check surface-audio">
+            <input type="checkbox" checked={sounds.enabled} onChange={sounds.toggle}/>Sons do mural
+          </label>
+          {sounds.error&&<small role="status">O navegador não conseguiu reproduzir os sons.</small>}
           <button onClick={()=>{follow.current=true;fit();toggle(false)}}>Centralizar evidências</button>
         </>}
         {board.master&&<>

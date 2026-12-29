@@ -6,6 +6,7 @@ import { Icon, Modal } from './UI'
 import { supabase } from './supabase'
 import { listing, message, writeBoard, type Listing, type Signal } from './muralApi'
 import { MuralWindow } from './MuralWindow'
+import { SurfaceButton, SurfaceSample } from './MuralSurface'
 
 const Session=createContext<{revision:number;open:(id:string)=>void}>({revision:0,open:()=>{}})
 
@@ -78,6 +79,7 @@ export function LiveMurals({children}:{children:ReactNode}) {
 export function Murals({campaign,master}:{campaign:string;master:boolean}) {
   const {revision,open}=useContext(Session)
   const [boards,set]=useState<Listing['boards']>()
+  const [surface,paint]=useState<Listing['surface']>()
   const [creating,create]=useState(false)
   const [manage,select]=useState<Listing['boards'][number]>()
   const [confirming,ask]=useState(false)
@@ -88,8 +90,8 @@ export function Murals({campaign,master}:{campaign:string;master:boolean}) {
   const [attempt,retry]=useState(0)
   useEffect(()=>{
     let live=true
-    void listing(campaign).then(result=>{if(live){set(result);fail('')}})
-      .catch(e=>{if(live){set(undefined);fail(message(e))}})
+    void listing(campaign).then(result=>{if(live){set(result.boards);paint(result.surface);fail('')}})
+      .catch(e=>{if(live){set(undefined);paint(undefined);fail(message(e))}})
     return ()=>{live=false}
   },[campaign,revision,attempt])
   function cancel(){
@@ -128,8 +130,10 @@ export function Murals({campaign,master}:{campaign:string;master:boolean}) {
     finally{wait(false)}
   }
   return <section className="stack mural-shelf">
-    <div className="row">
+    <div className="row surface-bar">
       <h2>{master?'Meus murais de investigação':'Murais de investigação'}</h2>
+      {master && surface && <SurfaceButton campaign={campaign} surface={surface} disabled={busy}
+        update={value=>{paint(value);retry(n=>n+1)}}/>}
       {master && <button className="primary" onClick={()=>{fail('');create(true)}}><Icon name="plus"/>Criar mural</button>}
     </div>
     {error && !creating && <p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>Tentar novamente</button></p>}
@@ -142,7 +146,7 @@ export function Murals({campaign,master}:{campaign:string;master:boolean}) {
     <div className="mural-shelves">
       {boards?.map((b,i)=><article className="mural-case" key={b.id}>
         <button className="mural-cover" onClick={()=>open(b.id)}>
-        <span className="mural-print"><i/><i/><i/><span>CASO {String(i+1).padStart(2,'0')}</span></span>
+        <SurfaceSample model={surface?.model||'normal'} number={i+1}/>
         <span className="mural-caption"><small>{b.published?'Publicado':'Rascunho'} · {b.count} {b.count===1?'pista':'pistas'}</small>
           <strong>{b.name}</strong>{b.description && <span>{b.description}</span>}
           <b>Abrir mural <Icon name="arrow"/></b></span>
