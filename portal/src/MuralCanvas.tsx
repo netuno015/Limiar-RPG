@@ -71,6 +71,7 @@ export function Evidence({scope,clue,thumbnail=false,onAspect,marks,volume=1}:{s
   return <div ref={box} className={thumbnail?'mural-thumb':'mural-file'} data-uv={!!clue.image?.uvKey}>
     {failed?<><small>Arquivo indisponível</small>{!thumbnail && <button type="button" onClick={()=>retry(n=>n+1)}>Tentar novamente</button>}</>:!url?<small>Carregando…</small>:
       clue.kind==='audio'?<audio preload="metadata" aria-label={clue.title} controls src={url} onLoadedMetadata={e=>{e.currentTarget.volume=volume}} onError={()=>fail(true)}/>:
+      clue.mime?.startsWith('video/')?<video src={url} playsInline preload="metadata" controls={!thumbnail} style={{maxWidth:'100%',maxHeight:'52vh'}}/>:
       clue.mime==='application/pdf'?<>
         <a className="button" target="_blank" rel="noopener noreferrer" href={url}>Abrir PDF ampliado <Icon name="arrow"/></a>
         <a download="documento.pdf" href={url}>Baixar PDF</a>

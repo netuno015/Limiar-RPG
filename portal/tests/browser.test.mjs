@@ -1,6 +1,7 @@
 import visualPath from '../../tests/visual-temp.cjs'
 import { liveInvestigation,largeInvestigation } from './liveBoard.browser.mjs'
 import { progressiveSymbols } from './symbols.browser.mjs'
+import { phoneSession,phoneVoice,phoneMedia } from './phone.browser.mjs'
 import assert from 'node:assert/strict'
 import { before, after, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
@@ -210,6 +211,11 @@ async function session(t, options = {}) {
     }
     if (path === '/auth/v1/logout') return route.fulfill({ status: 204, headers })
     if (req.headers().authorization !== 'Bearer ' + token) unexpected.push('sem sessão')
+    if(path==='/rest/v1/rpc/handset'){
+      if(!options.phone)return respond({devices:[]})
+      try{return respond(await options.phone(req.postDataJSON()))}
+      catch(e){return respond({message:e.message,code:'P0001'},400)}
+    }
     if (path === '/rest/v1/mural_events' || path.startsWith('/rest/v1/rpc/mural_')) {
       if (!options.wall && path === '/rest/v1/mural_events') return respond([])
       if (options.wall) {
@@ -1509,6 +1515,12 @@ async function muralSession(t){
     const work=serial.then(async()=>{
       await env.login(uid)
       if(command==='mural_events')return env.query('select * from public.mural_events')
+      if(command==='handset'){
+        assert.equal(body.p_campaign,campaignId)
+        const payload=(await env.rpc('handset',env.campaign,body.p_device,body.p_action,body.p_data)).handset
+        if(payload.devices)for(const row of payload.devices)row.campaign=campaignId
+        return payload
+      }
       const {p_board,p_viewer,p_clue,p_action,p_version,p_data}=body
       if(failRead===uid&&command==='mural_read'&&p_board){failRead=null;throw new Error('mural_offline')}
       assert.equal(body.p_campaign,campaignId)
@@ -1527,8 +1539,9 @@ async function muralSession(t){
     serial=work.catch(()=>{})
     return work
   }
-  const enter=async (master,uid=env.one)=>{
-    const {page}=await session(t,{master,member:true,wall:wall(master?env.gm:uid),socket:master?undefined:socket})
+  const enter=async (master,uid=env.one,phone=false)=>{
+    const exec=wall(master?env.gm:uid)
+    const {page}=await session(t,{master,member:true,wall:exec,phone:phone?body=>exec('handset',body):undefined,socket:master?undefined:socket})
     page.setDefaultTimeout(12000)
     page.on('dialog',d=>d.accept())
     if(master)await page.setViewportSize({width:1440,height:900})
@@ -1546,6 +1559,9 @@ async function muralSession(t){
 
 test('investigação viva sincroniza dossiês, desenhos, eventos privados, retomada e cursores',async t=>liveInvestigation(await muralSession(t)))
 test('símbolos progressivos no mural do mestre e do jogador',async t=>progressiveSymbols(await muralSession(t)))
+test('smartphone do agente integra NPC, PIN, mensagens e aplicativos',async t=>phoneSession(await muralSession(t)))
+test('chamada WebRTC entre duas sessões transmite áudio e encerra as trilhas',async t=>phoneVoice(await muralSession(t)))
+test('mídias do smartphone, loja, rede, efeitos temporários e reconexão',async t=>phoneMedia(await muralSession(t)))
 test('mural com 150 pistas navega além da origem e libera recursos ao fechar',async t=>largeInvestigation(await muralSession(t)))
 
 test('jogadores investigam em duas sessões, debatem e apresentam sem expor o caderno',async t=>{

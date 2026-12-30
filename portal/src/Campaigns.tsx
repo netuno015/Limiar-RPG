@@ -9,6 +9,7 @@ import { CampaignWizard } from './CampaignWizard'
 import { Creature, ThreatFields } from './Bestiary'
 import { Picker } from './Sheets'
 import { Murals } from './Murals'
+import { Admin as DeviceAdmin } from './phone/Admin'
 import { AgentMeters, Difficulty, useAgentPanel } from './AgentStatus'
 import { AccessOptions, AgentMode, Combat, usePlay } from './CampaignPlay'
 import * as api from './api'
@@ -227,7 +228,7 @@ export function CampaignPage() {
   const { id = '' } = useParams()
   return <Detail key={id} id={id} />
 }
-const tabs = ['Visão geral', 'Agentes', 'Jogadores', 'Ameaças', 'Anotações', 'Diário', 'Convites', 'Configurações', 'Murais','Combate']
+const tabs = ['Visão geral', 'Agentes', 'Jogadores', 'Ameaças', 'Anotações', 'Diário', 'Convites', 'Configurações', 'Murais','Combate','Gerenciamento de Dispositivos']
 function Detail({ id }: { id: string }) {
   const user = useUser(),
     location = useLocation(),
@@ -314,7 +315,7 @@ function Detail({ id }: { id: string }) {
     )
   const roleName = (uid: string) => c.members.find((m) => m.user_id === uid)?.name || 'Agente'
   const sheetLink = (key: string) => '/fichas/' + key + '?campanha=' + id
-  const permissions = (i: number) => master || ![3, 6, 7,9].includes(i)
+  const permissions = (i: number) => master || ![3, 6, 7,9,10].includes(i)
   const stats = [
     ['Jogadores', players.length + '/' + s.players],
     ['Agentes', c.count],
@@ -361,7 +362,7 @@ function Detail({ id }: { id: string }) {
         </div>
       </div>
       <div className="tabs" aria-label="Seções da campanha">
-        {[0,1,2,8,9,3,4,5,6,7].map(
+        {[0,1,2,8,9,3,4,5,6,7,10].map(
           (i) =>
             permissions(i) && (
               <button key={i} aria-pressed={tab === i} onClick={() => openTab(i)}>
@@ -379,6 +380,7 @@ function Detail({ id }: { id: string }) {
       {game.error && <p role="alert">{game.error} <button onClick={game.refresh}>Atualizar</button></p>}
       {master && tab===9 && <Combat game={game} agents={panel.cards.filter(a=>!a.pending)}/>}
       {tab === 8 && <Murals campaign={id} master={master} />}
+      {master && tab===10 && <DeviceAdmin campaign={id}/>}
       {tab === 0 && (
         <>
           {master && (

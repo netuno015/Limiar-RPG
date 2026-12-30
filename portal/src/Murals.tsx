@@ -6,6 +6,7 @@ import { Icon, Modal } from './UI'
 import { supabase } from './supabase'
 import { listing, message, writeBoard, type Listing, type Signal } from './muralApi'
 import { MuralWindow } from './MuralWindow'
+import { PhoneHub } from './phone/PhoneHub'
 import { SurfaceButton, SurfaceSample } from './MuralSurface'
 
 const Session=createContext<{revision:number;open:(id:string)=>void}>({revision:0,open:()=>{}})
@@ -18,6 +19,8 @@ export function LiveMurals({children}:{children:ReactNode}) {
     (pathname.startsWith('/fichas/')?new URLSearchParams(search).get('campanha'):null) || ''
   const key=user+'/'+campaign
   const [revision,tick]=useState(0)
+  const [phoneRevision,notify]=useState(0)
+  const agent=pathname.match(/^\/fichas\/([^/]+)\/?$/)?.[1]||''
   const [opened,setOpened]=useState<{key:string;id:string;token?:string}|null>(null)
   const active=opened?.key===key?opened.id:null
   const showing=useRef(false)
@@ -40,6 +43,7 @@ export function LiveMurals({children}:{children:ReactNode}) {
         if(ready && data?.presentation && data.presentation!==previous?.presentation && data.board_id)
           setOpened({key,id:data.board_id,token:data.presentation})
         if(previous?.revision!==data?.revision || (!data && showing.current))tick(n=>n+1)
+        if(ready&&previous?.phone_revision!==data?.phone_revision)notify(n=>n+1)
         previous=data
         ready=true
       }finally{
@@ -71,6 +75,8 @@ export function LiveMurals({children}:{children:ReactNode}) {
   },[campaign,user,key])
   return <Session.Provider value={{revision,open:id=>setOpened({key,id})}}>
     {children}
+    {(isId(campaign)||isId(agent))&&<PhoneHub key={key+'/'+agent} campaign={isId(campaign)?campaign:null}
+      agent={isId(agent)?agent:null} revision={phoneRevision} mural={!!active}/>}
     {active && <MuralWindow key={key+active} campaign={campaign} id={active} revision={revision} presentation={opened?.token}
       close={()=>{setOpened(null);tick(n=>n+1)}}/>}
   </Session.Provider>

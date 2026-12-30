@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 
 export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|null}
-export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
+export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null;phone_revision?:string|null}
 export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'|'arrange'|'delete'
   |'layout'|'duplicate'|'seal'|'unlock'|'uv'|'light'|'ink'|'erase'|'spotlight'
   |'record'|'ambient'|'manifest'|'dismiss'|'sigil'
@@ -156,7 +156,8 @@ export function attachmentBlob(content: string, mime: string, limit = 4194304) {
 }
 export async function media(scope:Scope,clue:Clue,signal:AbortSignal) {
   const {data,error}=await supabase().rpc('mural_file',{...scope,p_clue:clue.id}).abortSignal(signal)
-  if (signal.aborted || error || !data || !allowed[clue.kind].includes(data.mime) || data.mime!==clue.mime) return failure(error)
+  const clip=clue.kind==='document'&&data&&['video/webm','video/mp4'].includes(data.mime)
+  if (signal.aborted || error || !data || (!clip&&!allowed[clue.kind].includes(data.mime)) || data.mime!==clue.mime) return failure(error)
   return attachmentBlob(data.content, data.mime)
 }
 export const clamp=(v:number,max:number)=>Math.max(0,Math.min(max,Math.round(v)))
