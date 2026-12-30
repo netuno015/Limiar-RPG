@@ -1,3 +1,5 @@
+import visualPath from '../../tests/visual-temp.cjs'
+import { liveInvestigation,largeInvestigation } from './liveBoard.browser.mjs'
 import assert from 'node:assert/strict'
 import { before, after, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
@@ -667,7 +669,7 @@ test('mestre cria campanha, renova link e remove jogador', async (t) => {
 
 async function capture(page, name) {
   if (process.env.LIMIAR_CAPTURE)
-    await page.screenshot({ path: '.limiar/portal-' + name + '.png', fullPage: true, animations: 'disabled' })
+    await page.screenshot({ path:visualPath('portal-' + name + '.png'), fullPage: true, animations: 'disabled' })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, name)
 }
 test('login, sessão restaurada, criação dentro da campanha, confirmação, edição e desvinculação sem excluir', async (t) => {
@@ -1052,10 +1054,10 @@ test('transferência individual e em lote preserva conteúdo e remove somente o 
   assert.equal(await dialog.getByRole('checkbox').count(),2)
   assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
   await dialog.getByLabel('Luz').check()
-  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:'.limiar/transfer-mobile.png',animations:'disabled'})
+  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:visualPath('transfer-mobile.png'),animations:'disabled'})
   await button('Transferir selecionadas (1)').click()
   await dialog.getByText('Salva e conferida na conta').waitFor()
-  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:'.limiar/transferred-mobile.png',animations:'disabled'})
+  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:visualPath('transferred-mobile.png'),animations:'disabled'})
   assert.deepEqual(await stored(),device)
   assert.equal(sheets.length,1)
   const {data}=sheets[0]
@@ -1101,7 +1103,7 @@ test('transferir todas mantém originais e isola falhas de tamanho na conta', as
   await button('Transferir todas (2)').click()
   await dialog.getByText(/excedeu o limite da conta/).waitFor()
   await dialog.getByText('Salva e conferida na conta').waitFor()
-  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:'.limiar/transfer-desktop.png',animations:'disabled'})
+  if(process.env.AGENT_SNAPSHOTS) await page.screenshot({path:visualPath('transfer-desktop.png'),animations:'disabled'})
   assert.equal((await stored()).characters[0].identity.avatar.length,device.characters[0].identity.avatar.length)
   assert.equal(sheets.length,1)
   assert.equal(sheets[0].name,'Sol')
@@ -1240,7 +1242,7 @@ test('cartões da campanha atualizam PV, PE, SAN e DT pelo canal do mestre sem a
     await panel.scrollIntoViewIfNeeded()
     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
     assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
-    if(process.env.AGENT_SNAPSHOTS)await panel.screenshot({path:'.limiar/status-'+width+'.png',animations:'disabled'})
+    if(process.env.AGENT_SNAPSHOTS)await panel.screenshot({path:visualPath('status-'+width+'.png'),animations:'disabled'})
   }
   sheet.resources.hp.current=0
   sheet.resources.determination.current=0
@@ -1333,7 +1335,7 @@ test('controle da campanha persiste modos, turnos e edição autorizada sem anot
   const agent=page.locator('.roster-agent')
   await page.getByLabel('Modelo da campanha').selectOption('pd')
   await agent.getByLabel('Pontos de determinação 3 de 5').waitFor()
-  if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:'.limiar/modelo-pd.png',animations:'disabled'})
+  if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:visualPath('modelo-pd.png'),animations:'disabled'})
   assert.equal(await agent.locator('.sanity').count(),0)
   await page.getByLabel('Modelo de Vitória').selectOption('classic')
   await agent.locator('.sanity').waitFor()
@@ -1478,12 +1480,12 @@ test('ferramentas do mural controlam câmera, grupos, desenho, enigmas e apresen
   await gm.getByText('Pista apresentada ao público autorizado.').waitFor()
   notifyPlayer('UPDATE')
   await player.getByText(/O mestre destacou/).waitFor()
-  if(process.env.MURAL_SNAPSHOTS)await gm.screenshot({path:'.limiar/studio-control.png'})
+  if(process.env.MURAL_SNAPSHOTS)await gm.screenshot({path:visualPath('studio-control.png')})
 })
 
 async function muralSession(t){
   const env=await muralDatabase(t)
-  let notifyPlayer, delayed=false
+  let notifyPlayer, delayed=false,failRead
   // Exercita a inscrição do SDK sem conexão ao projeto real. A notificação
   // só dispara uma leitura, e a resposta vem das políticas do Postgres local.
   const socket=ws=>ws.onMessage(raw=>{
@@ -1507,11 +1509,12 @@ async function muralSession(t){
       await env.login(uid)
       if(command==='mural_events')return env.query('select * from public.mural_events')
       const {p_board,p_viewer,p_clue,p_action,p_version,p_data}=body
+      if(failRead===uid&&command==='mural_read'&&p_board){failRead=null;throw new Error('mural_offline')}
       assert.equal(body.p_campaign,campaignId)
-      const params=command==='mural_surface'?[body.p_model,body.p_revision]:
+      const params=command==='mural_pulse'?[p_board,body.p_x,body.p_y]:command==='mural_surface'?[body.p_model,body.p_revision]:
         command==='mural_read'||command==='mural_light'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
         command==='mural_workspace'?[p_board,p_action,p_data]:[p_board,p_version,p_action,p_data]
-      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace','mural_surface'].includes(command))
+      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace','mural_surface','mural_pulse'].includes(command))
       const result=(await env.rpc(command,env.campaign,...params))[command]
       if(delayed && p_action==='clue'){
         delayed=false
@@ -1536,8 +1539,11 @@ async function muralSession(t){
     await page.getByRole('button',{name:'Murais',exact:true}).waitFor()
     return page
   }
-  return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind)}
+  return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind),failNext:uid=>{failRead=uid}}
 }
+
+test('investigação viva sincroniza dossiês, desenhos, eventos privados, retomada e cursores',async t=>liveInvestigation(await muralSession(t)))
+test('mural com 150 pistas navega além da origem e libera recursos ao fechar',async t=>largeInvestigation(await muralSession(t)))
 
 test('jogadores investigam em duas sessões, debatem e apresentam sem expor o caderno',async t=>{
   const {env,enter,notifyPlayer}=await muralSession(t)
@@ -1556,7 +1562,7 @@ test('jogadores investigam em duas sessões, debatem e apresentam sem expor o ca
   const panel=a.locator('.mural-panel')
   const back=()=>act('Voltar às ferramentas')
   const shot=async name=>{
-    if(process.env.MURAL_SNAPSHOTS)await a.screenshot({path:'.limiar/caso-'+name+'.png',animations:'disabled'})
+    if(process.env.MURAL_SNAPSHOTS)await a.screenshot({path:visualPath('caso-'+name+'.png'),animations:'disabled'})
   }
   await click(a,'Murais')
   await a.locator('.mural-cover').click()
@@ -1667,7 +1673,7 @@ test('imagens livres em WebP podem ser ajustadas pelo jogador autorizado sem per
   await click('Selo')
   await page.getByRole('slider',{name:'Rotação'}).press('ArrowRight')
   await page.getByText('Alterações salvas',{exact:true}).waitFor()
-  if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:'.limiar/mural-webp.png'})
+  if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:visualPath('mural-webp.png')})
   await click('Fechar painel')
   await click('Fechar mural')
   await page.locator('.mural-cover').click()
@@ -1701,7 +1707,7 @@ test('aparência sincronizada tem prévia, cancelamento e sons locais sem mover 
   const shot=async(page,name)=>{
     if(process.env.MURAL_SNAPSHOTS){
       await page.evaluate(()=>document.fonts.ready)
-      await page.screenshot({path:'.limiar/surface-'+name+'.png',animations:'disabled'})
+      await page.screenshot({path:visualPath('surface-'+name+'.png'),animations:'disabled'})
     }
   }
   for(const page of [gm,player]){
@@ -1808,7 +1814,7 @@ test('lanterna na imagem acompanha foco, toque, camadas, alfinete, giro e atuali
   await save('present',{})
   const gm=await enter(true),player=await enter(false)
   const click=(p,name)=>p.getByRole('button',{name,exact:true}).click()
-  const shot=async(p,name)=>{if(process.env.MURAL_SNAPSHOTS)await p.screenshot({path:'.limiar/'+name+'.png'})}
+  const shot=async(p,name)=>{if(process.env.MURAL_SNAPSHOTS)await p.screenshot({path:visualPath(name+'.png')})}
   for(const page of [gm,player]){
     await click(page,'Murais')
     await page.locator('.mural-cover').click()
@@ -1937,7 +1943,7 @@ test('imagens livres sincronizam o enquadramento e a exclusão confirmada com o 
   const gm=await enter(true), player=await enter(false)
   const click=(p,name)=>p.getByRole('button',{name,exact:true}).click()
   const shot=async(page,file)=>{
-    if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:'.limiar/'+file+'.png'})
+    if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:visualPath(file+'.png')})
   }
   await click(gm,'Murais')
   await click(gm,'Criar mural')
@@ -2036,7 +2042,7 @@ test('mestre prepara pistas e apresenta a visão autorizada no celular sem sair 
   const gm=await enter(true), player=await enter(false)
   const click=(page,name)=>page.getByRole('button',{name,exact:true}).click()
   const shot=async(page,file)=>{
-    if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:'.limiar/'+file+'.png'})
+    if(process.env.MURAL_SNAPSHOTS)await page.screenshot({path:visualPath(file+'.png')})
   }
   const update=async page=>{await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))}
   await click(gm,'Murais')

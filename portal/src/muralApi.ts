@@ -4,6 +4,7 @@ export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|nul
 export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
 export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'|'arrange'|'delete'
   |'layout'|'duplicate'|'seal'|'unlock'|'uv'|'light'|'ink'|'erase'|'spotlight'
+  |'record'|'ambient'|'manifest'|'dismiss'
 export type Mutation = {p_campaign:string; p_board:string|null; p_version:number|null; p_action:Action; p_data:Record<string,unknown>}
 export type Point = {x:number;y:number}
 export const kinds = {note:'Anotação',photo:'Fotografia',document:'Documento',audio:'Áudio'}
@@ -18,10 +19,13 @@ export type Tack = {color:string;shown:boolean;anchor:boolean}
 export const defaultTack:Tack = {color:'#bd384d',shown:true,anchor:true}
 export type Picture = {free:boolean;size:number;angle:number;layer:number;revision:string;editable:boolean
   pin?:Tack;uvKey?:string|null;marks?:UvMark[]}
-export type Clue = Point & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null;image?:Picture
+export type CaseFields={dossier?:string|null;day?:string|null;stamp?:string|null;aged?:boolean;angle?:number|null;scale?:number}
+export type EventKind='photo'|'document'|'symbol'|'static'|'message'|'audio'|'night'
+export type Apparition={id:string;kind:EventKind;target?:string|null;body?:string|null;strength:number;duration:number;remaining:number;recipients:string[]|null}
+export type Clue = Point & CaseFields & {id:string;title:string;body:string;kind:Kind;visibility:Visibility;audience:string[];file_id:string|null;mime:string|null;image?:Picture
   fixed?:boolean;bundle?:string|null;tag?:string;layer?:number;protected?:boolean;sealed?:boolean;uv?:string;hasUV?:boolean
   masks?:Array<{start:number;text:string}>;redacted?:boolean;agent_access?:string[]}
-export type Thread = {a:string;b:string;color:string;weight?:number;pattern?:'solid'|'dash'|'dot'}
+export type Thread = {a:string;b:string;color:string;weight?:number;pattern?:'solid'|'dash'|'dot';caption?:string|null;arrow?:string|null}
 export type Stroke = {id:string;points:number[][];color:string;weight:number}
 export type Person = {id:string;name:string}
 export type Metadata = {id:string;name:string;description:string;published:boolean;allow_notes:boolean}
@@ -30,6 +34,7 @@ export type Surface = {model:SurfaceModel;revision:number}
 export type Listing = {boards:(Metadata & {count:number;version?:number})[];surface:Surface}
 export type Board = Metadata & {
   surface:Surface
+  events?:Apparition[];ambient?:number
   agents?:Array<Person & {owner:string}>
   drawings?:Stroke[];spotlight?:{id:string;token:string}
   master:boolean; version:number|null; clues:Clue[]; threads:Thread[]; players:Person[]
@@ -43,6 +48,7 @@ export function message(error: unknown) {
   const code=error instanceof Error?error.message:''
   const messages:Record<string,string>={
     mural_light_limit:'Limite de tinta UV atingido. Reduza o número ou o comprimento dos traços.',
+    mural_unpublished:'Publique o mural antes de transmitir a manifestação.',
     mural_surface_conflict:'Outra sessão mudou a aparência. Confira a nova seleção antes de aplicar.',
     puzzle_wait:'Muitas tentativas. Aguarde um minuto e tente novamente.',
     wrong_answer:'Senha incorreta. Confira as pistas e tente novamente.',
@@ -76,6 +82,13 @@ export async function changeSurface(campaign:string,model:SurfaceModel,revision:
 export async function readBoard(scope:Scope) {
   const {data,error}=await supabase().rpc('mural_read',scope)
   if (error || !data || !('clues' in data)) return failure(error)
+  return {...data,events:data.events?.map(e=>({...e,remaining:Date.now()+e.remaining}))}
+}
+export async function pulse(scope:Scope,position:Point|null,signal?:AbortSignal,observe=false){
+  const request=supabase().rpc('mural_pulse',{p_campaign:scope.p_campaign,p_board:scope.p_board!,
+    p_x:position?.x??null,p_y:position?.y??(observe?0:null)})
+  const {error,data}=await (signal?request.abortSignal(signal):request)
+  if(error||!data)return failure(error)
   return data
 }
 export async function readLight(scope:Scope,signal:AbortSignal) {

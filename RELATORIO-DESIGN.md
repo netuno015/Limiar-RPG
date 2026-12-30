@@ -49,21 +49,4 @@ Medição local da abertura da ficha independente em Chromium, com perfis simula
 
 Em uma sequência local de interações na ficha, biblioteca e personalização, a maior duração de evento observada foi 112 ms a 390 px e 192 ms a 1366 px. A confirmação da meta de INP em produção depende de dados de uso real.
 
-## Capturas
-
-As imagens foram geradas nos testes com dados fictícios. Clique nos links para abrir as versões completas.
-
-| Página | Desktop | Celular |
-|---|---|---|
-| Agentes | [Biblioteca](docs/redesign/portal-biblioteca-1366.png) | [Agentes](docs/redesign/portal-biblioteca-390.png) |
-| Campanhas | [Lista](docs/redesign/portal-campanhas-1366.png) · [Painel](docs/redesign/portal-mesa-1366.png) · [Criação](docs/redesign/portal-wizard.png) | [Painel](docs/redesign/portal-mesa-390.png) |
-| Mestre | [Ameaças](docs/redesign/portal-ameacas-1366.png) · [Regras de classe](docs/redesign/portal-regras-1366.png) | [Ameaças](docs/redesign/portal-ameacas-390.png) |
-| Personagem | [Ficha](docs/redesign/ficha.png) | [Perícias](docs/redesign/ficha-mobile.png) |
-| Personalização | [Cores](docs/redesign/pericias.png) · [Tipografia](docs/redesign/tipografia.png) | [Cores](docs/redesign/cores-mobile.png) |
-| Rituais | [Acervo](docs/redesign/rituais.png) | [Cinerária](docs/redesign/rituais-mobile.png) |
-
-![Biblioteca de rituais](docs/redesign/rituais.png)
-
-![Agentes](docs/redesign/portal-biblioteca-1366.png)
-
-![Cores individuais e prévia](docs/redesign/pericias.png)
+As capturas temporárias da validação foram removidas após os testes.

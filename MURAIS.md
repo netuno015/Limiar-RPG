@@ -21,6 +21,22 @@ As posições, imagens, permissões, cores escolhidas para os fios e anotações
 
 Cada participante pode ativar **Câmera e ferramentas → Sons do mural**. Ao tocar em uma pista, movê-la ou iniciar um desenho, ouve-se um toque discreto, um alfinete com papel ou o risco do giz, conforme a superfície. O som começa desligado e a escolha fica neste navegador.
 
+## Dossiês e linha do tempo
+
+O mestre pode selecionar uma pista e abrir **Dossiê, data e cartão**. Digite um nome de pasta ou escolha um dossiê existente. Informe a data em que o fato aconteceu. Use **Salvar cartão** para confirmar a data, o carimbo, a escala e o ângulo. Documentos também podem ser envelhecidos. As imagens livres mantêm seus controles próprios.
+
+Abra **Pistas** para pesquisar por título, texto, data, etiqueta ou carimbo. A pesquisa ignora acentos. Combine os filtros de categoria e pasta. Em **Linha do tempo**, as evidências aparecem por data, com as que não têm data no fim. Selecione um acontecimento para ir à pista. Uma pasta só aparece para quem pode consultar pelo menos uma das pistas associadas. O carimbo “Sigiloso” é decorativo. Use a visibilidade para limitar o acesso.
+
+## Manifestações
+
+1. Como mestre, abra **Manifestações** no mural. Em **Iluminação ambiente**, ajuste o escurecimento permanente desse quadro, de 0 a 65%.
+2. Escolha mensagem, fotografia espectral, documento corrompido, símbolo progressivo, interferência, gravação ou escuridão temporária. Para fotos, documentos e gravações, selecione uma pista revelada ou individual. Os efeitos visuais não modificam o arquivo original.
+3. Defina intensidade e duração de 3 a 300 segundos. Para restringir a transmissão, marque **Somente jogadores selecionados** e escolha as contas. Confira em **Prévia privada**. A prévia não transmite nem exige publicação.
+4. Transmita no mural publicado. Apenas quem estiver com esse mural aberto e tiver permissão verá o efeito. A lista de destinatários não libera pistas bloqueadas. O áudio exige que o participante toque em reproduzir. É possível ter até seis manifestações ao mesmo tempo.
+5. Use **Encerrar** para retirar um efeito de todas as telas. O botão **×** de cada jogador dispensa o aviso só na tela dele. Ao sair do ar, o mural encerra as manifestações. Para direcionar a câmera de todos, use **Apresentar pista**.
+
+Em **Câmera e ferramentas**, cada participante pode reduzir movimentos ou efeitos luminosos. **Compartilhar cursor** é opcional. Ao ativá-lo em um mural publicado, o nome e a posição são compartilhados com o grupo nesse quadro. O envio pausa durante o desenho, o uso da lanterna e ao passar por cartões privados. O cursor desaparece após alguns segundos de inatividade. As preferências de acessibilidade ficam no navegador.
+
 ## Navegar e organizar
 
 Abra **Câmera e ferramentas** no canto superior do mural. Ajuste a sensibilidade de 0,5× a 3× no navegador. Use WASD, arraste o fundo ou segure o botão central do mouse. A roda aproxima e afasta a região sob o cursor. No celular, deslize o fundo e use os botões de zoom. Toque ou arraste no **Minimapa** para navegar. **Centralizar evidências** reenquadra as pistas visíveis. **Tela cheia** oculta os menus até sair pelo botão ou com Esc.
@@ -28,8 +44,9 @@ Abra **Câmera e ferramentas** no canto superior do mural. Ajuste a sensibilidad
 O mestre pode usar **Seleção múltipla** ou clicar com Shift para marcar pistas. Arraste para movê-las juntas. **Agrupar** mantém o conjunto após a seleção. Uma posição bloqueada impede mover o grupo inteiro. Para editar só uma pista, use **Sair do grupo** nos detalhes dela.
 
 - **Duplicar** cria uma cópia secreta, inclusive do anexo e das proteções, sem duplicar os fios ou conceder acessos. O anexo conta para a cota da campanha.
-- Em **Conectar a**, escolha a outra ponta, o estilo, a espessura e a cor. Selecione uma conexão existente para atualizá-la. Use **Etiqueta, UV e proteção** para identificar suspeitos, vítimas, locais ou outras categorias.
-- **Desenhar** permite escolher cor e espessura. Os traços de um mural publicado são visíveis a todos. Evite marcar informações secretas. Cabem até 200 traços de 512 pontos por mural.
+- A câmera prolonga a área de navegação nas quatro direções. O armazenamento aceita coordenadas entre −1.000.000 e +1.000.000 por eixo. Depois de navegar, novas pistas podem ser inseridas perto do centro da câmera.
+- Em **Conectar a**, escolha a outra ponta, o estilo, a espessura e a cor. É possível incluir uma legenda de até 72 caracteres e apontar a seta em qualquer direção. Selecione uma conexão existente para atualizá-la. Use **Etiqueta, UV e proteção** para identificar suspeitos, vítimas, locais ou outras categorias.
+- **Desenhar** oferece lápis, reta, elipse, retângulo, cor e espessura. Com a borracha, toque em um traço para apagá-lo inteiro. Os traços de um mural publicado são visíveis a todos. Para mensagens ocultas, use tinta UV ou uma pista secreta. Cabem até 200 traços de 512 pontos por mural.
 - **Ctrl+Z** e **Ctrl+Y** desfazem e refazem movimentos, ajustes de imagem, grupos, bloqueios, etiquetas, conexões, cópias e desenhos. Em campos de texto, os atalhos continuam controlando a digitação. Ações incompatíveis com outra edição ficam bloqueadas.
 - **Apresentar pista** enquadra uma pista publicada para quem tem acesso. Uma pista individual não redireciona os demais participantes.
 

@@ -1,0 +1,87 @@
+/* Arquivo, cronologia e controles do mestre */
+.case-index,.case-console,.case-active,.case-audience,.case-folders,.case-timeline{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.case-index .studio-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.case-index :is(input,select),.case-console :is(input,textarea,select){min-width:0;width:100%}
+.case-console .mural-check input{width:18px}
+.case-index button[aria-pressed=true],.mural-toolbar .case-signal[aria-pressed=true]{color:#ecdfff;background:#483262;border-color:#a884dd}
+.case-folders details{border:1px solid #443957;border-radius:12px;padding:11px;overflow-wrap:anywhere;background:#211d2b}
+.case-folders summary{cursor:pointer;font-weight:650;color:var(--lavender)}
+.case-folders details button{width:100%;margin-top:9px}
+.case-timeline{border-left:1px solid #77628d;padding-left:16px;margin-left:6px}
+.case-timeline .mural-row{position:relative;text-align:left}
+.case-timeline .mural-row:before{content:"";position:absolute;left:-21px;top:calc(50% - 4px);width:8px;height:8px;border-radius:50%;background:#dcbbff;box-shadow:0 0 0 4px #483363}
+.case-timeline small,.case-active small{display:block;font:500 .79rem var(--figures);color:#c6a9ef;margin-bottom:4px}
+.case-console input[type=range]{accent-color:#c8a6ff;padding:0;margin:0;min-height:32px}
+.case-console input[type=checkbox]{accent-color:#c8a6ff;margin:0}
+.case-console>.primary,.case-console>button{white-space:normal;min-height:44px;overflow-wrap:anywhere}
+.case-console>.primary:enabled{box-shadow:0 2px 14px #aa79e331}
+.case-console .case-audience{padding-inline:10px;border-left:2px solid #8768ad;background:#211d30;border-radius:0 10px 10px 0;overflow-wrap:anywhere}
+.case-console .studio-fold summary,.case-index summary{padding-block:5px}
+.case-console .studio-fold[open] summary{border-bottom:1px solid #ffffff18;padding-bottom:10px}
+.case-console label{color:#ede8f4}
+.case-console small{line-height:1.46}
+.case-console .case-active article+article{border-top:1px solid #ffffff1c;padding-top:10px}
+.case-index .mural-row span{min-width:0;overflow-wrap:anywhere}
+.case-index .mural-row span .studio-tag{display:inline-block;margin-left:5px;vertical-align:middle}
+.case-console>.mural-check,.case-console .case-audience label{min-height:36px}
+.case-audience{max-height:210px;overflow:auto}
+.case-active{border-radius:12px;padding:13px;background:#281c32;border:1px solid #765587}
+.case-active article{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.85rem;overflow-wrap:anywhere}
+.case-active small{margin:5px 0 0}
+.case-active button{color:#ffacbe}
+.case-stamp{position:absolute;bottom:30px;right:7px;max-width:92%;border:3px double currentColor;box-shadow:0 0 0 1px #fff4;background:#f6e2bcf5;color:#921d28;transform:rotate(-11deg);text-transform:uppercase;font:700 13px/1.2 var(--figures);letter-spacing:.09em;padding:2px 6px;pointer-events:none}
+.case-stamp[data-seal=verified]{color:#195642}
+.mural-stage .mural-pin.document[data-aged=true]{background:radial-gradient(ellipse at 44% 37%,#fff4d7,#e7c797 72%,#895330);box-shadow:inset 1px 1px 12px #72381188,1px 6px 8px #100a07a6;color:#412e1c}
+.mural-stage .mural-pin.document[data-aged=true] img{filter:sepia(.75) contrast(.92)}
+.mural-stage[data-surface=chalk] .document[data-aged=true]:not(.photo) :is(strong,.mural-tag span){color:#4c3526}
+.mural-window .mural-pin:not(.loose)[data-angled=true]:is(:hover,:focus-visible,[aria-pressed=true]){transform:rotate(var(--tilt))}
+.mural-viewport{overflow-anchor:none}
+.mural-plane .mural-wires{overflow:visible;filter:none}
+.mural-plane .mural-wires text{font-family:var(--ui)}
+.mural-plane .mural-pin{content-visibility:auto;contain-intrinsic-size:220px 180px;overflow-clip-margin:18px}
+.mural-plane .mural-pin:has(.studio-pin-tag),.mural-plane .mural-pin.loose{content-visibility:visible}
+.case-pointers{position:absolute;inset:0;pointer-events:none;z-index:104}
+.case-pointers span{position:absolute;top:0;left:0;display:flex;align-items:start;transition:transform .21s linear}
+.case-pointers b{margin-top:15px;background:#171525ed;border:1px solid currentColor;border-radius:6px;padding:3px 8px;font:600 14px var(--ui);max-width:180px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.case-night{position:absolute;inset:0;pointer-events:none;background:#07041d;transition:opacity .65s}
+/* Manifestações. O efeito não bloqueia o quadro e sempre pode ser dispensado. */
+.haunt-preview{position:relative;min-height:300px;overflow:hidden;background:radial-gradient(ellipse,#3c364b,#100f18);border-radius:14px}
+.case-haunt{position:absolute;inset:0;display:grid;align-items:start;justify-items:start;pointer-events:none;overflow:clip;padding:12px}
+.haunt-feed{display:grid;gap:8px;max-width:min(460px,100%);max-height:calc(100cqh - 90px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;pointer-events:auto}
+.haunt-effect{z-index:0}
+.haunt-text{z-index:1}
+.haunt-preview{container-type:size}
+.haunt-preview .case-haunt{align-items:end;justify-items:center}
+.haunt-preview .haunt-feed{max-height:calc(100cqh - 24px)}
+.haunt-preview .haunt-field .haunt-text{background:#1c142be6}
+@container (max-width:840px){
+  .mural-stage .case-haunt{padding-top:70px;justify-items:center}
+  .mural-stage .haunt-feed{max-height:max(76px,calc(100cqh - 148px))}
+  .mural-stage .haunt-text strong{font-size:1.1rem}
+}
+.haunt-event{max-width:100%;min-width:0;flex:none}
+.haunt-effect{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;opacity:var(--force)}
+.haunt-text{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 45px 12px 16px;border-radius:12px;border:1px solid #ac84be9c;background:#191320f5;color:#f8edff;box-shadow:0 8px 36px #08041580;overflow-wrap:anywhere;pointer-events:auto;max-width:min(460px,85vw)}
+.haunt-text small{letter-spacing:.12em;text-transform:uppercase;font:600 .72rem var(--figures);color:#d8b9fa}
+.haunt-text strong{white-space:pre-wrap;font:600 clamp(1.12rem,3vw,1.8rem)/1.3 'Special Elite',serif;text-shadow:0 0 calc(var(--force)*14px) #dd9afd;max-height:24dvh;overflow:auto}
+.haunt-text .haunt-hide{position:absolute;top:2px;right:3px;padding:0;width:36px;height:36px;min-height:36px;color:#e2c6fd;background:none;border:none;font-size:1.35rem}
+.haunt-text audio{width:100%;min-width:0}
+.haunt-text:has(audio){width:min(380px,81vw)}
+.haunt-preview .haunt-text{padding:10px;max-width:100%}
+.haunt-sample{position:relative;min-height:105px;max-height:195px;overflow:hidden}
+.haunt-sample .mural-thumb img{max-height:180px}
+.haunt-effect svg{width:min(64%,490px);max-height:74%;color:#f2b8ff;filter:drop-shadow(0 0 12px #b322ef)}
+.haunt-effect path{stroke-dasharray:1;animation:haunt-draw var(--time) ease-out var(--elapsed) both}
+@keyframes haunt-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.haunt-event[data-kind=night] .haunt-effect{background:radial-gradient(ellipse at 50% 52%,#0b05177d,#060015 78%)}
+.haunt-event[data-kind=static] .haunt-effect{background:repeating-linear-gradient(transparent 0 3px,#b6a6cb55 4px,#090c1788 5px),linear-gradient(172deg,transparent 34%,#9173b533 42%,transparent 46%);animation:haunt-static 4s linear infinite}
+@keyframes haunt-static{to{background-position:0 25px,0 120px}}
+[data-haunted=photo] .mural-thumb img{filter:invert(var(--force)) hue-rotate(calc(160deg * var(--force))) contrast(calc(1 + var(--force)));transition:filter 1s}
+[data-haunted=photo] .mural-thumb:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,#0000 25%,#240334 85%);opacity:var(--force)}
+[data-haunted=document] :is(.mural-fragment,p){text-shadow:calc(-5px * var(--force)) 1px #b30042,calc(4px * var(--force)) -1px #05bdb8}
+[data-haunted=document]:after{content:"";position:absolute;inset:20% 4%;background:repeating-linear-gradient(176deg,transparent 0 12px,#1f1027 12px 20px,transparent 20px 26px);opacity:var(--force);pointer-events:none}
+[data-still=true] .uv-beam:before,[data-still=true] :is(.haunt-effect,.haunt-effect path,.case-pointers span,.case-night,[data-haunted] img){animation:none!important;transition:none!important}
+[data-dim=true] .uv-beam:before{opacity:.4;animation:none}
+@media(prefers-reduced-motion:reduce){
+  .haunt-effect,.haunt-effect path,.case-pointers span,.case-night,[data-haunted] img{animation:none!important;transition:none!important}
+}

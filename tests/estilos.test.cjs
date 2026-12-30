@@ -1,3 +1,4 @@
+const visualPath = require('./visual-temp.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
@@ -51,7 +52,7 @@ async function setup(t) {
   const capture = async name => {
     if (!process.env.LIMIAR_CAPTURE) return;
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path:'.limiar/'+name+'.png', animations:'disabled' });
+    await page.screenshot({ path:visualPath(name+'.png'), animations:'disabled' });
   };
   return {page,el,fonts,tab,action,capture};
 }

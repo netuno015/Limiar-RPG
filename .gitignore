@@ -8,6 +8,11 @@ node_modules/
 !.env.example
 playwright-report/
 test-results/
+limiar-visual-*/
+test-screenshots/
+docs/redesign/*.png
+playwright/.cache/
+*.trace.zip
 portal/dist/
 portal/.test-dist/
 supabase/.temp/

@@ -3,7 +3,7 @@ import type {Clue,Point,Thread} from './muralApi'
 
 export const margin=900
 type View=RefObject<HTMLDivElement|null>
-const bounded=(n:number)=>Math.max(.04,Math.min(2.5,n))
+const bounded=(n:number)=>Math.max(.0001,Math.min(2.5,n))
 const pref='limiar.mural.sensitivity'
 export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follow:RefObject<boolean>){
   const [sensitivity,adjust]=useState(()=>{
@@ -13,13 +13,41 @@ export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follo
   const pointer=useRef<{id:number;start:Point;left:number;top:number;time:number}|null>(null)
   const speed=useRef({x:0,y:0})
   const level=useRef(zoom)
-  const pending=useRef<Point|null>(null)
+  const pending=useRef<Point|null>({x:0,y:0})
+  // Janela deslizante. Reposicionar a origem ao chegar à borda mantém o
+  // navegador longe do limite de tamanho de layout, sem mover as pistas.
+  const origin=useRef({x:-margin,y:-margin})
+  function centerOn(target:Point){
+    const el=viewport.current
+    if(!el)return
+    const z=level.current,old=origin.current
+    const x=(target.x-old.x)*z,y=(target.y-old.y)*z
+    const left=x<180||x>15820?8000:x,top=y<180||y>15820?8000:y
+    origin.current={x:target.x-left/z,y:target.y-top/z}
+    el.style.setProperty('--plane-x',-origin.current.x*z+'px')
+    el.style.setProperty('--plane-y',-origin.current.y*z+'px')
+    const p=pointer.current
+    if(p){p.left+=left-el.scrollLeft;p.top+=top-el.scrollTop}
+    el.scrollTo(left,top)
+  }
+  function location(){
+    const el=viewport.current!,z=level.current
+    return {x:origin.current.x+el.scrollLeft/z,y:origin.current.y+el.scrollTop/z}
+  }
   useLayoutEffect(()=>{
+    const target=pending.current||location()
     level.current=zoom
-    const target=pending.current
-    if(target)viewport.current?.scrollTo(target.x,target.y)
+    centerOn(target)
     pending.current=null
   },[zoom])
+  function frame(target:Point,z:number){
+    halt()
+    if(z===zoom){
+      level.current=z
+      centerOn(target)
+    }else pending.current=target
+    scale(z)
+  }
   function changeZoom(delta:number,cursor?:Point){
     const box=viewport.current
     if(!box)return
@@ -29,8 +57,8 @@ export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follo
     speed.current={x:0,y:0}
     const dx=cursor?cursor.x-box.clientWidth/2:0,dy=cursor?cursor.y-box.clientHeight/2:0
     // Vários eventos da roda podem chegar antes da pintura de um quadro.
-    const left=pending.current?.x??box.scrollLeft,top=pending.current?.y??box.scrollTop
-    pending.current={x:(left+dx)*z/last-dx,y:(top+dy)*z/last-dy}
+    const old=pending.current||location()
+    pending.current={x:old.x+dx*(1/last-1/z),y:old.y+dy*(1/last-1/z)}
     level.current=z
     scale(z)
   }
@@ -38,6 +66,11 @@ export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follo
   useEffect(()=>{
     const el=viewport.current!
     const keys=new Set<string>()
+    function extend(){
+      if(!pending.current&&(el.scrollLeft<160||el.scrollLeft>15840||el.scrollTop<160||el.scrollTop>15840))
+        centerOn(location())
+    }
+    el.addEventListener('scroll',extend,{passive:true})
     let tick=0,previous=0
     function animate(time:number){
       tick=0
@@ -73,6 +106,7 @@ export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follo
     window.addEventListener('keydown',press);window.addEventListener('keyup',release);window.addEventListener('blur',stop)
     return ()=>{
       stop();cancelAnimationFrame(tick)
+      el.removeEventListener('scroll',extend)
       el.removeEventListener('wheel',wheel);window.removeEventListener('keydown',press)
       window.removeEventListener('keyup',release);window.removeEventListener('blur',stop)
     }
@@ -102,19 +136,21 @@ export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follo
   }
   function configure(n:number){rate.current=n;adjust(n);try{localStorage.setItem(pref,String(n))}catch{/* Aba privada */}}
   function halt(){speed.current={x:0,y:0};pointer.current=null;pending.current=null}
-  return {sensitivity,configure,down,move,up,changeZoom,halt}
+  return {sensitivity,configure,down,move,up,changeZoom,halt,origin,centerOn,location,frame}
 }
 
-export function MiniMap({viewport,zoom,items,wires,go}:{viewport:View;zoom:number;items:Clue[];wires:Thread[];go:(p:Point)=>void}){
+export function MiniMap({viewport,zoom,items,wires,go,origin}:{viewport:View;zoom:number;items:Clue[];wires:Thread[];go:(p:Point)=>void;origin:RefObject<Point>}){
   const box=useRef<SVGRectElement>(null)
   const pins=new Map(items.map(c=>[c.id,c]))
+  const x=Math.min(0,...items.map(c=>c.x))-100,y=Math.min(0,...items.map(c=>c.y))-100
+  const w=Math.max(3900,...items.map(c=>c.x+240))+100-x,h=Math.max(2700,...items.map(c=>c.y+200))+100-y
   useLayoutEffect(()=>{
     const el=viewport.current!,rect=box.current!
     let frame=0
     function draw(){
       frame=0
       const w=el.clientWidth/zoom,h=el.clientHeight/zoom
-      rect.setAttribute('x',String(el.scrollLeft/zoom-margin-w/2));rect.setAttribute('y',String(el.scrollTop/zoom-margin-h/2))
+      rect.setAttribute('x',String(el.scrollLeft/zoom+origin.current.x-w/2));rect.setAttribute('y',String(el.scrollTop/zoom+origin.current.y-h/2))
       rect.setAttribute('width',String(w));rect.setAttribute('height',String(h))
     }
     const update=()=>{if(!frame)frame=requestAnimationFrame(draw)}
@@ -126,7 +162,7 @@ export function MiniMap({viewport,zoom,items,wires,go}:{viewport:View;zoom:numbe
     const matrix=e.currentTarget.getScreenCTM()
     if(matrix)go(new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()))
   }
-  return <svg className="studio-map" aria-label="Minimapa das evidências" viewBox="-100 -100 4300 3100"
+  return <svg className="studio-map" aria-label="Minimapa das evidências" viewBox={[x,y,w,h].join(' ')}
     onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);jump(e)}}
     onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))jump(e)}}>
     {wires.map(t=>{

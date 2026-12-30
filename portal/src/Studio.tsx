@@ -7,6 +7,11 @@ type Fields=Record<string,unknown>
 export function inverse(board:Board,op:Action,data:Fields,result:{version:number;copied?:string}):Graphic|undefined{
   const step=(op:Action,data:Fields):Graphic=>({action:'graphic',id:board.id,op,data,revision:result.version})
   const clue=board.clues.find(c=>c.id===data.id)
+  if(op==='ambient')return step(op,{level:board.ambient||0})
+  if(op==='record'&&clue){
+    const {id,dossier,day,stamp,aged,scale,angle}=clue
+    return step(op,{id,dossier,day,stamp,aged,scale,angle})
+  }
   if(op==='light' && clue?.image)return step(op,{id:clue.id,file:clue.file_id,marks:clue.image.marks||[]})
   if(op==='layout' && Array.isArray(data.items)){
     const items=data.items.map((item:Fields)=>{

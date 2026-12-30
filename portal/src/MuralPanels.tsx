@@ -30,7 +30,15 @@ function useTextSave(save:Save,busy:boolean) {
   return {cancel,schedule,pending}
 }
 
-export function freePosition(board:Board) {
+export function freePosition(board:Board,at?:{x:number;y:number}) {
+  if(at){
+    const within=(n:number)=>Math.max(-1000000,Math.min(1000000,Math.round(n)))
+    for(let i=0;i<160;i++){
+      const radius=Math.sqrt(i)*255
+      const x=within(at.x-110+radius*Math.cos(i*2.4)),y=within(at.y-90+radius*Math.sin(i*2.4))
+      if(!board.clues.some(c=>c.visibility!=='archived'&&Math.abs(c.x-x)<225&&Math.abs(c.y-y)<190))return {x,y}
+    }
+  }
   for(let i=0;i<160;i++){
     const x=60+((i%4)+Math.floor(i/40)*4)*245
     const y=65+(Math.floor(i/4)%10)*245
@@ -39,6 +47,7 @@ export function freePosition(board:Board) {
   return {x:60,y:65}
 }
 const log:Record<Action,string>={create:'Criou o mural',edit:'Atualizou o mural',present:'Apresentou o mural',
+  record:'Atualizou o dossiê e o cartão',ambient:'Ajustou a iluminação',manifest:'Iniciou uma manifestação',dismiss:'Encerrou uma manifestação',
   layout:'Organizou pistas',duplicate:'Duplicou uma pista',ink:'Desenhou',erase:'Apagou um traço',spotlight:'Apresentou uma pista',
   seal:'Preparou uma pista',uv:'Lanterna UV',light:'Editou tinta UV na imagem',unlock:'Abriu um enigma',
   move:'Moveu uma pista',clue:'Salvou uma pista',visibility:'Alterou a visibilidade',connect:'Ligou pistas',disconnect:'Removeu o fio',
@@ -100,7 +109,7 @@ export function Discussion({board,busy,save,preview=false,children}:EditProps & 
   </>
 }
 
-export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
+export function ClueForm({board,save,busy,close,item,at}:{item?:Clue;at:()=>{x:number;y:number}|undefined}&EditProps){
   const auto=useTextSave(save,busy)
   const [style,choose]=useState<Kind|'free'>(item?.kind==='photo'&&item.image?.free?'free':item?.kind||'note')
   const kind=style==='free'?'photo':style
@@ -126,7 +135,7 @@ export function ClueForm({board,save,busy,close,item}:{item?:Clue}&EditProps){
       const ok=await save('clue',{id:item?.id,kind,title:fields.get('title'),body:fields.get('body'),visibility:state,
         image_style:kind==='photo'?style:undefined,
         audience:state==='individual'?audience:[],agent_access:state==='individual'?audience.map(user=>access[user]).filter(Boolean):[],
-        ...freePosition(board),...content})
+        ...(!item?freePosition(board,at()):{}),...content})
       if(ok)close()
     }catch(e){fail(message(e))}
     finally{wait(false)}
@@ -187,6 +196,7 @@ export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
   const [view,open]=useState(false)
   const [color,tint]=useState('#eb5368')
   const [target,pick]=useState('')
+  const selectedWire=board.threads.find(t=>(t.a===clue.id&&t.b===target)||(t.b===clue.id&&t.a===target))
   const related=board.threads.flatMap(t=>{
     const other=t.a===clue.id?t.b:t.b===clue.id?t.a:null
     const item=board.clues.find(c=>c.id===other && c.visibility!=='archived')
@@ -224,14 +234,15 @@ export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
     {!archived && <>
       <h3>Conexões · {related.length}</h3>
       {related.map(t=><div key={t.item.id} className="mural-link">
-        <button onClick={()=>choose(t.item.id)}><i style={{background:t.color}}/>{t.item.title}</button>
+        <button onClick={()=>choose(t.item.id)}><i style={{background:t.color}}/>{t.arrow===t.item.id?'→ ':t.arrow?'← ':''}{t.item.title}{t.caption?' · '+t.caption:''}</button>
         {board.master && <button aria-label={'Remover fio de '+t.item.title} disabled={busy}
           onClick={()=>void save('disconnect',{a:t.a,b:t.b})}><Icon name="cross"/></button>}
       </div>)}
       {board.master && <form onSubmit={e=>{
         e.preventDefault()
         const form=new FormData(e.currentTarget)
-        void save('connect',{a:clue.id,b:target,color,weight:Number(form.get('weight')),pattern:form.get('pattern')}).then(ok=>{if(ok)pick('')})
+        void save('connect',{a:clue.id,b:target,color,weight:Number(form.get('weight')),pattern:form.get('pattern'),
+          caption:form.get('caption'),arrow:form.get('arrow')||null}).then(ok=>{if(ok)pick('')})
       }}>
         <label>Conectar a<select required value={target} onChange={e=>{
           pick(e.target.value)
@@ -240,6 +251,12 @@ export function Inspector({board,scope,clue,choose,edit,save,busy,close}:
         }}>
           <option value="">Escolher outra pista</option>
           {board.clues.filter(c=>c.id!==clue.id && c.visibility!=='archived').map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
+        </select></label>
+        <label>Legenda do fio<input key={'caption'+target} name="caption" maxLength={72} defaultValue={selectedWire?.caption||''}/></label>
+        <label>Direção da seta<select key={'arrow'+target} name="arrow" defaultValue={selectedWire?.arrow||''}>
+          <option value="">Sem seta</option>
+          {target&&<option value={target}>Desta pista para a outra</option>}
+          <option value={clue.id}>Da outra para esta pista</option>
         </select></label>
         <div className="studio-pair" key={target}>
           <label>Estilo do fio<select name="pattern" defaultValue={related.find(t=>t.item.id===target)?.pattern||'solid'}>

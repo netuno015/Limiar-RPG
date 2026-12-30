@@ -1,3 +1,4 @@
+const visualPath = require('./visual-temp.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const path = require('node:path');
@@ -384,7 +385,7 @@ test('personaliza a ficha ao vivo, compacta wallpapers 1080p e 4K e só guarda a
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
     const bounds = await mobile.getByRole('dialog', { name: 'Personalização' }).boundingBox();
     assert.ok(bounds.width <= 390 && bounds.height <= 844);
-    if (process.env.LIMIAR_APPEARANCE_PREVIEW) await page.screenshot({ path: process.env.LIMIAR_APPEARANCE_PREVIEW });
+    if (process.env.LIMIAR_APPEARANCE_PREVIEW) await page.screenshot({ path:visualPath(process.env.LIMIAR_APPEARANCE_PREVIEW)});
   } finally { await browser.close(); }
 });
 
@@ -614,7 +615,7 @@ test('abre a ficha, aplica regras, edita, rola dados e reabre alterações', asy
     assert.equal(await page.locator('#defense-value').textContent(), '12');
     assert.equal(await page.locator('#dodge-value').textContent(), '17');
     assert.equal(await page.getByRole('button', { name: 'Adestramento requer treino' }).isDisabled(), true);
-    if (process.env.LIMIAR_PREVIEW) await page.screenshot({ path: process.env.LIMIAR_PREVIEW });
+    if (process.env.LIMIAR_PREVIEW) await page.screenshot({ path:visualPath(process.env.LIMIAR_PREVIEW)});
 
     await page.getByRole('button', { name: 'Rolar Ocultismo', exact: true }).click();
     await page.locator('#history-content').getByText('Ocultismo').waitFor();
@@ -765,7 +766,7 @@ test('permite alternar a ficha em uma tela estreita', async () => {
     assert.equal(await page.getByRole('heading', { name: 'Identidade' }).isVisible(), true);
     assert.equal(await page.getByRole('heading', { name: 'Perícias' }).isVisible(), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-    if (process.env.LIMIAR_MOBILE_PREVIEW) await page.screenshot({ path: process.env.LIMIAR_MOBILE_PREVIEW });
+    if (process.env.LIMIAR_MOBILE_PREVIEW) await page.screenshot({ path:visualPath(process.env.LIMIAR_MOBILE_PREVIEW)});
     await page.getByRole('tab', { name: 'Perícias', exact: true }).click();
     await page.getByRole('heading', { name: 'Perícias' }).waitFor();
     await page.getByRole('tab', { name: 'Ações', exact: true }).click();
@@ -1155,7 +1156,7 @@ test('biblioteca de rituais filtra, aprende sem duplicação, persiste e conjura
     await library();
     await results.first().waitFor();
     assert.equal(await results.count(), 85);
-    if (process.env.LIMIAR_CAPTURE) await page.screenshot({path:'.limiar/rituais.png'});
+    if (process.env.LIMIAR_CAPTURE) await page.screenshot({path:visualPath('rituais.png')});
     await search.fill('amaldicoar arma');
     assert.equal(await results.count(), 4);
     await dialog.locator('select[name=element]').selectOption('morte');
@@ -1178,7 +1179,7 @@ test('biblioteca de rituais filtra, aprende sem duplicação, persiste e conjura
     assert.match(await dialog.innerText(), /SAN permanente/);
     await page.setViewportSize({width:360,height:800});
     assert.equal(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth), true);
-    if (process.env.LIMIAR_CAPTURE) await page.screenshot({path:'.limiar/rituais-mobile.png'});
+    if (process.env.LIMIAR_CAPTURE) await page.screenshot({path:visualPath('rituais-mobile.png')});
     await add.click();
     await page.keyboard.press('Escape');
     await page.setViewportSize({width:1366,height:920});

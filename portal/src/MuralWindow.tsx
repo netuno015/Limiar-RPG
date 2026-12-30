@@ -4,14 +4,17 @@ import { defaultTack, everyone, listing, message, readBoard, writeBoard, type Bo
 import { MuralCanvas } from './MuralCanvas'
 import { UvEditor } from './UvEditor'
 import { SurfaceButton } from './MuralSurface'
+import { CaseIndex,CaseRecord } from './CaseFiles'
+import { ManifestPanel } from './Manifestations'
+import './liveBoard.css'
 import { inverse, Secrets } from './Studio'
 import { ClueForm, Discussion, History, Inspector, Settings } from './MuralPanels'
 import { investigate, execute, remember, type Workspace, type Steps, type Command } from './investigationApi'
 import { Investigation, ClueActions, Reactions, Presentation, CluePermission } from './Investigation'
 
-type Panel='list'|'archive'|'history'|'discussion'|'new'|'edit'|'details'|'settings'|'lab'|''
+type Panel='list'|'archive'|'history'|'discussion'|'new'|'edit'|'details'|'settings'|'lab'|'events'|''
 const titles={list:'Evidências',archive:'Arquivo do mestre',history:'Histórico',discussion:'Teorias e anotações',
-  new:'Nova pista',edit:'Editar pista',details:'Detalhes',settings:'Configurações do mural',lab:'Investigar','':''}
+  new:'Nova pista',edit:'Editar pista',details:'Detalhes',settings:'Configurações do mural',lab:'Investigar',events:'Manifestações','':''}
 
 function ImageControls({image,disabled,change,hold}:{image:Picture;disabled:boolean;change:(value:Picture)=>void;hold:(value:boolean)=>void}){
   const pin=image.pin||defaultTack
@@ -64,7 +67,8 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
   const [conflict,reportConflict]=useState(false)
   const [discovery,announce]=useState('')
   const known=useRef<Set<string>|null>(null)
-  const [focus,center]=useState<Point>()
+  const [focus,center]=useState<Point&{id?:string}>()
+  const cameraTarget=useRef<()=>Point|undefined>(()=>undefined)
   const [full,maximize]=useState(false)
   const [uvEdit,openUv]=useState('')
   const received=useRef('')
@@ -75,6 +79,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
   const [error,fail]=useState(''), [notice,tell]=useState('')
   const serial=useRef(0)
   const deferred=useRef(false)
+  const [misses,retry]=useState(0)
   function show(next:Panel){
     const entering=next==='edit'||next==='new'||next==='settings'
     editVersion.current=entering ? board?.version??null : null
@@ -87,6 +92,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     try{
       const [next,data]=await Promise.all([readBoard(scope),scope.p_viewer?undefined:investigate(scope)])
       if(request!==serial.current)return
+      retry(0)
       load(data)
       set(next)
       if(next.master)roster(next.players)
@@ -99,11 +105,23 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       }
     }catch(e){
       if(request!==serial.current)return
+      if(e instanceof Error&&e.message==='mural_offline'){
+        retry(n=>n+1)
+        return
+      }
+      retry(0)
       set(undefined)
       load(undefined)
       fail(e instanceof Error && e.message==='mural_denied'?'Mural excluído ou acesso encerrado.':message(e))
     }
   },[scope])
+  // Retoma a leitura mesmo se o sinal do Realtime já foi recebido. Não
+  // reproduz gravações ambíguas após uma queda nem recria pistas.
+  useEffect(()=>{
+    if(!misses||writing)return
+    const timer=window.setTimeout(()=>void refresh(),Math.min(15000,1000*2**Math.min(misses,4)))
+    return ()=>clearTimeout(timer)
+  },[misses,writing,refresh])
   useEffect(()=>{
     const el=ref.current!
     el.showModal()
@@ -243,7 +261,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     if(key===discovery)announce('')
     select(key)
     show('details')
-    if(jump)center({x:item.x,y:item.y})
+    if(jump)center({id:item.id,x:item.x,y:item.y})
   }
   function toggle(next:Panel){
     if(canLeave()){show(panel===next?'':next);fail('')}
@@ -311,7 +329,9 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
         fail('')
         void refresh()
       }}>Recarregar</button></div>}
-    {!board && !error && <p role="status">Abrindo mural…</p>}
+    {!!misses&&<div role="status" className="mural-warning">Conexão interrompida. Atualizando o mural…
+      <button disabled={busy} onClick={()=>void refresh()}>Tentar agora</button></div>}
+    {!board && !error && !misses && <p role="status">Abrindo mural…</p>}
     {board && props && <>
       <div className="mural-toolbar">
         {master && <button className="primary" disabled={busy} onClick={()=>toggle('new')}><Icon name="plus"/>Nova pista</button>}
@@ -319,6 +339,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
           update={surface=>{set(old=>old&&{...old,surface});void refresh()}}/>}
         {tools && <button className={master?'':'primary'} aria-pressed={panel==='lab'} onClick={()=>toggle('lab')}><Icon name="search"/>Investigar</button>}
         <button aria-pressed={panel==='list'} onClick={()=>toggle('list')}><Icon name="list"/>Pistas · {visible.length}</button>
+        {master&&<button className="case-signal" aria-pressed={panel==='events'} onClick={()=>toggle('events')}><span aria-hidden="true">◈</span> Manifestações</button>}
         <button aria-pressed={panel==='discussion'} onClick={()=>toggle('discussion')}><Icon name="pinned"/>Teorias · {board.notes.length}</button>
         {tools && <>
           <button disabled={!undo||busy||editing} onClick={()=>replay('past')}>↶ Desfazer</button>
@@ -331,7 +352,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
         </>}
       </div>
       <div className="mural-workarea">
-        <MuralCanvas board={canvas!} scope={scope} selected={panel==='details'?selected:undefined} choose={key=>{maximize(false);choose(key)}}
+        <MuralCanvas board={canvas!} scope={scope} cameraTarget={cameraTarget} selected={panel==='details'?selected:undefined} choose={key=>{maximize(false);choose(key)}}
           full={full} expandView={()=>{if(canLeave()){show('');maximize(true)}}}
           contributions={tools?.data.items}
           save={save} busy={busy||editing} add={()=>toggle('new')} focus={focus}/>
@@ -343,8 +364,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
           {(panel==='list'||panel==='archive') && <>
             {panel==='list' && board.description && <p className="prose">{board.description}</p>}
             {panel==='list' && master && <small>Arraste as pistas ou use as setas do teclado. Selecione uma pista para editar ou ligar a outra.</small>}
-            {(panel==='archive'?archived:visible).map(c=><button className="mural-row" key={c.id} onClick={()=>choose(c.id,true)}>
-              {c.title}{c.tag&&<span className="studio-tag">{c.tag}</span>}<Icon name="arrow"/></button>)}
+            <CaseIndex clues={panel==='list'?visible:archived} go={id=>choose(id,true)}/>
             {panel==='archive' && !archived.length && <p>Nenhuma pista arquivada.</p>}
           </>}
           {panel==='lab' && tools && <Investigation {...tools} discuss={()=>show('discussion')}/>}
@@ -352,8 +372,11 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
             {target=>tools && <Reactions {...tools} target={target} canPresent/>}
           </Discussion>}
           {master && panel==='history' && <History board={board}/>}
+          {master && panel==='events' && <ManifestPanel board={board} scope={scope} busy={busy} save={save}/>}
           {master && panel==='settings' && <>{tools && <CluePermission {...tools}/>}<Settings {...props}/></>}
-          {master && (panel==='new'||panel==='edit') && <ClueForm {...props} item={panel==='edit'?clue:undefined}/>}
+          {master && (panel==='new'||panel==='edit') && <ClueForm {...props} at={cameraTarget.current} item={panel==='edit'?clue:undefined}/>}
+          {panel==='details'&&clue&&!clue.sealed&&clue.visibility!=='archived'&&
+            <CaseRecord key={JSON.stringify([clue.id,clue.dossier,clue.day,clue.stamp,clue.aged,clue.scale,clue.angle])} clue={clue} board={board} busy={busy} save={save}/>}
           {master && panel==='details' && clue?.image && clue.visibility!=='archived' &&
             <button className="uv-open" aria-label="Tinta UV na imagem" disabled={busy} onClick={()=>openUv(clue.id)}>
               <span aria-hidden="true">✧</span> Tinta UV na imagem
