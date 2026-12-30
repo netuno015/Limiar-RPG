@@ -48,6 +48,7 @@ export function freePosition(board:Board,at?:{x:number;y:number}) {
 }
 const log:Record<Action,string>={create:'Criou o mural',edit:'Atualizou o mural',present:'Apresentou o mural',
   record:'Atualizou o dossiê e o cartão',ambient:'Ajustou a iluminação',manifest:'Iniciou uma manifestação',dismiss:'Encerrou uma manifestação',
+  sigil:'Atualizou um símbolo progressivo',
   layout:'Organizou pistas',duplicate:'Duplicou uma pista',ink:'Desenhou',erase:'Apagou um traço',spotlight:'Apresentou uma pista',
   seal:'Preparou uma pista',uv:'Lanterna UV',light:'Editou tinta UV na imagem',unlock:'Abriu um enigma',
   move:'Moveu uma pista',clue:'Salvou uma pista',visibility:'Alterou a visibilidade',connect:'Ligou pistas',disconnect:'Removeu o fio',

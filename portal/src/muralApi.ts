@@ -4,7 +4,7 @@ export type Scope = {p_campaign:string; p_board:string|null; p_viewer:string|nul
 export type Signal = {id:string; campaign_id:string; user_id:string; revision:string; presentation:string|null; board_id:string|null}
 export type Action = 'create'|'edit'|'present'|'clue'|'move'|'visibility'|'connect'|'disconnect'|'note'|'remove_note'|'arrange'|'delete'
   |'layout'|'duplicate'|'seal'|'unlock'|'uv'|'light'|'ink'|'erase'|'spotlight'
-  |'record'|'ambient'|'manifest'|'dismiss'
+  |'record'|'ambient'|'manifest'|'dismiss'|'sigil'
 export type Mutation = {p_campaign:string; p_board:string|null; p_version:number|null; p_action:Action; p_data:Record<string,unknown>}
 export type Point = {x:number;y:number}
 export const kinds = {note:'Anotação',photo:'Fotografia',document:'Documento',audio:'Áudio'}
@@ -33,6 +33,7 @@ export type SurfaceModel = 'normal'|'cork'|'chalk'
 export type Surface = {model:SurfaceModel;revision:number}
 export type Listing = {boards:(Metadata & {count:number;version?:number})[];surface:Surface}
 export type Board = Metadata & {
+  sigils?:import('./sigilModel').Sigil[];tickAfter?:number|null
   surface:Surface
   events?:Apparition[];ambient?:number
   agents?:Array<Person & {owner:string}>
@@ -83,6 +84,17 @@ export async function readBoard(scope:Scope) {
   const {data,error}=await supabase().rpc('mural_read',scope)
   if (error || !data || !('clues' in data)) return failure(error)
   return {...data,events:data.events?.map(e=>({...e,remaining:Date.now()+e.remaining}))}
+}
+export async function readGlyphs(campaign:string,signal:AbortSignal){
+  const {data,error}=await supabase().rpc('mural_glyphs',{p_campaign:campaign}).abortSignal(signal)
+  if(error||!data)return failure(error)
+  return data
+}
+export async function readSymbols(scope:Scope,board:Board,signal:AbortSignal){
+  const p_seen=Object.fromEntries((board.sigils||[]).flatMap(s=>s.clock?[[s.clock,s.percent]]:[]))
+  const {data,error}=await supabase().rpc('mural_symbols',{...scope,p_seen}).abortSignal(signal)
+  if(error||!data)return failure(error)
+  return data
 }
 export async function pulse(scope:Scope,position:Point|null,signal?:AbortSignal,observe=false){
   const request=supabase().rpc('mural_pulse',{p_campaign:scope.p_campaign,p_board:scope.p_board!,

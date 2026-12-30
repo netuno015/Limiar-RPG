@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './UI'
-import { defaultTack, everyone, listing, message, readBoard, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope, type Tack } from './muralApi'
+import { defaultTack, everyone, listing, message, readBoard, readSymbols, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope, type Tack } from './muralApi'
 import { MuralCanvas } from './MuralCanvas'
 import { UvEditor } from './UvEditor'
 import { SurfaceButton } from './MuralSurface'
@@ -115,6 +115,38 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
       fail(e instanceof Error && e.message==='mural_denied'?'Mural excluído ou acesso encerrado.':message(e))
     }
   },[scope])
+  // Só temporais em andamento consultam o relógio. Nunca antecipa geometria
+  // nem substitui a resposta de uma leitura mais recente por um quadro antigo.
+  useEffect(()=>{
+    if(!board?.tickAfter||writing||misses)return
+    const abort=new AbortController()
+    const tick=async()=>{
+      const request=serial.current
+      if(document.hidden||lock.current){timer=window.setTimeout(tick,1500);return}
+      try{
+        const frame=await readSymbols(scope,board,abort.signal)
+        if(abort.signal.aborted)return
+        if(request!==serial.current){timer=window.setTimeout(tick,1000);return}
+        if(frame.refresh){void refresh();return}
+        const next=new Map(board.sigils?.map(s=>[s.id,s]))
+        for(const s of frame.sigils){
+          const old=next.get(s.id)
+          if(!s.skip)next.set(s.id,s)
+          else if(old&&old.clock===s.clock&&old.percent===s.skip){
+            next.set(s.id,board.master?{...old,percent:s.percent}:{...s,art:old.art.concat(s.art)})
+          }else{void refresh();return}
+        }
+        set(old=>{
+          if(old!==board)return old
+          return {...old,sigils:[...next.values()],tickAfter:frame.tickAfter}
+        })
+      }catch{
+        if(!abort.signal.aborted&&request===serial.current)void refresh()
+      }
+    }
+    let timer=window.setTimeout(tick,board.tickAfter)
+    return ()=>{abort.abort();clearTimeout(timer)}
+  },[board,scope,writing,misses,refresh])
   // Retoma a leitura mesmo se o sinal do Realtime já foi recebido. Não
   // reproduz gravações ambíguas após uma queda nem recria pistas.
   useEffect(()=>{
@@ -372,7 +404,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
             {target=>tools && <Reactions {...tools} target={target} canPresent/>}
           </Discussion>}
           {master && panel==='history' && <History board={board}/>}
-          {master && panel==='events' && <ManifestPanel board={board} scope={scope} busy={busy} save={save}/>}
+          {master && panel==='events' && <ManifestPanel board={board} scope={scope} busy={busy} save={save} at={cameraTarget.current} error={error}/>}
           {master && panel==='settings' && <>{tools && <CluePermission {...tools}/>}<Settings {...props}/></>}
           {master && (panel==='new'||panel==='edit') && <ClueForm {...props} at={cameraTarget.current} item={panel==='edit'?clue:undefined}/>}
           {panel==='details'&&clue&&!clue.sealed&&clue.visibility!=='archived'&&

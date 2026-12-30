@@ -37,6 +37,27 @@ Abra **Pistas** para pesquisar por título, texto, data, etiqueta ou carimbo. A 
 
 Em **Câmera e ferramentas**, cada participante pode reduzir movimentos ou efeitos luminosos. **Compartilhar cursor** é opcional. Ao ativá-lo em um mural publicado, o nome e a posição são compartilhados com o grupo nesse quadro. O envio pausa durante o desenho, o uso da lanterna e ao passar por cartões privados. O cursor desaparece após alguns segundos de inatividade. As preferências de acessibilidade ficam no navegador.
 
+## Símbolos progressivos
+
+No mural da campanha, abra **Manifestações → Símbolo progressivo → + Novo símbolo**. A prévia completa só aparece para o mestre. Um símbolo novo começa em 0% e fica oculto no mural até o primeiro avanço. A opção **Símbolo temporário clássico** mantém a manifestação de tela cheia com duração limitada.
+
+1. Escolha Sangue, Morte, Energia, Conhecimento ou Medo. Para usar um desenho próprio, selecione PNG, WebP ou SVG simples de até 1 MB, com fundo transparente ou contrastante. O navegador converte o desenho em uma máscara de uma cor com resolução de 320 × 320. Formas externas, scripts, estilos e SVGs complexos não são aceitos. Guarde o arquivo original.
+2. Configure o modo, a aparência e o público. Para restringir o símbolo, marque **Somente jogadores selecionados** e escolha as contas. **Salvar símbolo** aplica a mudança no mural publicado. Use um rascunho para preparar uma cena sem transmiti-la.
+3. Use a alça central ou as setas com a alça em foco para mover o desenho. Shift aumenta o passo. Também é possível definir as coordenadas no editor, girar, ajustar a escala, ativar efeitos e bloquear o movimento. Os limites por mural são 16 símbolos e 512 mil bytes de traços personalizados, com até 120 mil por desenho.
+4. **Pausar** suspende os avanços automáticos. **Voltar 25%** recua 25 pontos percentuais e pausa. **Zerar e pausar** oculta o símbolo. Use **Retomar** para reativar o modo ou **Editar** para ajustar o progresso.
+
+| Modo | Como avançar |
+| --- | --- |
+| Manual | Ajuste a barra ou o campo numérico e salve. |
+| Por evidências | Vincule pistas. Cada uma representa uma fração igual. O cálculo de cada jogador considera apenas pistas acessíveis, sem bloqueio ou censura. Ocultar uma pista reduz o progresso. Retomar recalcula as descobertas atuais. |
+| Por fragmentos | Selecione entre dez grupos de traços, na ordem desejada. A barra também permite revelar uma parte do próximo grupo. |
+| Por evento | Escolha o disparo pelo mestre, a apresentação do mural ou a apresentação de uma pista pública sem senha ou censura. Neste último caso é possível limitar o disparo a pistas vinculadas. Cada evento soma a porcentagem definida. |
+| Temporal | Defina de 3 segundos a 24 horas para percorrer 100 pontos. O relógio do servidor começa ao salvar, inclusive em rascunhos, e continua com o navegador fechado. |
+
+Com **Identidade secreta** ativa, o servidor envia apenas os traços já liberados, sem nome de elemento, cor característica ou efeitos até 100%. A biblioteca completa exige acesso de mestre na campanha. A forma parcial ainda pode dar pistas sobre a identidade. Recuar ou trocar o público não apaga o que alguém já viu. Para conferir a visão de uma conta, use **Visualizar como jogador**.
+
+A [migração de símbolos](supabase/migrations/20261230014512_mural_simbolos_progressivos.sql) mantém os desenhos completos em tabelas privadas e verifica campanha, mestre, vínculo, versão e público. O relógio usa uma consulta incremental apenas enquanto há progresso temporal. O cliente pode dispensar trechos já recebidos, mas só o banco calcula até onde o desenho pode ser revelado.
+
 ## Navegar e organizar
 
 Abra **Câmera e ferramentas** no canto superior do mural. Ajuste a sensibilidade de 0,5× a 3× no navegador. Use WASD, arraste o fundo ou segure o botão central do mouse. A roda aproxima e afasta a região sob o cursor. No celular, deslize o fundo e use os botões de zoom. Toque ou arraste no **Minimapa** para navegar. **Centralizar evidências** reenquadra as pistas visíveis. **Tela cheia** oculta os menus até sair pelo botão ou com Esc.

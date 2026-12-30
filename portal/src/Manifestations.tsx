@@ -2,6 +2,7 @@ import {useEffect,useState,type CSSProperties} from 'react'
 import {type Board,type Save,type Scope,type Apparition,type EventKind} from './muralApi'
 import {Modal} from './UI'
 import {Evidence} from './MuralCanvas'
+import {SymbolShelf} from './SymbolShelf'
 
 const names:Record<EventKind,string>={message:'Mensagem misteriosa',photo:'Fotografia espectral',document:'Documento corrompido',
   symbol:'Símbolo progressivo',static:'Interferência',audio:'Evidência sonora',night:'Escuridão temporária'}
@@ -66,7 +67,8 @@ export function ApparitionLayer({events,board,scope,preview=false,focus,dim,stil
   </div>
 }
 
-export function ManifestPanel({board,scope,save,busy}:{board:Board;scope:Scope;save:Save;busy:boolean}){
+export function ManifestPanel({board,scope,save,busy,at,error}:{board:Board;scope:Scope;save:Save;busy:boolean;at:()=>import('./muralApi').Point|undefined;error:string}){
+  const [classic,temporary]=useState(false)
   const [kind,choose]=useState<EventKind>('message'),[target,aim]=useState(''),[body,type]=useState('')
   const [strength,vary]=useState(55),[duration,time]=useState(20),[personal,limit]=useState(false)
   const [ids,select]=useState<string[]>([]),[preview,open]=useState<Apparition>()
@@ -83,7 +85,7 @@ export function ManifestPanel({board,scope,save,busy}:{board:Board;scope:Scope;s
     const timer=window.setTimeout(()=>open(undefined),Math.max(0,preview.remaining-Date.now()))
     return ()=>window.clearTimeout(timer)
   },[preview])
-  return <div className="case-console">
+  return <div className="case-console" data-still={preference('still')} data-dim={preference('dim')}>
     <details className="studio-fold">
       <summary>Iluminação ambiente</summary>
       <label>Escurecimento · {level}%<input type="range" min="0" max="65" value={level} onChange={e=>adjust(e.target.valueAsNumber)}/></label>
@@ -94,9 +96,14 @@ export function ManifestPanel({board,scope,save,busy}:{board:Board;scope:Scope;s
       {active.map(e=><article key={e.id}><span>{names[e.kind]}<small>{e.recipients?.length?e.recipients.map(id=>board.players.find(p=>p.id===id)?.name).filter(Boolean).join(', '):'Todos com acesso'} · {e.duration}s</small></span>
         <button disabled={busy} onClick={()=>void save('dismiss',{id:e.id})}>Encerrar</button></article>)}
     </section>}
-    <label>Manifestação<select value={kind} onChange={e=>{choose(e.target.value as EventKind);aim('')}}>
+    <label>Manifestação<select value={kind} onChange={e=>{choose(e.target.value as EventKind);aim('');temporary(false)}}>
       {Object.entries(names).map(([key,name])=><option key={key} value={key}>{name}</option>)}
     </select></label>
+    {kind==='symbol'&&<>
+      <SymbolShelf board={board} scope={scope} save={save} busy={busy} at={at} error={error}/>
+      <button aria-expanded={classic} onClick={()=>temporary(!classic)}>{classic?'Fechar símbolo temporário':'Símbolo temporário clássico'}</button>
+    </>}
+    {(kind!=='symbol'||classic)&&<>
     {needs&&<>
       <label>Evidência<select value={target} onChange={e=>aim(e.target.value)}>
         <option value="">Escolha uma pista</option>{allowed.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}
@@ -115,6 +122,7 @@ export function ManifestPanel({board,scope,save,busy}:{board:Board;scope:Scope;s
     {!board.published&&<small>Publique o mural para transmitir. A prévia fica só nesta tela.</small>}
     <button className="primary" disabled={busy||!board.published||!ready||personal&&!recipients.length||active.length>=6}
       onClick={()=>void save('manifest',data)}>{personal?'Enviar aos selecionados':'Transmitir a todos com acesso'}</button>
+    </>}
     {preview&&<Modal title="Prévia privada" close={()=>open(undefined)}>
       <div className="haunt-preview"><ApparitionLayer events={[preview]} board={board} scope={scope} preview dim={preference('dim')} still={preference('still')}/></div>
     </Modal>}

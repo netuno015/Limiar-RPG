@@ -129,6 +129,8 @@ export type Database = {
       campaign_play: Rpc<import('./CampaignPlay').PlayRequest, import('./CampaignPlay').PlayReply>
       campaign_agent_status: Rpc<{ p_id: string }, AgentStatus[]>
       mural_read: Rpc<import('./muralApi').Scope, import('./muralApi').Board | import('./muralApi').Listing>
+      mural_glyphs: Rpc<{p_campaign:string},import('./sigilModel').Library>
+      mural_symbols: Rpc<import('./muralApi').Scope & {p_seen:Record<string,number>},import('./sigilModel').Frame>
       mural_pulse: Rpc<{p_campaign:string;p_board:string;p_x:number|null;p_y:number|null},(import('./muralApi').Point & import('./muralApi').Person)[]>
       mural_surface: Rpc<{p_campaign:string;p_model:import('./muralApi').SurfaceModel;p_revision:number},import('./muralApi').Surface>
       mural_workspace: Rpc<import('./investigationApi').Request, import('./investigationApi').Response>

@@ -1,0 +1,80 @@
+/* Símbolos fixados no espaço de investigação. A arte não intercepta as pistas. */
+.sigil-placed{position:absolute;z-index:102;pointer-events:none;user-select:none}
+.sigil-art{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 0 var(--radiance) currentColor)}
+.sigil-art[data-ink=dark]{filter:drop-shadow(0 0 1.6px #f9efff) drop-shadow(0 0 var(--radiance) #d8d0ebae)}
+.mural-window button.sigil-grip{border-radius:50%;width:34px;height:34px;min-height:0;position:absolute;left:50%;top:50%;translate:-50% -50%;font-size:20px;padding:0;opacity:.45;pointer-events:auto;cursor:grab;background:#171223aa;touch-action:none;border:1px solid #e6d7ff88;color:#fff}
+.mural-window button.sigil-grip:is(:hover,:focus-visible,:active){opacity:1;background:#322443;cursor:grabbing}
+.sigil-body{transform-origin:160px 160px}
+.sigil-motes>g>g{transform-origin:0 0}
+.sigil-art[data-effect=blood] .sigil-body{animation:sigil-beat var(--period) ease-in-out infinite}
+.sigil-art[data-effect=blood] .sigil-motes>g>g{animation:sigil-drip calc(1.3 * var(--period)) infinite}
+.sigil-art[data-effect=death] .sigil-body{animation:sigil-spiral calc(2 * var(--period)) infinite}
+.sigil-art[data-effect=death] .sigil-motes>g>g{animation:sigil-orbit var(--period) ease-in-out infinite}
+.sigil-art[data-effect=energy] .sigil-body{animation:sigil-distort var(--period) steps(2) infinite}
+.sigil-art[data-effect=energy] .sigil-motes>g>g{animation:sigil-spark calc(1.2 * var(--period)) infinite}
+.sigil-art[data-effect=knowledge] .sigil-motes>g>g{filter:drop-shadow(0 0 6px #ffcc50);animation:sigil-rune calc(1.5 * var(--period)) infinite}
+.sigil-art[data-effect=fear] .sigil-body{animation:sigil-fade calc(2 * var(--period)) infinite}
+.sigil-art[data-effect=fear] .sigil-motes{filter:blur(11px);opacity:.45}
+.sigil-art[data-effect=fear] .sigil-motes>g>g{animation:sigil-mist calc(2 * var(--period)) ease-in-out infinite alternate}
+@keyframes sigil-beat{0%,44%,100%{transform:scale(1)}16%,32%{transform:scale(1.027,.994)}25%{transform:scale(.993,1.008)}}
+@keyframes sigil-drip{0%,80%,100%{transform:scaleY(0);opacity:0}20%{opacity:.9}63%{transform:scaleY(1.8);opacity:.5}}
+@keyframes sigil-spiral{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(3deg) scale(.97,1.04)}}
+@keyframes sigil-orbit{0%,100%{opacity:0;transform:rotate(0) translateX(4px)}50%{opacity:1;transform:rotate(220deg) translateX(23px)}90%{transform:rotate(350deg) translateX(38px)}}
+@keyframes sigil-distort{0%,69%,86%,100%{transform:none}74%{transform:translate(-4px,2px) skewX(-2deg)}80%{transform:translate(3px,-1px)}}
+@keyframes sigil-spark{0%,65%,100%{opacity:0}75%{opacity:1;transform:scale(.9)}90%{opacity:0;transform:translate(8px,-20px) scale(1.1)}}
+@keyframes sigil-rune{0%,100%{opacity:0;transform:translateY(0)}35%{opacity:1}68%{opacity:.9;transform:translate(13px,-36px) rotate(30deg)}}
+@keyframes sigil-fade{0%,68%,92%,100%{opacity:1}79%{opacity:.14;transform:skewY(2deg)}}
+@keyframes sigil-mist{from{transform:translate(-12px,8px) scale(1.25)}to{transform:translate(22px,-8px) scale(1.65)}}
+[data-still=true] .sigil-art *,[data-dim=true] .sigil-art *{animation:none!important}
+[data-still=true] .sigil-motes,[data-dim=true] .sigil-motes{display:none}
+[data-dim=true] .sigil-art{filter:brightness(.73) drop-shadow(0 0 2px #baaadc88)}
+@media(prefers-reduced-motion:reduce){
+  .sigil-art *{animation:none!important}
+  .sigil-motes{display:none}
+}
+
+.sigil-shelf,.sigil-card,.sigil-preview,.sigil-settings,.sigil-settings section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.sigil-card,.sigil-settings section{background:#211e2d;border:1px solid #ffffff1f;border-radius:14px;padding:14px;gap:10px}
+.sigil-card>div:first-child{display:grid;align-items:center;gap:10px;grid-template-columns:46px 1fr auto}
+.sigil-card .sigil-art{height:46px;background:#151320;border-radius:8px}
+.sigil-card small{display:block}
+.sigil-card strong{color:#dac0ff;font-variant-numeric:tabular-nums}
+.sigil-card progress{width:100%;height:5px;border:0;accent-color:#bc96ed}
+.sigil-fields,.sigil-commands,.sigil-progress{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:center}
+.sigil-commands button{padding:7px;white-space:normal}
+.sigil-commands :is(.primary,.sigil-remove){grid-column:1/-1}
+.sigil-commands .sigil-remove{color:#ff98a6;background:none;border-color:transparent}
+dialog.wide[open]:has(.sigil-editor){padding:clamp(14px,2vw,24px);width:min(950px,96vw);background:linear-gradient(135deg,#201a2c,#15141e 50%);border:1px solid #57476f;max-height:95dvh;overscroll-behavior:contain}
+.mural-panel form.sigil-editor{grid-template-columns:minmax(0,4fr) minmax(0,6fr);align-items:start;gap:18px}
+.sigil-preview{position:sticky;top:0}
+.sigil-sheet{background:radial-gradient(circle at center,#39295066,transparent 68%),radial-gradient(#493958 1px,transparent 1px) center / 21px 21px,#11101b;position:relative;border:1px solid #514363;border-radius:16px;display:grid;justify-items:center;align-items:center;min-height:200px;isolation:isolate;overflow:hidden;padding:14px}
+.sigil-sheet:before,.sigil-sheet:after{position:absolute;content:"";width:66%;aspect-ratio:1;border-radius:50%;border:1px solid #d4b3ff22;z-index:-1}
+.sigil-sheet:after{width:48%;border-style:dashed}
+.sigil-sheet>div{height:clamp(160px,32dvh,276px);width:100%}
+.sigil-sheet b{font-size:.95rem;letter-spacing:.04em;color:#ead9ff}
+.sigil-sheet small{text-transform:uppercase;font-size:.71rem;letter-spacing:.15em;color:#c2b0d8}
+.sigil-progress{grid-template-columns:minmax(0,1fr) 80px}
+.sigil-settings h3{font-size:1rem;margin:0;color:#eee3ff}
+.sigil-settings input[type=color]{height:42px;padding:4px}
+.sigil-settings input[type=file]{font-size:.85rem;padding:8px}
+.sigil-settings input::file-selector-button{border:none;border-radius:6px;background:#4d3a67;color:white;padding:8px 10px;margin-right:8px;cursor:pointer}
+.sigil-settings .studio-fold{max-height:240px;overflow:auto;overflow-wrap:anywhere}
+.sigil-settings :is(label,section,div){min-width:0}
+.sigil-editor .sigil-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.sigil-editor .sigil-picker button{display:grid;justify-items:center;grid-template-columns:minmax(0,1fr);align-content:start;white-space:normal;overflow-wrap:anywhere;background:#16141f;border:1px solid #4b4358;border-radius:10px;font-size:clamp(.69rem,1.15vw,.82rem);padding:7px 2px;gap:3px;line-height:1.2}
+.sigil-editor .sigil-picker button[aria-pressed=true]{background:#35264b;box-shadow:inset 0 0 0 1px #ca9cff;border-color:#ca9cff;color:#fff}
+.sigil-picker .sigil-art{width:100%;height:62px;max-width:75px}
+.sigil-editor .sigil-picker:not(.sigil-parts){grid-template-columns:1fr .9fr 1fr 1.5fr .9fr}
+.sigil-parts .sigil-art{height:44px}
+.sigil-editor footer{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;align-items:center;position:sticky;bottom:-1px;z-index:1;padding:12px 0 5px;border-top:1px solid #ffffff25;background:#16151f;flex-wrap:wrap}
+.sigil-editor [role=alert]{color:#ffa4af;flex:1 1 100%}
+.sigil-editor footer button{min-height:44px}
+@media(max-width:800px),(max-height:630px){
+  .mural-panel form.sigil-editor{grid-template-columns:minmax(0,1fr);gap:14px}
+  .sigil-preview{position:static}
+  .sigil-sheet>div{height:160px}
+  .sigil-editor .sigil-picker:not(.sigil-parts){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sigil-editor .sigil-picker button{font-size:.8rem}
+  .sigil-settings section{padding:11px}
+  .sigil-editor footer{justify-content:space-between}
+}

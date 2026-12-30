@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from 'react'
 import { MiniMap, useCamera } from './MuralCamera'
+import { SigilLayer } from './SigilLayer'
 import { ApparitionLayer,useActive,usePreference } from './Manifestations'
 import { LivePointers } from './LivePointers'
 import { stamps } from './CaseFiles'
@@ -148,7 +149,7 @@ function dimensions(item:Clue,ratios:Record<string,number>){
   const r=ratios[item.file_id!]||1
   return {width:item.image.size*Math.min(1,r),height:item.image.size*Math.min(1,1/r)}
 }
-function bounds(items:Clue[],ratios:Record<string,number>){
+function bounds(items:Clue[],ratios:Record<string,number>,sigils:Board['sigils']=[]){
   const boxes=items.map(item=>{
     const {width,height}=dimensions(item,ratios)
     const angle=(item.image?.free?item.image.angle:item.angle||0)*Math.PI/180
@@ -156,6 +157,10 @@ function bounds(items:Clue[],ratios:Record<string,number>){
     const c=Math.abs(Math.cos(angle))*f,s=Math.abs(Math.sin(angle))*f
     return {...center(item),dx:(c*width+s*height)/2,dy:(s*width+c*height)/2}
   })
+  for(const s of sigils){
+    const a=s.angle*Math.PI/180,d=s.size*(Math.abs(Math.sin(a))+Math.abs(Math.cos(a)))/2
+    boxes.push({x:s.x,y:s.y,dx:d,dy:d})
+  }
   const left=Math.min(...boxes.map(c=>c.x-c.dx)),top=Math.min(...boxes.map(c=>c.y-c.dy))
   const width=Math.max(...boxes.map(c=>c.x+c.dx))-left,height=Math.max(...boxes.map(c=>c.y+c.dy))-top
   return {width,height,x:left+width/2,y:top+height/2}
@@ -172,6 +177,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   const [ratios,measure]=useState<Record<string,number>>({})
   const [zoom,scale]=useState(1), [enlarge,expand]=useState('')
   const active=board.clues.filter(c=>c.visibility!=='archived')
+  const sigils=board.sigils?.filter(s=>s.percent>0&&s.opacity>0)||[]
   const favorites=new Set(contributions.filter(i=>i.kind==='favorite').map(i=>i.refs[0]))
   const [map,toggleMap]=useState(false),[options,toggle]=useState(false)
   const [multi,pickMany]=useState(false),[picked,pick]=useState<string[]>([])
@@ -255,16 +261,17 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
   }
   function fit(){
     const box=viewport.current
-    if(!box || !active.length)return
+    if(!box || !active.length&&!sigils.length)return
     camera.halt()
-    const {width,height,x,y}=bounds(active,ratios)
+    const {width,height,x,y}=bounds(active,ratios,sigils)
     const z=Math.max(.0001,Math.min(1,(box.clientWidth-40)/width,(box.clientHeight-96)/height))
     camera.frame({x,y},z)
   }
   // O espectador acompanha o enquadramento até navegar por conta própria.
   const signature=active.map(c=>[c.id,c.x,c.y,c.scale,c.angle,c.image?.revision,ratios[c.file_id!]].join(',')).join('|')
+    +'#'+sigils.map(s=>[s.id,s.x,s.y,s.size,s.angle].join(',')).join('|')
   useEffect(()=>{
-    if(!active.length){follow.current=true;return}
+    if(!active.length&&!sigils.length){follow.current=true;return}
     if(follow.current && !selected && !focus)fit()
   },[signature,selected,focus])
   useEffect(()=>{
@@ -432,6 +439,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
               {!loose && <strong>{(item.sealed||item.fixed)&&<Icon name="lock"/>}{favorites.has(item.id)&&<span aria-label="Favorita">★ </span>}{item.title}</strong>}
             </button>
           })}
+          <SigilLayer items={sigils} zoom={zoom} save={save} enabled={board.master&&!busy&&!lamp&&!pen&&!multi}/>
           <svg className="studio-ink" aria-hidden="true" width="4100" height="2900" style={{overflow:'visible'}}>
             {board.drawings?.map(line=><polyline key={line.id} stroke={line.color} strokeWidth={line.weight} points={line.points.join(' ')}/>)}
             <path ref={traceRef} stroke={color} strokeWidth={weight}/>
@@ -445,7 +453,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
     {lamp&&<Beam target={viewport} radius={focusSize.radius}/>}
     <ApparitionLayer events={events} board={board} scope={scope} dim={dim} still={still}
       dismiss={id=>dismiss(old=>[...old.slice(-5),id])} focus={id=>{const c=active.find(c=>c.id===id);if(c)jump(center(c))}}/>
-    {!active.length&&!pen&&!board.drawings?.length&&!events.length && <div className="mural-blank"><Icon name="thread"/>
+    {!active.length&&!sigils.length&&!pen&&!board.drawings?.length&&!events.length && <div className="mural-blank"><Icon name="thread"/>
       <h3>{board.master?'Comece com uma pista':'Nenhuma pista revelada'}</h3>
       <p>{board.master?'Arraste as evidências pelo mural e ligue as que têm algo em comum.':'As próximas descobertas aparecerão aqui durante a sessão.'}</p>
       {board.master && <button onClick={add}>Adicionar pista</button>}</div>}
@@ -499,7 +507,7 @@ export function MuralCanvas({board,scope,selected,choose,save,busy,add,focus,ful
         </>}
       </div>}
     </div>}
-    {map&&!full&&<MiniMap viewport={viewport} origin={camera.origin} zoom={zoom} items={active} wires={board.threads} go={jump}/>}
+    {map&&!full&&<MiniMap viewport={viewport} origin={camera.origin} zoom={zoom} items={active} sigils={sigils} wires={board.threads} go={jump}/>}
     <div className="mural-zoom">
       <button aria-label="Reduzir mural" onClick={()=>camera.changeZoom(-Math.min(.2,zoom*.45))}><Icon name="minus"/></button>
       <button onClick={()=>camera.changeZoom(1-zoom)} aria-label="Tamanho original">{zoom<.01?(zoom*100).toFixed(2):Math.round(zoom*100)}%</button>

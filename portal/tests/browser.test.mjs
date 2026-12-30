@@ -1,5 +1,6 @@
 import visualPath from '../../tests/visual-temp.cjs'
 import { liveInvestigation,largeInvestigation } from './liveBoard.browser.mjs'
+import { progressiveSymbols } from './symbols.browser.mjs'
 import assert from 'node:assert/strict'
 import { before, after, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
@@ -1512,9 +1513,10 @@ async function muralSession(t){
       if(failRead===uid&&command==='mural_read'&&p_board){failRead=null;throw new Error('mural_offline')}
       assert.equal(body.p_campaign,campaignId)
       const params=command==='mural_pulse'?[p_board,body.p_x,body.p_y]:command==='mural_surface'?[body.p_model,body.p_revision]:
-        command==='mural_read'||command==='mural_light'?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
+        command==='mural_glyphs'?[]:command==='mural_symbols'?[p_board,p_viewer,body.p_seen]:
+        ['mural_read','mural_light'].includes(command)?[p_board,p_viewer]:command==='mural_file'?[p_board,p_clue,p_viewer]:
         command==='mural_workspace'?[p_board,p_action,p_data]:[p_board,p_version,p_action,p_data]
-      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace','mural_surface','mural_pulse'].includes(command))
+      assert.ok(['mural_read','mural_light','mural_file','mural_write','mural_workspace','mural_surface','mural_pulse','mural_glyphs','mural_symbols'].includes(command))
       const result=(await env.rpc(command,env.campaign,...params))[command]
       if(delayed && p_action==='clue'){
         delayed=false
@@ -1543,6 +1545,7 @@ async function muralSession(t){
 }
 
 test('investigação viva sincroniza dossiês, desenhos, eventos privados, retomada e cursores',async t=>liveInvestigation(await muralSession(t)))
+test('símbolos progressivos no mural do mestre e do jogador',async t=>progressiveSymbols(await muralSession(t)))
 test('mural com 150 pistas navega além da origem e libera recursos ao fechar',async t=>largeInvestigation(await muralSession(t)))
 
 test('jogadores investigam em duas sessões, debatem e apresentam sem expor o caderno',async t=>{

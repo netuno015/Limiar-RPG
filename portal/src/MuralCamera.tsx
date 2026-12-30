@@ -139,11 +139,13 @@ export function useCamera(viewport:View,zoom:number,scale:(z:number)=>void,follo
   return {sensitivity,configure,down,move,up,changeZoom,halt,origin,centerOn,location,frame}
 }
 
-export function MiniMap({viewport,zoom,items,wires,go,origin}:{viewport:View;zoom:number;items:Clue[];wires:Thread[];go:(p:Point)=>void;origin:RefObject<Point>}){
+export function MiniMap({viewport,zoom,items,wires,go,origin,sigils}:{viewport:View;zoom:number;items:Clue[];wires:Thread[];go:(p:Point)=>void;origin:RefObject<Point>;sigils:import('./sigilModel').Sigil[]}){
   const box=useRef<SVGRectElement>(null)
   const pins=new Map(items.map(c=>[c.id,c]))
-  const x=Math.min(0,...items.map(c=>c.x))-100,y=Math.min(0,...items.map(c=>c.y))-100
-  const w=Math.max(3900,...items.map(c=>c.x+240))+100-x,h=Math.max(2700,...items.map(c=>c.y+200))+100-y
+  const x=Math.min(0,...items.map(c=>c.x),...sigils.map(s=>s.x-s.size/2))-100
+  const y=Math.min(0,...items.map(c=>c.y),...sigils.map(s=>s.y-s.size/2))-100
+  const w=Math.max(3900,...items.map(c=>c.x+240),...sigils.map(s=>s.x+s.size/2))+100-x
+  const h=Math.max(2700,...items.map(c=>c.y+200),...sigils.map(s=>s.y+s.size/2))+100-y
   useLayoutEffect(()=>{
     const el=viewport.current!,rect=box.current!
     let frame=0
@@ -170,6 +172,7 @@ export function MiniMap({viewport,zoom,items,wires,go,origin}:{viewport:View;zoo
       return a&&b?<line key={a.id+b.id} x1={a.x+110} y1={a.y+90} x2={b.x+110} y2={b.y+90} stroke={t.color} strokeWidth={30}/>:null
     })}
     {items.map(c=><rect key={c.id} x={c.x} y={c.y} width={220} height={180} rx={35} fill={c.visibility==='secret'?'#da948a':'#e6dbff'}/>)}
+    {sigils.map(s=><circle key={s.id} cx={s.x} cy={s.y} r={s.size*.4} stroke="#e9dbff" strokeWidth="14" fill={s.color}/>)}
     <rect ref={box} fill="#ad86ff25" stroke="#c3aaff" strokeWidth="40"/>
   </svg>
 }
