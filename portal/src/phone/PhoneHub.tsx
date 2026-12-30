@@ -4,11 +4,13 @@ import {supabase} from '../supabase'
 import {useUser} from '../auth'
 import {call,effects,hm,peerName,reason,stamp,type Device,type Model,type State} from './api'
 import {Home,names,PIcon} from './Home'
-import {Calculator,Camera,Clock,Library,Notes,Settings,Vault} from './Tools'
+import {Calculator,Camera,Clock,Library,Notes,Pattern,Settings,Vault} from './Tools'
 import {Attachment,useFile} from './media'
 import {Chat,Contacts} from './Communicate'
 import {useDevice} from './useDevice'
 import {useVoice} from './Voice'
+import {Scene} from './os/Scene'
+import {Player} from './os/Player'
 
 class PhoneBoundary extends Component<{children:ReactNode},{failed:boolean}>{
  state={failed:false}
@@ -99,7 +101,7 @@ type Props={device:Device;devices:Device[];root:Element;revision:number;open:boo
 
 function Session({device,devices,root,revision,open,show,pick}:Props){
  const {run,state,now,offline,refresh,error,report,send,count,discard}=useDevice(device,revision,open)
- const [app,go]=useState(''),[room,choose]=useState(''),[pin,key]=useState(''),[alarm,warn]=useState('')
+ const [selectedApp,go]=useState(''),[room,choose]=useState(''),[pin,key]=useState(''),[alarm,warn]=useState('')
  const [closing,fade]=useState(false),[switching,switcher]=useState(false)
  const {enable,sound}=useSound()
  const s=state&&!state.locked?state:undefined
@@ -111,13 +113,19 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
    return e&&(now-Date.parse(e.starts))%(e.frequency*1000)<Math.min(950,250+e.intensity*7)?e:undefined
  }
  const wall=active('wall'),clock=active('clock'),boot=pulse('boot'),fault=pulse('fault')
- const settings=s?.settings||{}
+ const prefs=s?.preferences
+ const settings={...s?.settings,quiet:s?.settings.quiet||prefs?.quiet,still:s?.settings.still||prefs?.economy}
+ const layers=(s?.scene?.layers||[]).map(l=>({...l,elapsed:l.elapsed+(l.paused?0:Math.max(0,now-Date.parse(s!.scene!.server)))})).filter(l=>l.elapsed<l.duration*1000)
+ const inverse=layers.find(l=>l.kind==='clock'||l.kind==='spiral')
+ const invade=layers.filter(l=>l.kind==='invade').at(-1)
+ const app=invade?(invade.app==='limiar'?'os:mission':invade.app):selectedApp
+ const broken=(s?.config?.integrity??100)<50||layers.some(l=>l.kind==='shatter')
  const wallpaper=useFile(run,wall?.file_id||(!wall?settings.wallFile:undefined))
- const time=new Date(now+((state?.offset||0)+(clock?Math.floor((now-Date.parse(clock.starts))/1000/clock.frequency)*clock.intensity:0))*60000)
+ const time=new Date(now-(inverse?inverse.elapsed*300:0)+((state?.offset||0)+(clock?Math.floor((now-Date.parse(clock.starts))/1000/clock.frequency)*clock.intensity:0))*60000)
  const unread=(s?.rooms||[]).reduce((n,r)=>n+r.unread,0)
  const phantom=events.find(e=>e.kind==='phantom'&&!e.seen)
  const incoming=current&&!current.outgoing&&!current.answered
- const badge=unread+events.filter(e=>!e.seen).length+(incoming?1:0)+(alarm?1:0)+(state?.notice?1:0)
+ const badge=unread+events.filter(e=>!e.seen).length+(incoming?1:0)+(alarm?1:0)+(state?.notice?1:0)+layers.length
  const last=useRef(0),alarmKey=useRef(''),pulseKey=useRef(''),rang=useRef(0)
  useEffect(()=>{
    if(!s)return
@@ -174,11 +182,12 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
   {createPortal(<div className="ph-root" data-theme={settings.theme} data-still={settings.still||false} data-wall={wall?'ember':settings.wall} data-icons={settings.icons} style={style}
     onPointerDown={enable} onKeyDown={e=>{if(e.key==='Escape'&&open){e.stopPropagation();e.preventDefault();close()}}}>
     {!open&&<Launcher open={()=>{show(true);refresh()}} badge={badge} ringer={minimizedLabel}/>}
-    <section aria-label="Smartphone virtual" className="ph-device" hidden={!open} data-closing={closing} data-glitch={!!glitch} data-pulse={!!flare}>
+    <section aria-label="Smartphone virtual" className="ph-device" hidden={!open} data-closing={closing} data-glitch={!!glitch} data-pulse={!!flare}
+      data-model={prefs?.model} data-animated={prefs?.animated&&!settings.still&&open} style={{borderColor:prefs?.color}}>
      <header className="ph-status">
        <button onClick={()=>switcher(!switching)} title="Trocar linha" aria-label="Trocar linha">{hm(time)} ▾</button>
        <button onClick={()=>enter('alerts')} disabled={busy} aria-label="Avisos">{badge||''} <PIcon id="alerts"/></button>
-       <span>{state?.signal?'▂▄▆':'Sem sinal'} · {state?.battery??'–'}%</span>
+       <span>{state?.signal?'▂▄▆'.slice(0,Math.ceil((s?.config?.strength??100)*.03)):prefs?.airplane?'Modo avião':'Sem sinal'} · {state?.battery??'–'}%</span>
        <button onClick={()=>close()} aria-label="Minimizar celular">−</button>
        <button onClick={()=>close(true)} aria-label="Fechar celular">×</button>
      </header>
@@ -192,11 +201,12 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
         <form onSubmit={async e=>{e.preventDefault();await run('unlock',{pin});key('')}}>
          {state.notice&&<small>Há novas notificações.</small>}
          <label>PIN do aparelho<input type="password" autoComplete="off" inputMode="numeric" value={pin} onChange={e=>key(e.target.value.replace(/\D/g,'').slice(0,8))}/></label>
+         <Pattern value={pin} change={key}/>
          <button disabled={pin.length<4}>Desbloquear</button>
         </form>}</div>:
        <>
          <div className="ph-top"><button aria-label="Início do celular" onClick={()=>enter('')}>{app?'‹ Início':device.number}</button>
-           <b>{names[app]||s.apps.find(x=>x.id===app)?.title||device.label}</b>
+           <b>{app.startsWith('os')?'Limiar OS':names[app]||s.apps.find(x=>x.id===app)?.title||device.label}</b>
          </div>
          {(alarm||incoming||voice.phase||current||phantom)&&<div className="ph-ringing">
           {alarm&&<button onClick={()=>warn('')}>{alarm} · dispensar</button>}
@@ -209,10 +219,14 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
            </div></>}
          </div>}
          {events.some(e=>!e.seen&&e.kind!=='phantom')&&app!=='alerts'&&<button className="ph-warning" onClick={()=>enter('alerts')}>Nova notificação · abrir</button>}
-         <div key={app} className={'ph-body'+(app?' ph-inside':'')}>
-          {!app?<Home model={{...m,state:{...s,events}}} go={enter} badge={badge}/>:
+         {[...new Set([selectedApp,app])].map((view,i,stack)=>{
+          const app=view
+          return <div key={app} hidden={i<stack.length-1} className={'ph-body'+(app?' ph-inside':'')}>
+          {s.config?.blocked?.includes(app)?<small>Aplicativo bloqueado pelo mestre.</small>:
+           app.startsWith('os')&&!device.npc?<Player model={m} start={app.slice(3)}/>:
+           !app?<Home model={{...m,state:{...s,events}}} go={enter} badge={badge}/>:
            app==='messages'?<Chat key={room} model={m} room={room} choose={choose} chat={chat} visible={open} pending={count} send={send}/>:
-           app==='contacts'||app==='calls'?<Contacts model={m} mode={app} chat={chat}/>:
+           app==='contacts'||app==='calls'?<>{layers.filter(l=>l.kind==='contact').map(l=><article key={l.run+l.stage} className="ph-box">{l.sender} · {l.text}</article>)}<Contacts model={m} mode={app} chat={chat}/></>:
            app==='notes'?<Notes model={m}/>:
            app==='settings'?<Settings model={m}/>:
            app==='calculator'?<Calculator/>:
@@ -227,8 +241,11 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
               <Attachment files={s.files} run={run} id={e.file_id}/>
               {!e.seen&&<button onClick={()=>void run('ack',{id:e.id})}>Marcar como lida</button>}
              </article>)}
-           </>:special?<article className="ph-box"><p>{special.body}</p><Attachment run={run} files={s.files} id={special.file_id}/></article>:<Library model={m} app={app}/>}
-         </div>
+           </>:special?<article className="ph-box"><p>{special.body}</p><Attachment run={run} files={s.files} id={special.file_id}/></article>:<>{app==='browser'&&!device.npc&&<button onClick={()=>enter('os:page')}>Sites de investigação</button>}<Library model={m} app={app}/></>}
+         </div>})}
+         {broken&&<div className="os-crack"/>}
+         {open&&layers.length>0&&<Scene layers={layers} number={device.number} run={run} quiet={settings.quiet} still={settings.still}
+           open={a=>enter(a==='limiar'?'os:mission':a)} dismiss={l=>void run('os_dismiss',{run:l.run,stage:l.stage,rev:l.rev})}/>}
          {(boot||fault&&liveApp)&&<div className="ph-interference" role="status">{boot?'Reiniciando…':'Falha temporária no aplicativo'}</div>}
          <button className="ph-homebar" aria-label="Voltar ao início do celular" onClick={()=>enter('')}><i/></button>
        </>}

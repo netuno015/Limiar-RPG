@@ -37,7 +37,7 @@ export function useDevice(device:Device,revision:number,visible:boolean){
       if(next.locked)token.current=''
       set(next);disconnect(false)
       const deadline=Math.min(next.next?Date.parse(next.next):Infinity,next.live?Date.parse(next.live.deadline):Infinity)
-      const retry=next.live?5000:next.locked||visible?30000:90000
+      const retry=Math.min(next.live?5000:next.locked||visible?30000:55000,next.scene?.next??Infinity)
       timer=window.setTimeout(refresh,Math.max(250,Math.min(retry,deadline-Date.parse(next.server)+80)))
       if(!next.locked&&next.signal){
         for(const r of next.rooms.filter(r=>r.pending))void run('delivered',{room:r.id},true)
@@ -50,6 +50,15 @@ export function useDevice(device:Device,revision:number,visible:boolean){
     })
     return ()=>{controller.abort();clearTimeout(timer)}
  },[id,campaign,revision,serial,visible,refresh,run])
+ useEffect(()=>{
+   if(!device.agent||state?.locked)return
+   const onCast=(event:Event)=>{
+     const detail=(event as CustomEvent<{agent:string;id:string}>).detail
+     if(detail?.agent===device.agent)void run('os_ritual',{id:detail.id})
+   }
+   window.addEventListener('limiar-os-ritual',onCast)
+   return ()=>window.removeEventListener('limiar-os-ritual',onCast)
+ },[device.agent,state?.locked,run])
  const flush=useCallback(async()=>{
    if(sending.current||!pending.current.length||!navigator.onLine||!state?.signal||state.locked)return
    sending.current=true

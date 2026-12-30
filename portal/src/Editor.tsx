@@ -379,6 +379,7 @@ function Workspace({
         </div>
       )}
       <iframe
+        data-os-agent={delegated?'':current?.id}
         src={editorUrl}
         title={current ? 'Ficha completa' : 'Criação de agente'}
         onLoad={(e) => open(e.currentTarget)}

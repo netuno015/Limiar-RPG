@@ -3,9 +3,9 @@ import {allowed,attachmentBlob} from '../muralApi'
 import type {FileInfo,Run} from './api'
 
 const formats=[...allowed.document,...allowed.audio,'video/mp4','video/webm']
-export async function encode(blob:Blob,name:string){
+export async function encode(blob:Blob,name:string,narrative=false){
   const mime=blob.type.split(';')[0]!.replace('audio/x-wav','audio/wav').replace('audio/x-m4a','audio/mp4')
-  if(!formats.includes(mime)||blob.size<12||blob.size>4194304)throw new Error('phone_file')
+  if(!(formats.includes(mime)||narrative&&['image/gif','text/plain'].includes(mime))||blob.size<(mime==='text/plain'?1:12)||blob.size>4194304)throw new Error('phone_file')
   if(mime.startsWith('image/')){
     const image=new Image(),url=URL.createObjectURL(blob)
     try{image.src=url;await image.decode();if(image.naturalHeight*image.naturalWidth>24000000)throw new Error('phone_file')}

@@ -1309,10 +1309,17 @@
     const send = session && liveSubmission(window.LimiarMesa.sheetPath(session, 'actions'), session.ownerToken);
     catalog.castPreview(editorHost, agent, ritual, version, (confirmed) => {
       const spell = rituals.cast(agent, ritual, version, rules, confirmed);
+      const emitCast = () => {
+        const owner = window.frameElement?.dataset?.osAgent;
+        if (owner) {
+          window.parent.dispatchEvent(new CustomEvent('limiar-os-ritual', { detail: { agent: owner, id: ritual.id } }));
+        }
+      };
       if (!session || !apiClient.available) {
         const outcome = rules.resolveAction(agent, spell);
         if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', ritual: !!outcome.ritual, amount: outcome.cost, name: outcome.label });
         showActionResult(outcome, { kind: 'cast', value });
+        emitCast();
         return;
       }
       submitLive(async () => {
@@ -1325,6 +1332,7 @@
       }, (result, stillOpen) => {
         updatePlayer(agent.id, result);
         if (stillOpen && character === agent) showActionResult(result.outcome, { kind: 'cast', value });
+        emitCast();
       });
     });
   }

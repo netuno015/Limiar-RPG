@@ -15,7 +15,7 @@ export function Vault({model:m,app}:{model:Model;app:string}){
      {f.id===open&&<>
        <Media run={m.run} file={f}/>
        <Evidence model={m} source={{file:f.id}}/>
-       {f.own&&<button onClick={()=>{if(confirm('Excluir o arquivo do celular?'))void m.run('remove',{file:f.id})}}>Excluir arquivo</button>}
+       {f.own&&<button onClick={()=>{if(confirm(m.device.npc?'Excluir o arquivo do celular?':'Mover o arquivo para a lixeira?'))void (m.device.npc?m.run('remove',{file:f.id}):m.run('os_bin',{id:f.id}))}}>Excluir arquivo</button>}
      </>}
    </article>)}
    {app==='files'&&m.state.evidence.length>0&&<>
@@ -182,6 +182,13 @@ export function Clock({model:m}:{model:Model}){
  </>
 }
 
+export function Pattern({value,change}:{value:string;change:(s:string)=>void}){
+ return <details><summary>Usar padrão de pontos</summary>
+  <div className="os-pattern">{Array.from('123456789',n=><button type="button" key={n} disabled={value.length>=8||value.includes(n)} aria-label={'Ponto '+n}
+    onClick={()=>change(value+n)}>{value.includes(n)?value.indexOf(n)+1:'•'}</button>)}</div>
+  <button type="button" onClick={()=>change('')}>Limpar padrão</button>
+ </details>
+}
 export function Settings({model:m}:{model:Model}){
  const cfg=m.state.settings
  const [pin,key]=useState('')
@@ -202,6 +209,7 @@ export function Settings({model:m}:{model:Model}){
   {!m.device.npc&&<form className="ph-box" onSubmit={e=>{e.preventDefault();if(/^\d{4,8}$/.test(pin))void m.run('pin',{pin})}}>
     <label>PIN virtual de 4 a 8 dígitos<input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={e=>key(e.target.value.replace(/\D/g,'').slice(0,8))}/></label>
     <small>Use um código fictício. Guarde-o para reabrir o aparelho.</small>
+    <Pattern value={pin} change={key}/>
     <button disabled={pin.length<4}>Definir PIN e bloquear</button>
     {m.state.pinned&&<button type="button" onClick={()=>void m.run('pin',{pin:''})}>Remover PIN</button>}
   </form>}

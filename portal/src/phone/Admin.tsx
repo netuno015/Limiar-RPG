@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
 import {call,effects,focusPhone,reason,stamp,type Fields,type Management,type EventKind} from './api'
 import './phone.css'
+import {Console} from './os/Console'
 
 const kinds=Object.keys(effects) as EventKind[]
 export function Admin({campaign}:{campaign:string}){
@@ -46,6 +47,7 @@ export function Admin({campaign}:{campaign:string}){
    <div className="row"><div><small>Central do mestre</small><h2>Gerenciamento de Dispositivos</h2></div>
      <button disabled={busy} onClick={()=>void refresh()}>Atualizar</button></div>
    {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+   <Console campaign={campaign} base={data} targets={targets}>
    <section className="card stack">
     <h3>Linhas dos personagens</h3>
     <div className="actions">
@@ -109,5 +111,6 @@ export function Admin({campaign}:{campaign:string}){
        <button disabled={busy} onClick={()=>void run('unsend',{message:m.id})}>Cancelar envio</button></div>)}
     </section>
    </div>
+   </Console>
  </section>
 }

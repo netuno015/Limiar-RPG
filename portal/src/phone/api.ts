@@ -1,4 +1,5 @@
 import {supabase} from '../supabase'
+import type {Config,Prefs,Scene} from './os/model'
 
 export type Device={id:string;label:string;number:string;npc:boolean;agent:string|null;campaign:string;campaignName:string}
 export type Peer=Pick<Device,'id'|'label'|'number'|'npc'>
@@ -17,7 +18,7 @@ export type Line={id:string;peer?:string;outgoing:boolean;answered?:string;deadl
 export type Settings={wall?:string;wallFile?:string;theme?:string;icons?:string;tone?:string;quiet?:boolean;still?:boolean
   alarm?:string;timer?:number;elapsed?:number;watch?:number}
 export type Base={locked?:boolean;notice?:boolean;signal:boolean;battery:number;suspended:boolean;pinned:boolean;offset:number;server:string}
-export type State=Base & {settings:Settings;notes:Note[];contacts:Contact[];files:FileInfo[];apps:Content[];installed:string[];
+export type State=Base & {config?:Config;preferences?:Prefs;scene?:Scene;settings:Settings;notes:Note[];contacts:Contact[];files:FileInfo[];apps:Content[];installed:string[];
   rooms:Room[];people:Peer[];events:Manifest[];calls:Line[];live?:Line;next?:string;
   evidence:{id:string;board:string;shared:boolean;source:string;found:string;description:string}[]}
 export type Management={phones:(Peer&Base)[];files:FileInfo[];apps:Content[];events:Manifest[];
@@ -35,7 +36,9 @@ export function peerName(state:State,id?:string){
 }
 export const problems:Record<string,string>={
   phone_denied:'Acesso negado. Confira o vínculo, o destinatário e os bloqueios.',
-  phone_conflict:'A nota mudou em outra sessão. Reabra para conferir a versão atual.',
+  phone_conflict:'O conteúdo mudou em outra sessão. Reabra para conferir a versão atual.',
+  os_locked:'Faltam pistas ou fragmentos para abrir este item.',os_funds:'Recursos insuficientes para confirmar.',
+  mural_invalid:'Confira os limites dos campos.',
   phone_file:'Formato de mídia inválido ou maior que 4 MB.',
   phone_limit:'Limite atingido. Confira o armazenamento ou aguarde antes de tentar novamente.',
   phone_offline:'Sem sinal na campanha.',phone_locked:'Aparelho bloqueado.',phone_used:'Arquivo em uso em uma conversa, evento ou publicação.',

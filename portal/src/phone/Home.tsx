@@ -37,6 +37,11 @@ export function Home({model:m,go,badge}:{model:Model;go:(a:string)=>void;badge:n
     <b>{hm(m.time)}</b>
     <span>{m.time.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</span>
    </button>
+   {!m.device.npc&&<div className="os-shortcuts"><button onClick={()=>go('os')}>Limiar OS</button>
+    <button onClick={()=>go('os:found')}>Aparelhos</button>
+    {s.config?.limiar&&<button onClick={()=>go('os:mission')}>◈ LIMIAR</button>}
+    {s.preferences?.widget&&s.preferences.widget!=='clock'&&s.preferences.widget!=='found'&&<button onClick={()=>go('os:'+s.preferences?.widget)}>{{bank:'Saldo',calendar:'Agenda',weather:'Clima'}[s.preferences.widget]}</button>}
+   </div>}
    <div className="ph-grid">{list.map(tile)}</div>
    <div className="ph-grid ph-dock">{['calls','messages','contacts'].map(tile)}</div>
  </div>
