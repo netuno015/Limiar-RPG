@@ -15,12 +15,14 @@ export function useVoice(run:Run,line:Line|undefined,report:(s:string)=>void,dis
  const pc=useRef<RTCPeerConnection|null>(null),media=useRef<MediaStream|null>(null)
  const audio=useRef<HTMLAudioElement>(null),current=useRef(''),generation=useRef(0)
  const [phase,status]=useState(''),[muted,mute]=useState(false),[blocked,unlock]=useState(false)
+ const [held,hold]=useState(false)
  const cleanup=useCallback(()=>{
    ++generation.current
    current.current=''
    if(pc.current){pc.current.onconnectionstatechange=null;pc.current.close();pc.current=null}
    media.current?.getTracks().forEach(t=>t.stop());media.current=null
-   if(audio.current)audio.current.srcObject=null
+   if(audio.current){audio.current.srcObject=null;audio.current.muted=false}
+   hold(false)
    status('');mute(false);unlock(false)
  },[])
  const hangup=useCallback(()=>{
@@ -87,9 +89,15 @@ export function useVoice(run:Run,line:Line|undefined,report:(s:string)=>void,dis
      if(gen===generation.current){cleanup();report('Não foi possível abrir o áudio. Verifique o microfone e a conexão.')}
    }
  }
+ function pause(){
+   if(audio.current)audio.current.muted=!held
+   media.current?.getAudioTracks().forEach(t=>{t.enabled=held&&!muted})
+   hold(!held)
+ }
  function toggle(){
+   if(held)return
    media.current?.getAudioTracks().forEach(t=>{t.enabled=muted})
    mute(!muted)
  }
- return {start,hangup,phase,muted,toggle,audio,blocked,play:()=>void audio.current?.play().then(()=>unlock(false)).catch(()=>report('Ative o áudio no navegador.'))}
+ return {start,hangup,held,pause,phase,muted,toggle,audio,blocked,play:()=>void audio.current?.play().then(()=>unlock(false)).catch(()=>report('Ative o áudio no navegador.'))}
 }

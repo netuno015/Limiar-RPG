@@ -44,7 +44,7 @@ export function useFile(run:Run,id?:string,retry=0){
    let active=true,url=''
    void run<{content:string;mime:string}>('download',{file:id},true).then(data=>{
      if(!active)return
-     if(!data||!formats.includes(data.mime))throw new Error('phone_file')
+     if(!data||![...formats,'text/plain','image/gif'].includes(data.mime))throw new Error('phone_file')
      url=URL.createObjectURL(attachmentBlob(data.content,data.mime))
      set({id,src:url})
    }).catch(()=>{if(active)set({id,src:null})})
@@ -60,7 +60,7 @@ export function Media({run,file}:{run:Run;file:FileInfo}){
  return <div className="ph-media">
    {file.mime.startsWith('image/')?<a href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={file.name}/></a>:
     file.mime.startsWith('video/')?<video src={src} controls playsInline/>:
-    file.mime.startsWith('audio/')?<audio src={src} controls/>:null}
+    file.mime.startsWith('audio/')?<audio src={src} controls/>:file.mime==='application/pdf'?<iframe title={file.name} sandbox="" src={src}/>:null}
    <a href={src} download={'limiar.'+file.mime.split('/')[1]}>Baixar {file.name}</a>
  </div>
 }

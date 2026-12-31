@@ -4,10 +4,16 @@ import {supabase} from '../supabase'
 import {useUser} from '../auth'
 import {call,effects,hm,peerName,reason,stamp,type Device,type Model,type State} from './api'
 import {Home,names,PIcon} from './Home'
-import {Calculator,Camera,Clock,Library,Notes,Pattern,Settings,Vault} from './Tools'
+import {Calculator,Camera,Clock,Library,Pattern,Settings,Vault} from './Tools'
 import {Attachment,useFile} from './media'
 import {Chat,Contacts} from './Communicate'
 import {useDevice} from './useDevice'
+import {Journal as Notes} from './apps/Journal'
+import {Extras,Clocks,catalog} from './apps/Control'
+import {ServiceMenu,Services} from './apps/Services'
+import {Network,Maps} from './apps/Network'
+import {useGroup} from './apps/Conference'
+import './apps/apps.css'
 import {useVoice} from './Voice'
 import {Scene} from './os/Scene'
 import {Player} from './os/Player'
@@ -76,13 +82,13 @@ function useSound(){
    try{audio.current??=new AudioContext();void audio.current.resume().catch(()=>{})}catch{/* som indisponível */}
  }
  useEffect(()=>()=>{void audio.current?.close().catch(()=>{})},[])
- const sound=useCallback((tone:string,noise=0)=>{
+ const sound=useCallback((tone:string,noise=0,volume=100)=>{
    const ctx=audio.current
-   if(!ctx||ctx.state!=='running'||tone==='off')return
+   if(!ctx||ctx.state!=='running'||tone==='off'||!volume)return
    const gain=ctx.createGain(),t=ctx.currentTime
    gain.connect(ctx.destination)
    gain.gain.setValueAtTime(.0001,t)
-   gain.gain.exponentialRampToValueAtTime(noise?noise*.0005:.045,t+.012)
+   gain.gain.exponentialRampToValueAtTime((noise?noise*.0005:.045)*Math.min(volume,100)/100,t+.012)
    gain.gain.exponentialRampToValueAtTime(.0001,t+.42)
    if(noise){
      const src=ctx.createBufferSource(),buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.42),ctx.sampleRate)
@@ -106,6 +112,9 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
  const {enable,sound}=useSound()
  const s=state&&!state.locked?state:undefined
  const current=s?.live,voice=useVoice(run,current,report,!s?.signal)
+ const group=useGroup(run,device.id,s?.meeting,!!s?.signal,report)
+ const [contexts,context]=useState<Record<string,string>>({}),[paused,hold]=useState<string[]>([])
+ const personal=s?.personal||{},policy=s?.policy
  const events=(s?.events||[]).filter(e=>Date.parse(e.ends)>now)
  const active=(kind:string)=>events.find(e=>e.kind===kind)
  const pulse=(kind:string)=>{
@@ -114,30 +123,35 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
  }
  const wall=active('wall'),clock=active('clock'),boot=pulse('boot'),fault=pulse('fault')
  const prefs=s?.preferences
- const settings={...s?.settings,quiet:s?.settings.quiet||prefs?.quiet,still:s?.settings.still||prefs?.economy}
+ const settings={...s?.settings,quiet:s?.settings.quiet||prefs?.quiet||personal.quiet,still:s?.settings.still||prefs?.economy||personal.motion}
  const layers=(s?.scene?.layers||[]).map(l=>({...l,elapsed:l.elapsed+(l.paused?0:Math.max(0,now-Date.parse(s!.scene!.server)))})).filter(l=>l.elapsed<l.duration*1000)
  const inverse=layers.find(l=>l.kind==='clock'||l.kind==='spiral')
  const invade=layers.filter(l=>l.kind==='invade').at(-1)
  const app=invade?(invade.app==='limiar'?'os:mission':invade.app):selectedApp
  const broken=(s?.config?.integrity??100)<50||layers.some(l=>l.kind==='shatter')
  const wallpaper=useFile(run,wall?.file_id||(!wall?settings.wallFile:undefined))
- const time=new Date(now-(inverse?inverse.elapsed*300:0)+((state?.offset||0)+(clock?Math.floor((now-Date.parse(clock.starts))/1000/clock.frequency)*clock.intensity:0))*60000)
- const unread=(s?.rooms||[]).reduce((n,r)=>n+r.unread,0)
+ const virtual=policy?.base&&policy.virtual?Date.parse(policy.virtual)+(now-Date.parse(policy.base))*(policy.speed??1):now
+ const time=new Date(virtual-(inverse?inverse.elapsed*300:0)+((state?.offset||0)+(clock?Math.floor((now-Date.parse(clock.starts))/1000/clock.frequency)*clock.intensity:0))*60000)
+ const unread=(s?.rooms||[]).reduce((n,r)=>n+(r.prefs?.mute?0:r.unread),0)
  const phantom=events.find(e=>e.kind==='phantom'&&!e.seen)
  const incoming=current&&!current.outgoing&&!current.answered
- const badge=unread+events.filter(e=>!e.seen).length+(incoming?1:0)+(alarm?1:0)+(state?.notice?1:0)+layers.length
+ const badge=unread+(s?.alerts?.length||0)+(s?.meeting&&!group.joined?1:0)+events.filter(e=>!e.seen).length+(incoming?1:0)+(alarm?1:0)+(state?.notice?1:0)+layers.length
  const last=useRef(0),alarmKey=useRef(''),pulseKey=useRef(''),rang=useRef(0)
  useEffect(()=>{
    if(!s)return
    const key=time.toISOString().slice(0,16)
+   const bell=personal.alarms?.find(a=>a.time===hm(time)&&a.days.includes(String(time.getUTCDay())))
+   if(bell&&alarmKey.current!==key){alarmKey.current=key;warn(bell.name);if(!settings.quiet)sound(bell.sound,0,personal.levels?.clock)}
    if(settings.alarm===hm(time)&&alarmKey.current!==key){alarmKey.current=key;warn('Alarme · '+settings.alarm)}
    if(settings.timer&&settings.timer<=now&&settings.timer!==rang.current){rang.current=settings.timer;warn('Temporizador encerrado');void run('settings',{settings:{timer:0}})}
    if(!settings.quiet){
-     if(badge>last.current||(incoming||alarm)&&Math.floor(now/1000)%4===0)sound(settings.tone||'pulse')
+     const source=alarm?'clock':s.alerts?.[0]?.category||'messages'
+     const level=(personal.alerts??100)*(personal.levels?.[source]??100)/100
+     if(badge>last.current||(incoming||alarm)&&Math.floor(now/1000)%4===0)sound((incoming?s.contacts.find(c=>c.peer===current?.peer)?.details?.tone:'')||settings.tone||'pulse',0,incoming?personal.ring:level)
      const effect=active('noise')||phantom
      if(effect){
        const tick=effect.id+'-'+Math.floor((now-Date.parse(effect.starts))/(effect.frequency*1000))
-       if(tick!==pulseKey.current){sound(settings.tone||'pulse',effect.kind==='noise'?effect.intensity:0);pulseKey.current=tick}
+       if(tick!==pulseKey.current){sound(settings.tone||'pulse',effect.kind==='noise'?effect.intensity:0,personal.music);pulseKey.current=tick}
      }
    }
    last.current=badge
@@ -150,25 +164,37 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
    const timer=setTimeout(()=>report(''),6500)
    return ()=>clearTimeout(timer)
  },[error,report])
- useEffect(()=>{if(state?.locked){go('');choose('');key('');switcher(false)}},[state?.locked])
+ useEffect(()=>{if(state?.locked){hold([]);context({});go('');choose('');key('');switcher(false)}},[state?.locked])
  function close(full=false){
    if(full){
+     hold([]);context({});if(group.joined||group.pending)group.leave()
      if(voice.phase||current)voice.hangup()
      if(s?.pinned)void run('lock')
      key('');go('');choose('');switcher(false)
    }
    fade(true);setTimeout(()=>{show(false);fade(false)},145)
  }
- function enter(next:string){go(next);choose('');switcher(false)}
+ function enter(next:string,value?:string){
+   if(value!==undefined)context(old=>({...old,[next]:value}))
+   if(next!==selectedApp&&next==='messages'&&!paused.includes('messages'))choose('')
+   hold(old=>old.filter(k=>k!==next))
+   go(next);switcher(false)
+ }
+ function minimize(){
+   if(selectedApp)hold(old=>[...old.filter(k=>k!==selectedApp),selectedApp])
+   go('')
+ }
  function change(id:string){
-   if(voice.phase||count){report('Finalize a ligação ou aguarde os envios antes de trocar.');return}
+   if(voice.phase||group.joined||count){report('Finalize a ligação ou aguarde os envios antes de trocar.');return}
    pick(id)
  }
  const name=(peer?:string)=>s?peerName(s,peer):'Desconhecido'
- const m=s&&{device,state:s,run,now,time,name,report,refresh,dial:voice.start,back:()=>enter('')} satisfies Model|undefined
+ const dial=(peer?:string,anonymous?:boolean)=>{if(group.joined&&!group.muted)group.toggle();void voice.start(peer,anonymous)}
+ const join=(peers?:string[])=>{if(voice.phase&&!voice.held)voice.pause();void group.start(peers)}
+ const m=s&&{device,state:s,run,now,time,name,report,refresh,dial,back:()=>enter(''),launch:(k:string,v?:string)=>{if(k==='messages'&&v)void chat([v]);else enter(k,v)},context:contexts[app],conference:join} satisfies Model|undefined
  async function chat(peers:string[],title?:string){
    const r=await run('room',{peers,title})
-   if(r){go('messages');choose(r.id)}
+   if(r){enter('messages');choose(r.id)}
  }
  const busy=!state||state.locked
  const minimizedLabel=incoming?'Recebendo chamada':voice.phase||alarm||(phantom?'Número inexistente':count?'Envios em fila':undefined)
@@ -176,7 +202,7 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
  const flare=events.find(e=>!e.seen&&['file','wall','app','notice','vanish','phantom'].includes(e.kind)&&pulse(e.kind))
  const special=events.find(e=>e.id===app)
  const liveApp=!!app&&app!=='alerts'
- const style={'--glitch':glitch?glitch.intensity/100:0,'--pulse':(flare?.intensity||0)/100,'--paper':wallpaper?'url("'+wallpaper+'")':'none'} as CSSProperties
+ const style={'--ap-icon':(personal.icons||100)/100,'--ap-font':(personal.font||100)/100,'--ap-accent':personal.accent||'#b994fb','--glitch':glitch?glitch.intensity/100:0,'--pulse':(flare?.intensity||0)/100,'--paper':wallpaper?'url("'+wallpaper+'")':'none'} as CSSProperties
  return <>
   <audio ref={voice.audio} autoPlay/>
   {createPortal(<div className="ph-root" data-theme={settings.theme} data-still={settings.still||false} data-wall={wall?'ember':settings.wall} data-icons={settings.icons} style={style}
@@ -196,7 +222,7 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
      {error&&<button role="status" className="ph-warning" onClick={()=>report('')}>{error}</button>}
      {count>0&&<button className="ph-warning" onClick={()=>{if(confirm('Descartar os envios pendentes deste aparelho?'))discard()}}>{count} em fila · descartar</button>}
      {!state?<button onClick={refresh}>Consultar aparelho</button>:!s||!m?
-       <div className="ph-lock"><PIcon id="phone"/><h2>{device.label}</h2>
+       <div className="ph-lock"><PIcon id="phone"/><h2>{device.label}</h2><small>{state.lockLabel}</small>
         {state.suspended||!state.battery?<p>{state.suspended?'Bloqueado pelo mestre':'Bateria esgotada'}</p>:
         <form onSubmit={async e=>{e.preventDefault();await run('unlock',{pin});key('')}}>
          {state.notice&&<small>Há novas notificações.</small>}
@@ -206,34 +232,41 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
         </form>}</div>:
        <>
          <div className="ph-top"><button aria-label="Início do celular" onClick={()=>enter('')}>{app?'‹ Início':device.number}</button>
-           <b>{app.startsWith('os')?'Limiar OS':names[app]||s.apps.find(x=>x.id===app)?.title||device.label}</b>
+           {app&&<button onClick={minimize} aria-label="Minimizar aplicativo">▢</button>}<b>{app.startsWith('os')?'Limiar OS':catalog[app.slice(4)]||names[app]||s.apps.find(x=>x.id===app)?.title||device.label}</b>
          </div>
+         {s.meeting&&<div className="ph-ringing"><b>Chamada em grupo · {s.meeting.active.map(name).join(', ')}</b>
+         {!group.joined?<button disabled={group.pending} onClick={()=>join()}>Participar</button>:<button onClick={()=>{if(group.muted&&voice.phase&&!voice.held)voice.pause();group.toggle()}}>{group.muted?'Retomar grupo':'Colocar grupo em espera'}</button>}
+         <button onClick={group.leave}>{group.joined?'Sair da chamada':'Recusar grupo'}</button></div>}
          {(alarm||incoming||voice.phase||current||phantom)&&<div className="ph-ringing">
           {alarm&&<button onClick={()=>warn('')}>{alarm} · dispensar</button>}
           {phantom&&<button onClick={()=>void run('ack',{id:phantom.id})}>Número inexistente · recusar</button>}
           {(voice.phase||current)&&<><b>{voice.phase||'Chamada'} · {name(current?.peer)}</b>
            <div className="ph-row">
-             {incoming&&!voice.phase&&<button onClick={()=>void voice.start()}>Atender</button>}
-             {current?.answered&&voice.phase&&<button onClick={voice.toggle}>{voice.muted?'Ativar microfone':'Silenciar'}</button>}
+             {incoming&&!voice.phase&&<button onClick={()=>dial()}>Atender</button>}
+             {current?.answered&&voice.phase&&<><button disabled={voice.held} onClick={voice.toggle}>{voice.muted?'Ativar microfone':'Silenciar'}</button>
+               <button onClick={()=>{if(voice.held&&group.joined&&!group.muted)group.toggle();voice.pause()}}>{voice.held?'Retomar ligação':'Colocar em espera'}</button></>}
              <button onClick={voice.hangup}>Desligar</button>{voice.blocked&&<button onClick={voice.play}>Ouvir</button>}
            </div></>}
          </div>}
          {events.some(e=>!e.seen&&e.kind!=='phantom')&&app!=='alerts'&&<button className="ph-warning" onClick={()=>enter('alerts')}>Nova notificação · abrir</button>}
-         {[...new Set([selectedApp,app])].map((view,i,stack)=>{
-          const app=view
+         {[...new Set([...paused,selectedApp,app])].map((view,i,stack)=>{
+          const app=view,activeApp=i===stack.length-1&&open,unit=app.split(':').at(-1)||app
+          const currentModel={...m,context:contexts[app]}
           return <div key={app} hidden={i<stack.length-1} className={'ph-body'+(app?' ph-inside':'')}>
-          {s.config?.blocked?.includes(app)?<small>Aplicativo bloqueado pelo mestre.</small>:
+          {(s.config?.blocked?.includes(unit)||['removed','blocked'].includes(policy?.apps?.[unit]?.mode||''))?<small>Aplicativo bloqueado pelo mestre.</small>:
+           app==='services'?<ServiceMenu m={m} types={device.npc?['line','site','zone','mail','post','task','invoice','clipboard']:['mail','post','task','clipboard','card','invoice','account']}/>:app.startsWith('svc:')?<Services m={m} kind={unit}/>:
            app.startsWith('os')&&!device.npc?<Player model={m} start={app.slice(3)}/>:
-           !app?<Home model={{...m,state:{...s,events}}} go={enter} badge={badge}/>:
-           app==='messages'?<Chat key={room} model={m} room={room} choose={choose} chat={chat} visible={open} pending={count} send={send}/>:
+           !app?<>{paused.length>0&&<div className="os-shortcuts">{paused.map(k=><div key={k}><button onClick={()=>enter(k)}>Retomar {names[k]||catalog[k.slice(4)]||'aplicativo'}</button><button aria-label="Fechar aplicativo" onClick={()=>hold(prev=>prev.filter(v=>v!==k))}>×</button></div>)}</div>}<Home model={{...m,state:{...s,events}}} go={enter} badge={badge}/></>:
+           app==='messages'?<Chat key={room} model={m} room={room} choose={choose} chat={chat} visible={activeApp} pending={count} send={send}/>:
            app==='contacts'||app==='calls'?<>{layers.filter(l=>l.kind==='contact').map(l=><article key={l.run+l.stage} className="ph-box">{l.sender} · {l.text}</article>)}<Contacts model={m} mode={app} chat={chat}/></>:
            app==='notes'?<Notes model={m}/>:
-           app==='settings'?<Settings model={m}/>:
+           app==='settings'?<><Extras m={m}/><Settings model={m}/></>:
            app==='calculator'?<Calculator/>:
-           app==='clock'?<Clock model={m}/>:
-           app==='camera'?(open&&<Camera model={m}/>):
-           ['gallery','files','recorder'].includes(app)?((open||app!=='recorder')&&<Vault model={m} app={app}/>):
+           app==='clock'?<><Clock model={m}/><Clocks m={m}/></>:
+           app==='camera'?(activeApp&&<Camera model={m}/>):
+           ['gallery','files','recorder'].includes(app)?<Vault model={currentModel} app={app} active={activeApp}/>:
            app==='alerts'?<>
+             {s.alerts?.map(a=><button key={a.id} onClick={async()=>{await run('app_flag',{id:a.id,data:{read:true}});enter('svc:'+a.category)}}>{catalog[a.category]||a.category} · {a.title}</button>)}
              {unread>0&&<button onClick={()=>enter('messages')}>{unread} mensagens não lidas</button>}
              {!events.length&&!unread&&<small>Nenhuma notificação.</small>}
              {events.map(e=><article className="ph-box" key={e.id}>
@@ -241,10 +274,10 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
               <Attachment files={s.files} run={run} id={e.file_id}/>
               {!e.seen&&<button onClick={()=>void run('ack',{id:e.id})}>Marcar como lida</button>}
              </article>)}
-           </>:special?<article className="ph-box"><p>{special.body}</p><Attachment run={run} files={s.files} id={special.file_id}/></article>:<>{app==='browser'&&!device.npc&&<button onClick={()=>enter('os:page')}>Sites de investigação</button>}<Library model={m} app={app}/></>}
+           </>:special?<article className="ph-box"><p>{special.body}</p><Attachment run={run} files={s.files} id={special.file_id}/></article>:<>{app==='browser'&&s.signal&&<Network m={currentModel}/>}{app==='maps'&&<Maps m={currentModel}/>}{app==='browser'&&!device.npc&&<button onClick={()=>enter('os:page')}>Sites de investigação</button>}<Library model={m} app={app}/></>}
          </div>})}
          {broken&&<div className="os-crack"/>}
-         {open&&layers.length>0&&<Scene layers={layers} number={device.number} run={run} quiet={settings.quiet} still={settings.still}
+         {open&&layers.length>0&&<Scene layers={layers.map(l=>({...l,volume:l.volume*(personal.music??100)/100}))} number={device.number} run={run} quiet={settings.quiet} still={settings.still}
            open={a=>enter(a==='limiar'?'os:mission':a)} dismiss={l=>void run('os_dismiss',{run:l.run,stage:l.stage,rev:l.rev})}/>}
          {(boot||fault&&liveApp)&&<div className="ph-interference" role="status">{boot?'Reiniciando…':'Falha temporária no aplicativo'}</div>}
          <button className="ph-homebar" aria-label="Voltar ao início do celular" onClick={()=>enter('')}><i/></button>

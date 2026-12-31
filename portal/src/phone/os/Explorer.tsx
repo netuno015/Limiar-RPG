@@ -77,6 +77,19 @@ export function Inspector({desk:d,item:n}:{desk:Desk;item:Item}){
   {text('description','Descrição do conteúdo')}
   {text('hint','Dica pública antes do desbloqueio')}
   {text('body','Conteúdo · **negrito** e _itálico_',true)}
+  {n.media&&!found&&<details><summary>Descoberta ao examinar a mídia</summary>
+    <label>Como revelar<select value={String(x.reveal||'')} onChange={e=>change('reveal',e.target.value)}>
+      <option value="">Sem descoberta</option>
+      <Options dict={{brightness:'Brilho ≥ 150%',contrast:'Contraste ≥ 150%',negative:'Negativo',zoom:'Ampliar ≥ 150% e tocar na região',metadata:'Metadados',compare:'Comparar fotos',night:'Visão noturna',thermal:'Térmica',paranormal:'Paranormal',reverse:'Inverter áudio'}}/>
+    </select></label>
+    {x.reveal==='zoom'&&<div className="os-fields">{num('focusX','Centro horizontal (%)',50)}{num('focusY','Centro vertical (%)',50)}</div>}
+    {text('finding','Pista secreta após a descoberta',true)}
+    <label>Completar símbolo manual ao descobrir<select value={String(x.discoverSymbol||'')} onChange={e=>change('discoverSymbol',e.target.value)}>
+      <option value="">Nenhum</option>
+      {d.panel.boards.map(b=><optgroup key={b.id} label={b.title}><Links items={b.symbols}/></optgroup>)}
+    </select></label>
+    <small>A mudança do símbolo vale para o mural inteiro.</small>
+  </details>}
   {text('private','Observações privadas do mestre',true)}
   <details><summary>Propriedades narrativas e versões individuais</summary>
    <div className="os-fields">

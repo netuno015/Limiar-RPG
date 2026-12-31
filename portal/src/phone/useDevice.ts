@@ -37,7 +37,7 @@ export function useDevice(device:Device,revision:number,visible:boolean){
       if(next.locked)token.current=''
       set(next);disconnect(false)
       const deadline=Math.min(next.next?Date.parse(next.next):Infinity,next.live?Date.parse(next.live.deadline):Infinity)
-      const retry=Math.min(next.live?5000:next.locked||visible?30000:55000,next.scene?.next??Infinity)
+      const retry=Math.min(next.live||next.meeting?5000:next.locked||visible?30000:55000,next.scene?.next??Infinity)
       timer=window.setTimeout(refresh,Math.max(250,Math.min(retry,deadline-Date.parse(next.server)+80)))
       if(!next.locked&&next.signal){
         for(const r of next.rooms.filter(r=>r.pending))void run('delivered',{room:r.id},true)

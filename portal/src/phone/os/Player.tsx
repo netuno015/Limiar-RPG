@@ -1,3 +1,5 @@
+import {ServiceMenu,Services} from '../apps/Services'
+import {Share} from '../apps/shared'
 import {useEffect,useRef,useState,type CSSProperties} from 'react'
 import {hm,stamp,type Fields,type Model} from '../api'
 import {PIcon} from '../Home'
@@ -8,9 +10,9 @@ import {AssetView,Thread} from './Media'
 import {Options,Num} from './Fields'
 import {StoryBody} from './Explorer'
 
-const labels:Record<string,string>={profile:'Perfis',file:'Arquivos',folder:'Pastas',found:'Aparelhos encontrados',chat:'Conversas antigas',page:'Navegador',post:'Rede social',news:'Notícias',weather:'Clima',mail:'E-mail',calendar:'Calendário',wallet:'Carteira digital',record:'Banco de dados',scan:'Scanner',puzzle:'Decodificador',spectrum:'Espectrograma',emf:'Detector EMF',match:'Reconhecimento facial',flash:'Lanterna',mission:'LIMIAR',assistant:'Assistente',search:'Limiar Search',deep:'DeepWeb',track:'Rastreador',recover:'Arquivos recuperados',bank:'Limiar Bank',market:'Marketplace',bin:'Lixeira',prefs:'Personalizar',history:'Histórico de avisos'}
+const labels:Record<string,string>={terminal:'Terminal',clipboard:'Limiar Cloud',task:'Limiar Tasks',profile:'Perfis',file:'Arquivos',folder:'Pastas',found:'Aparelhos encontrados',chat:'Conversas antigas',page:'Navegador',post:'Limiar Social',news:'Limiar News',weather:'Clima',mail:'E-mail',calendar:'Calendário',wallet:'Limiar ID',record:'Arquivo Oculto',scan:'Scanner',puzzle:'Decodificador',spectrum:'Espectrograma',emf:'Detector EMF',match:'Reconhecimento facial',flash:'Lanterna',mission:'LIMIAR',assistant:'Assistente',search:'Limiar Search',deep:'DeepWeb',track:'Rastreador',recover:'Arquivos recuperados',bank:'Limiar Bank',market:'Limiar Market',bin:'Lixeira',prefs:'Personalizar',history:'Histórico de avisos'}
 const groups=['Investigação','Cotidiano','Dispositivo']
-const sections=[['found','search','deep','scan','puzzle','spectrum','emf','record','match','track','recover','flash','mission'],['bank','mail','calendar','post','news','weather','wallet','market','assistant'],['profile','page','file','folder','chat','history','bin','prefs']]
+const sections=[['found','terminal','search','deep','scan','puzzle','spectrum','emf','record','match','track','recover','flash','mission'],['task','clipboard','bank','mail','calendar','post','news','weather','wallet','market','assistant'],['profile','page','file','folder','chat','history','bin','prefs']]
 const web=['deep','page','post','news','weather','mail','market','bank','track']
 const names:Record<string,string>={description:'Descrição',category:'Categoria',created:'Criação',changed:'Alteração',author:'Autor',level:'Classificação',place:'Origem',condition:'Conservação',tags:'Etiquetas',alias:'Apelido',age:'Idade',born:'Nascimento',job:'Profissão',nation:'Nacionalidade',address:'Endereço',number:'Telefone',email:'E-mail',organization:'Organização',relations:'Relacionamentos',bio:'Biografia',state:'Estado',online:'Último acesso',site:'Endereço interno',participants:'Participantes',x:'Mapa X',y:'Mapa Y'}
 type Props={model:Model;db:Library;reload:()=>void}
@@ -43,8 +45,8 @@ function Commerce({model:m,db,reload,market}:{market:boolean}&Props){
     {t.title} · {t.price} ◈
     {t.buyer?<small>{t.buyer===m.device.id?'Adquirido · meu inventário digital':'Vendido'}</small>:t.seller===m.device.id?
       <button disabled={busy} onClick={()=>void submit('os_cancel',{id:t.id},'Retirar anúncio')}>Retirar anúncio</button>:
-      <button disabled={busy} onClick={()=>void submit('os_buy',{id:t.id,price:t.price},'Comprar '+t.title+' por '+t.price)}>Comprar</button>}
-  </article>):<><b>Extrato</b>{db.ledger.map((l,i)=><article key={i}>{l.amount>0?'+':''}{l.amount} · {l.label}<small>{stamp(l.at)}</small></article>)}</>}
+      <button disabled={busy} onClick={()=>void submit('os_buy',{id:t.id,price:t.price},'Comprar '+t.title+' por '+t.price+' créditos e adicionar à ficha')}>Comprar</button>}
+  </article>):<><ServiceMenu m={m} types={['card','invoice','account']}/><b>Extrato</b>{db.ledger.map((l,i)=><article key={i}>{l.amount>0?'+':''}{l.amount} · {l.label}<small>{stamp(l.at)}</small><Share m={m} title="Compartilhar comprovante" body={'Limiar Bank · '+m.device.number+' · '+l.label+' · '+l.amount+' ◈ · '+stamp(l.at)}/></article>)}</>}
  </>
 }
 function Personal({model:m,db,reload}:Props){
@@ -81,6 +83,18 @@ function Reader({model:m,db,item,visit,reload,back}:Props&{item:Entry;visit:(id:
    }
  }
  const ready=!!data&&!data.locked
+ const [finding,foundText]=useState('')
+ const last=useRef('')
+ function inspect(action:string,x?:number,y?:number){
+   const token=[action,x,y].join('/')
+   if(finding||last.current===token)return
+   last.current=token
+   void m.run<{text?:string}>('app_inspect',{id,rev,action,x,y},true).then(r=>{
+     if(r?.text)foundText(r.text)
+     else if(!r)last.current=''
+   })
+ }
+ useEffect(()=>{if(ready&&data?.mime)inspect('status')},[ready,data?.mime])
  useEffect(()=>{
    if(!ready)return
    let alive=true
@@ -115,10 +129,12 @@ function Reader({model:m,db,item,visit,reload,back}:Props&{item:Entry;visit:(id:
         <button key={a} aria-pressed={filter===a} onClick={()=>group(a===filter?'':a)}><PIcon id="files"/>{a}</button>)}</div>
     </article>}
     {isTool&&<button aria-pressed={scan} onClick={()=>reveal(!scan)}>{scan?'Desativar':'Ativar'} · {kinds[item.kind]}</button>}
+    {!found&&data?.mime&&<button onClick={async()=>{const r=await m.run('app_copy',{node:id,rev});if(r)m.launch('files',r.id)}}>Salvar em Arquivos</button>}
     {!found&&data?.mime&&<div className={item.kind==='flash'?'os-beam':scan?'os-scan':''} style={{'--beam':light,opacity:item.kind==='flash'&&!scan?.09:1} as CSSProperties}
      onPointerMove={e=>{const b=e.currentTarget.getBoundingClientRect();move((e.clientX-b.left)+'px '+(e.clientY-b.top)+'px')}}>
-      <AssetView run={m.run} op="os_media" args={{...key,slot:'main'}} play={play} spectrum={item.kind==='spectrum'&&scan}/>
+      <AssetView run={m.run} op="os_media" args={{...key,slot:'main'}} model={m} inspect={inspect} play={play} spectrum={item.kind==='spectrum'&&scan}/>
     </div>}
+    {finding&&<article className="ph-box" role="status"><b>Descoberta</b><StoryBody text={finding}/></article>}
     {!hide&&<>{Object.entries(names).map(([k,label])=>x[k]!=null&&x[k]!==''?<small key={k}>{label} · {String(x[k])}</small>:null)}
      {item.kind==='match'&&<>{db.items.filter(t=>t.id===x.profile).map(t=><Tile key={t.id} item={t} visit={visit}/>)}</>}
      <StoryBody text={String(x.body||'')}/></>}
@@ -141,6 +157,26 @@ function Tile({item:t,visit}:{item:Entry;visit:(id:string)=>void}){
  return <button className="ph-box" onClick={()=>visit(t.id)}>{t.title}<small>{t.locked?'◈ Bloqueado · ':t.read?'':'Novo · '}{kinds[t.kind]} {t.status&&t.status!=='normal'?statuses[t.status]:''}</small></button>
 }
 
+function Terminal({list,visit}:{list:Entry[];visit:(id:string)=>void}){
+ const [line,write]=useState(''),[log,set]=useState<string[]>([])
+ const help='listar · abrir número · limpar · ajuda'
+ return <form className="ap-console" onSubmit={e=>{
+   e.preventDefault()
+   const cmd=line.toLowerCase().trim(),match=/^abrir\s+(\d+)$/.exec(cmd)
+   write('')
+   if(cmd==='limpar'){set([]);return}
+   const selected=match&&list[Number(match[1])-1]
+   if(selected){visit(selected.id);return}
+   const out=cmd==='listar'?list.map((x,i)=>(i+1)+'  '+x.title).join('\n')||'Nenhum desafio disponível.':cmd==='ajuda'?help:'Comando ou índice inválido.'
+   set([...log.slice(-5),'> '+cmd+'\n'+out])
+ }}>
+   <b>LIMIAR / Tecnologia</b><small>{help}</small>
+   <pre role="log" style={{whiteSpace:'pre-wrap'}}>{log.join('\n')}</pre>
+   <input value={line} maxLength={64} onChange={e=>write(e.target.value)} aria-label="Comando narrativo" autoComplete="off"/>
+   <button>Executar</button>
+ </form>
+}
+
 export function Player({model:m,start}:{model:Model;start:string}){
  const [db,set]=useState<Library>(),[app,go]=useState(start),[q,search]=useState(''),[path,route]=useState<string[]>([]),[serial,refresh]=useState(0)
  const reload=()=>refresh(i=>i+1)
@@ -156,7 +192,7 @@ export function Player({model:m,start}:{model:Model;start:string}){
  const visit=(id:string)=>route(v=>[...v,id])
  const up=()=>route(v=>v.slice(0,-1))
  const props={model:m,db,reload}
- const visible=(k:string)=>!blocked.includes(k)&&(k!=='mission'||config.limiar)
+ const visible=(k:string)=>!blocked.includes(k)&&!['blocked','removed'].includes(m.state.policy?.apps?.[k]?.mode||'')&&(k!=='mission'||config.limiar)
  const icon=(k:string)=><button key={k} onClick={()=>launch(k)}><PIcon id={({search:'browser',bank:'calculator',market:'store',found:'phone',chat:'messages',mail:'messages',track:'maps',history:'alerts',prefs:'settings',file:'files',folder:'files',profile:'contacts',match:'camera',spectrum:'recorder'} as Record<string,string>)[k]||k}/>{labels[k]}</button>
  if(!app)return <div className="os-launcher"><small>LI M I A R  /  OS</small>
    {sections.map((section,i)=><section key={i}><h4>{groups[i]}</h4><div className="os-icons">
@@ -165,12 +201,13 @@ export function Player({model:m,start}:{model:Model;start:string}){
     <div className="os-icons">{Object.keys(labels).filter(k=>visible(k)&&prefs.folders?.[k]===folder).map(icon)}</div></details>)}
  </div>
  const item=db.items.find(i=>i.id===path.at(-1))
- const matches=db.items.filter(i=>!i.parent&&(app==='search'||(app==='deep'?i.category==='DeepWeb':app==='recover'?['corrupt','deleted'].includes(i.status||''):app===i.kind&&(app!=='page'||i.category!=='DeepWeb')))
+ const matches=db.items.filter(i=>!i.parent&&(app==='search'||app==='terminal'&&i.kind==='puzzle'&&i.skill==='tecnologia'||(app==='deep'?i.category==='DeepWeb':app==='recover'?['corrupt','deleted'].includes(i.status||''):app===i.kind&&(app!=='page'||i.category!=='DeepWeb')))
     &&[i.title,i.tags,i.category].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
  return <div className="os-player">
    <button onClick={()=>launch('')}>‹ Limiar OS</button><b>{labels[app]}</b>
    {!visible(app)?<small>Aplicativo bloqueado.</small>:web.includes(app)&&(!m.state.signal||config.internet==='limited'&&['post','deep'].includes(app))?<small>Sem conexão disponível.</small>:
     path.length?item?<Reader key={item.id+item.rev} {...props} item={item} visit={visit} back={up}/>:<button onClick={up}>Item indisponível · voltar</button>:
+    ['task','clipboard'].includes(app)?<Services m={m} kind={app}/>:
     app==='prefs'?<Personal {...props}/>:app==='market'||app==='bank'?<Commerce {...props} market={app==='market'}/>:
     app==='bin'?<>{db.trash.length===0&&<small>Lixeira vazia.</small>}{db.trash.map(f=><div key={f.id} className="ph-box">{f.name}
       <button onClick={async()=>{if(await m.run('os_bin',{id:f.id,restore:true}))reload()}}>Restaurar</button>
@@ -180,6 +217,8 @@ export function Player({model:m,start}:{model:Model;start:string}){
     app==='history'?<>{db.history.map((e,i)=><article key={i}>{stamp(e.at)} · {e.body}</article>)}{db.items.filter(t=>t.read&&!t.parent).map(t=><Tile key={t.id} item={t} visit={visit}/>)}</>:
     <>{['mission','emf'].includes(app)&&<article className="os-balance">Atividade · {config.activity??0}%<meter min={0} max={100} value={config.activity??0}/>{config.where}</article>}
      {app==='mission'&&<Symbols model={m}/>}
+     {['mail','post'].includes(app)&&<Services m={m} kind={app}/>}
+     {app==='terminal'&&<Terminal list={matches} visit={visit}/>}
      <input type="search" aria-label="Pesquisar no aplicativo" placeholder="Nome, categoria ou etiqueta" value={q} onChange={e=>search(e.target.value)}/>
      {!matches.length&&<small>Nenhum registro disponível.</small>}
      {matches.map(t=><Tile key={t.id} item={t} visit={visit}/>)}</>}

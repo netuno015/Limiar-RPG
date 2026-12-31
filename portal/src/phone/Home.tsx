@@ -1,3 +1,4 @@
+import {catalog} from './apps/Control'
 import {hm,type Model} from './api'
 export const names:Record<string,string>={messages:'Mensagens',calls:'Telefone',contacts:'Contatos',gallery:'Galeria',
  camera:'Câmera',notes:'Notas',recorder:'Gravador',maps:'Mapas',browser:'Navegador',files:'Arquivos',
@@ -27,18 +28,23 @@ export function Home({model:m,go,badge}:{model:Model;go:(a:string)=>void;badge:n
  const {state:s}=m
  const list=['gallery','camera','notes','recorder','maps','browser','files','calculator','clock','store','settings','alerts',
   ...s.apps.filter(a=>s.installed.includes(a.id)).map(a=>a.id),...s.events.filter(e=>e.kind==='app').map(e=>e.id)]
+ const cfg=s.policy?.apps||{}
+ for(const [id,a] of Object.entries(cfg))if(a.mode==='installed'&&!list.includes(id)&&!['messages','contacts','calls','limiar'].includes(id))list.push(id)
  function tile(id:string){
+  const rule=cfg[id]
+  if(rule?.mode==='removed')return null
   const count=id==='alerts'?badge:id==='messages'?s.rooms.reduce((n,r)=>n+r.unread,0):0
-  return <button key={id} onClick={()=>go(id)}><span><PIcon id={id}/>{count>0&&<i>{count}</i>}</span>
-    {names[id]||s.apps.find(a=>a.id===id)?.title||'Desconhecido'}</button>
+  return <button key={id} disabled={rule?.mode==='blocked'} onClick={()=>go(names[id]?id:['mail','task','post','clipboard'].includes(id)?'svc:'+id:s.apps.some(a=>a.id===id)||s.events.some(a=>a.id===id)?id:'os:'+id)}><span>{rule?.icon||<PIcon id={id}/>}{count>0&&<i>{count}</i>}</span>
+    {rule?.name||names[id]||catalog[id]||s.apps.find(a=>a.id===id)?.title||'Desconhecido'}</button>
  }
  return <div className="ph-home">
    <button className="ph-face" onClick={()=>go('clock')}>
     <b>{hm(m.time)}</b>
     <span>{m.time.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</span>
    </button>
+   {m.device.npc&&<div className="os-shortcuts"><button onClick={()=>go('services')}>Serviços da campanha</button></div>}
    {!m.device.npc&&<div className="os-shortcuts"><button onClick={()=>go('os')}>Limiar OS</button>
-    <button onClick={()=>go('os:found')}>Aparelhos</button>
+    <button onClick={()=>go('services')}>Serviços</button><button onClick={()=>go('os:found')}>Aparelhos</button>
     {s.config?.limiar&&<button onClick={()=>go('os:mission')}>◈ LIMIAR</button>}
     {s.preferences?.widget&&s.preferences.widget!=='clock'&&s.preferences.widget!=='found'&&<button onClick={()=>go('os:'+s.preferences?.widget)}>{{bank:'Saldo',calendar:'Agenda',weather:'Clima'}[s.preferences.widget]}</button>}
    </div>}

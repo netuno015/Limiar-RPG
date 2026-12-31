@@ -1,10 +1,12 @@
 import {useEffect,useRef,useState} from 'react'
 import {attachmentBlob} from '../../muralApi'
-import type {Fields,Run} from '../api'
+import {PhotoLab,AudioLab} from '../apps/Lab'
+import type {Fields,Run,Model} from '../api'
 import type {Msg} from './model'
 import {stamp} from '../api'
 
-export function AssetView({run,op='os_preview',args,title='Anexo',play,volume,paused,elapsed=0,spectrum=false}:{run:Run;op?:string;args:Fields;title?:string;play?:()=>void;volume?:number;paused?:boolean;elapsed?:number;spectrum?:boolean}){
+export function AssetView({run,op='os_preview',args,title='Anexo',play,volume,paused,elapsed=0,spectrum=false,model,inspect}:{model?:Model;inspect?:(action:string,x?:number,y?:number)=>void;run:Run;op?:string;args:Fields;title?:string;play?:()=>void;volume?:number;paused?:boolean;elapsed?:number;spectrum?:boolean}){
+ const [examining,examine]=useState(false)
  const [src,set]=useState(''),[mime,format]=useState(''),[plain,read]=useState(''),[retry,again]=useState(0)
  const ref=useRef<HTMLMediaElement|null>(null),canvas=useRef<HTMLCanvasElement>(null),ctx=useRef<AudioContext|null>(null)
  const key=JSON.stringify(args)
@@ -51,7 +53,11 @@ export function AssetView({run,op='os_preview',args,title='Anexo',play,volume,pa
  const props={src,controls:true,onPlay:visualize,ref:(v:HTMLMediaElement|null)=>{ref.current=v},onLoadedMetadata:()=>{const m=ref.current;if(m&&elapsed>0&&elapsed/1000<m.duration)m.currentTime=elapsed/1000}}
  return <div className="os-media">{!src?<small>Carregando…</small>:src==='error'?<button onClick={()=>again(i=>i+1)}>Recarregar mídia</button>:
   mime.startsWith('image/')?<img src={src} alt={title}/>:mime.startsWith('audio/')?<>{spectrum&&<canvas ref={canvas} width="300" height="128" aria-label="Frequências da gravação"/>}<audio {...props}/></>:
-  mime.startsWith('video/')?<video {...props} playsInline/>:mime==='text/plain'?<pre>{plain}</pre>:<a href={src} download="documento.pdf">Baixar PDF · {title}</a>}</div>
+  mime.startsWith('video/')?<video {...props} playsInline/>:mime==='text/plain'?<pre>{plain}</pre>:<a href={src} download="documento.pdf">Baixar PDF · {title}</a>}
+  {model&&src&&src!=='error'&&/^(image|audio)\//.test(mime)&&<>
+    <button aria-expanded={examining} onClick={()=>examine(!examining)}>{examining?'Fechar laboratório':'Examinar mídia'}</button>
+    {examining&&(mime.startsWith('audio/')?<AudioLab src={src} m={model} inspect={inspect}/>:<PhotoLab m={model} src={src} inspect={inspect}/>)}
+  </>}</div>
 }
 export function Thread({messages,run,node,media,play}:{messages:Msg[];run:Run;node?:Fields;media?:boolean;play?:()=>void}){
  return <div className="os-thread">{messages.map((m,i)=><article key={i} data-own={m.sender===messages[0]?.sender}>

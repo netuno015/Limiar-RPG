@@ -1,19 +1,42 @@
 import {useEffect,useRef,useState} from 'react'
 import {hm,stamp,type Model,type Note} from './api'
-import {Attachment,encode,Media,Upload} from './media'
+import {Attachment,encode,Media,Upload,useFile} from './media'
 import {Evidence} from './Evidence'
 
-export function Vault({model:m,app}:{model:Model;app:string}){
- const [open,pick]=useState(''),[filter,search]=useState('')
- const files=m.state.files.filter(f=>(app==='files'||app==='gallery'&&/^(image|video)/.test(f.mime)||app==='recorder'&&f.mime.startsWith('audio/'))&&f.name.toLowerCase().includes(filter.toLowerCase()))
+import {Organizer,AudioLab,PhotoLab,filters,effects} from './apps/Lab'
+import {Share} from './apps/shared'
+import {Options} from './os/Fields'
+import {toggle} from './os/model'
+
+export function Vault({model:m,app,active=true}:{model:Model;app:string;active?:boolean}){
+ const [lab,examine]=useState('')
+ const [open,pick]=useState(m.context||''),[filter,search]=useState('')
+ const [ids,select]=useState<string[]>([]),[folder,enter]=useState(''),[sort,order]=useState('date'),[favorites,only]=useState(false)
+ const src=useFile(m.run,m.state.files.find(f=>f.id===open)?.id)
+ const clear=()=>{select([]);pick('')}
+ const files=m.state.files.filter(f=>(app==='files'||app==='gallery'&&/^(image|video)/.test(f.mime)||app==='recorder'&&f.mime.startsWith('audio/'))&&(!favorites||f.info?.favorite)&&(!folder&&!filter?(f.folder||'')==='':!folder||f.folder===folder)
+    &&[f.name,f.info?.category,f.info?.origin,f.mime].join(' ').toLowerCase().includes(filter.toLowerCase())).sort((a,b)=>sort==='size'?(b.size||0)-(a.size||0):sort==='category'?String(a.info?.category||a.mime).localeCompare(b.info?.category||b.mime):sort==='recent'?(b.opened||'').localeCompare(a.opened||''):b.created.localeCompare(a.created))
  return <>
-   {app==='recorder'?<Recorder model={m}/>:<Upload run={m.run} report={m.report} after={pick}/>}
+   {app==='recorder'?<Recorder model={m} activeApp={active}/>:<Upload run={m.run} report={m.report} after={pick}/>}
    <input type="search" aria-label="Pesquisar arquivos" placeholder="Pesquisar arquivos" value={filter} onChange={e=>search(e.target.value)}/>
+   <div className="ph-row"><select aria-label="Ordenar arquivos" value={sort} onChange={e=>order(e.target.value)}><Options dict={{date:'Data',category:'Categoria',size:'Tamanho',recent:'Recentes'}}/></select>
+   <button aria-pressed={favorites} onClick={()=>only(!favorites)}>★ Favoritos</button></div>
+   <Organizer m={m} folder={folder} enter={id=>{enter(id);clear()}} ids={ids} clear={clear}/>
+   {!m.device.npc&&<div className="ph-row"><button onClick={()=>m.launch('os:bin')}>Lixeira</button><button onClick={()=>m.launch('os:recover')}>Recuperar arquivos</button><button onClick={()=>m.launch('os:file')}>Arquivos de NPCs</button></div>}
    {files.map(f=><article className="ph-box" key={f.id}>
-     <button onClick={()=>pick(f.id===open?'':f.id)}>{f.name}</button>
+     <div className="ph-row">{f.own&&<input type="checkbox" aria-label={'Selecionar '+f.name} checked={ids.includes(f.id)} onChange={()=>select(toggle(ids,f.id))}/>}
+     <button onClick={()=>{pick(f.id===open?'':f.id);if(f.id!==open&&f.own)void m.run('app_files',{ids:[f.id],action:'recent'},true)}}>{f.name}</button>
+     {f.own&&<button aria-label="Favoritar arquivo" onClick={()=>void m.run('app_files',{ids:[f.id],action:'metadata',info:{...f.info,favorite:!f.info?.favorite}})}>{f.info?.favorite?'★':'☆'}</button>}</div>
      <small>{f.mime} · {stamp(f.created)}</small>
      {f.id===open&&<>
        <Media run={m.run} file={f}/>
+       <small>{Math.ceil((f.size||0)/1024)} KB · {f.info?.category} · {f.info?.origin}</small>
+       {src&&f.mime.startsWith('image/')&&<details onToggle={e=>examine(e.currentTarget.open?f.id:'')}><summary>Examinar imagem</summary>{lab===f.id&&<PhotoLab m={m} src={src}/>}</details>}
+       {src&&f.mime.startsWith('audio/')&&<details onToggle={e=>examine(e.currentTarget.open?f.id:'')}><summary>Laboratório de áudio</summary>{lab===f.id&&<AudioLab m={m} src={src} file={f}/>}</details>}
+       <Share m={m} body={f.name} file={f.id}/>
+       <button onClick={async()=>{if(await m.run('app_copy',{file:f.id}))m.report('Cópia salva.')}}>{f.own?'Duplicar':'Salvar cópia'}</button>
+       {f.own&&<div className="ph-row"><button onClick={()=>{const title=prompt('Nome do arquivo',f.name);if(title)void m.run('app_files',{ids:[f.id],title,action:'rename'})}}>Renomear</button>
+       <button onClick={()=>{const category=prompt('Categoria',f.info?.category);if(category===null)return;const origin=prompt('Local ou origem narrativa',f.info?.origin);if(origin!==null)void m.run('app_files',{ids:[f.id],action:'metadata',info:{...f.info,category,origin}})}}>Metadados</button></div>}
        <Evidence model={m} source={{file:f.id}}/>
        {f.own&&<button onClick={()=>{if(confirm(m.device.npc?'Excluir o arquivo do celular?':'Mover o arquivo para a lixeira?'))void (m.device.npc?m.run('remove',{file:f.id}):m.run('os_bin',{id:f.id}))}}>Excluir arquivo</button>}
      </>}
@@ -26,16 +49,18 @@ export function Vault({model:m,app}:{model:Model;app:string}){
  </>
 }
 
-function Recorder({model:m}:{model:Model}){
+export function Recorder({model:m,after,activeApp=true}:{model:Model;after?:(id:string)=>void;activeApp?:boolean}){
  const ref=useRef<MediaRecorder|null>(null),active=useRef(true)
  const [status,set]=useState(''),[clip,save]=useState<Blob>()
  useEffect(()=>{active.current=true;return ()=>{active.current=false;ref.current?.stream.getTracks().forEach(t=>t.stop())}},[])
+ const visible=useRef(activeApp)
+ useEffect(()=>{visible.current=activeApp;if(!activeApp&&ref.current&&ref.current.state!=='inactive')ref.current.stop()},[activeApp])
  async function record(){
    set('Solicitando microfone…')
    let stream:MediaStream|undefined
    try{
      stream=await navigator.mediaDevices.getUserMedia({audio:true})
-     if(!active.current){stream.getTracks().forEach(t=>t.stop());return}
+     if(!active.current||!visible.current){stream.getTracks().forEach(t=>t.stop());set('');return}
      const rec=ref.current=new MediaRecorder(stream)
      const chunks:Blob[]=[]
      let size=0
@@ -54,13 +79,13 @@ function Recorder({model:m}:{model:Model}){
  async function store(){
    if(!clip)return
    set('Salvando…')
-   try{if(await m.run('upload',await encode(clip,'Gravação '+stamp(Date.now()))))save(undefined)}
+   try{const result=await m.run('upload',await encode(clip,'Gravação '+stamp(Date.now())));if(result){save(undefined);after?.(result.id)}}
    catch{m.report('Áudio inválido ou maior que 4 MB.')}
    finally{set('')}
  }
  return <div className="ph-box">
    {status&&<strong>{status}</strong>}
-   {status==='Gravando áudio'?<button onClick={()=>ref.current?.stop()}>Parar gravação</button>:
+   {(status==='Gravando áudio'||status==='Em pausa')?<><button onClick={()=>{if(status==='Em pausa'){ref.current?.resume();set('Gravando áudio')}else{ref.current?.pause();set('Em pausa')}}}>{status==='Em pausa'?'Retomar gravação':'Pausar gravação'}</button><button onClick={()=>ref.current?.stop()}>Parar gravação</button></>:
     clip?<><button disabled={!!status} onClick={()=>void store()}>Salvar áudio</button><button onClick={()=>save(undefined)}>Descartar</button></>:
     <button disabled={!!status||!!m.state.live} onClick={()=>void record()}>Iniciar gravação</button>}
  </div>
@@ -68,9 +93,12 @@ function Recorder({model:m}:{model:Model}){
 
 export function Camera({model:m}:{model:Model}){
  const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null)
+ const recorder=useRef<MediaRecorder|null>(null),timer=useRef(0),mounted=useRef(true)
+ const [filter,mode]=useState('normal'),[zoom,magnify]=useState(1),[delay,seconds]=useState(0),[flash,pulse]=useState(false)
+ const [recording,record]=useState(false),[pending,wait]=useState(false),[beam,glow]=useState(false)
  const [live,show]=useState(false),[photo,save]=useState('')
- function stop(){stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;show(false)}
- useEffect(()=>()=>{stream.current?.getTracks().forEach(t=>t.stop())},[])
+ function stop(){clearTimeout(timer.current);wait(false);if(recorder.current?.state==='recording')recorder.current.stop();stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;show(false)}
+ useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;clearTimeout(timer.current);stream.current?.getTracks().forEach(t=>t.stop())}},[])
  async function start(){
    try{
      const feed=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1600}}})
@@ -83,7 +111,12 @@ export function Camera({model:m}:{model:Model}){
    const el=video.current!
    if(!el.videoWidth)return
    const canvas=document.createElement('canvas')
-   canvas.width=el.videoWidth;canvas.height=el.videoHeight;canvas.getContext('2d')!.drawImage(el,0,0);stop()
+   canvas.width=el.videoWidth;canvas.height=el.videoHeight
+   const g=canvas.getContext('2d')!
+   g.filter=effects[filter]||'none'
+   g.drawImage(el,el.videoWidth*(1-1/zoom)/2,el.videoHeight*(1-1/zoom)/2,el.videoWidth/zoom,el.videoHeight/zoom,0,0,canvas.width,canvas.height)
+   if(flash&&!m.state.settings.still&&!matchMedia('(prefers-reduced-motion: reduce)').matches){glow(true);setTimeout(()=>glow(false),250)}
+   stop()
    canvas.toBlob(async blob=>{
      if(!blob)return
      try{const r=await m.run('upload',await encode(blob,'Evidência '+stamp(Date.now())+'.jpg'));if(r)save(r.id)}
@@ -91,30 +124,37 @@ export function Camera({model:m}:{model:Model}){
    },'image/jpeg',.85)
  }
  return <>
-   <video ref={video} hidden={!live} muted playsInline/>
-   {live?<div className="ph-row"><button onClick={capture}>Fotografar</button><button onClick={stop}>Desligar</button></div>:<button onClick={()=>void start()}>Abrir câmera</button>}
+   <div className="ap-lens" data-lit={beam}><video ref={video} hidden={!live} style={{filter:effects[filter],transform:'scale('+zoom+')'}} muted playsInline/></div>
+   {live&&<>
+    <select value={filter} aria-label="Modo visual" onChange={e=>mode(e.target.value)}><Options dict={filters}/></select>
+    <label>Zoom · {zoom}×<input type="range" min="1" max="4" step=".1" value={zoom} onChange={e=>magnify(+e.target.value)}/></label>
+    <label>Temporizador (s)<input type="number" min={0} max={30} value={delay} onChange={e=>seconds(Math.min(30,Math.max(0,+e.target.value)))}/></label>
+    <label><input type="checkbox" checked={flash} onChange={e=>pulse(e.target.checked)}/> Flash virtual</label>
+    <button disabled={pending} onClick={()=>{
+      if(recording){recorder.current?.stop();return}
+      try{
+       const rec=recorder.current=new MediaRecorder(stream.current!)
+       const chunks:Blob[]=[];let bytes=0
+       rec.ondataavailable=e=>{chunks.push(e.data);bytes+=e.data.size;if(bytes>3100000&&rec.state==='recording')rec.stop()}
+       rec.onstop=async()=>{if(!mounted.current)return;record(false)
+        try{const r=await m.run('upload',await encode(new Blob(chunks,{type:rec.mimeType}),'Vídeo · '+stamp(Date.now())));if(r)save(r.id)}
+        catch{m.report('Vídeo incompatível ou acima de 4 MB.')}
+       }
+       rec.start(250);record(true)
+      }catch{m.report('Gravação de vídeo indisponível.')}
+    }}>{recording?'Salvar vídeo':'Gravar vídeo sem áudio · original'}</button>
+    <button onClick={async()=>{
+     try{
+      const Reader=(window as unknown as {BarcodeDetector:new(o:object)=>{detect:(el:HTMLVideoElement)=>Promise<{rawValue:string}[]>}}).BarcodeDetector
+      const result=(await new Reader({formats:['qr_code']}).detect(video.current!))[0]?.rawValue
+      if(result){stop();m.launch('browser',result.slice(0,100))}else m.report('Nenhum código detectado.')
+     }catch{m.report('Leitura de QR indisponível. Digite o código no navegador fictício.')}
+    }}>Ler QR narrativo</button>
+   </>}
+   {!m.device.npc&&<button onClick={()=>m.launch('os:scan')}>Examinar evidências do mestre</button>}
+   {live?<div className="ph-row"><button disabled={pending||recording} onClick={()=>{wait(true);timer.current=window.setTimeout(capture,delay*1000)}}>{pending?'Aguardando…':'Fotografar'}</button><button onClick={stop}>Desligar</button></div>:<button onClick={()=>void start()}>Abrir câmera</button>}
    <Upload run={m.run} report={m.report} camera after={save}/>
    {photo&&<><Attachment files={m.state.files} run={m.run} id={photo}/><Evidence model={m} source={{file:photo}}/></>}
- </>
-}
-
-export function Notes({model:m}:{model:Model}){
- const [active,pick]=useState<Note>(),[body,type]=useState(''),[folder,tag]=useState(''),[q,search]=useState('')
- function edit(n?:Note){pick(n);type(n?.body||'');tag(n?.folder||'')}
- return <>
-  <form className="ph-box" onSubmit={async e=>{
-    e.preventDefault();if(await m.run('note',{id:active?.id,revision:active?.revision,body,folder}))edit()
-  }}>
-   <input placeholder="Pasta" aria-label="Pasta" value={folder} onChange={e=>tag(e.target.value)} maxLength={40}/>
-   <textarea required maxLength={4000} rows={5} value={body} aria-label="Texto da nota" placeholder="Anotar uma descoberta…" onChange={e=>type(e.target.value)}/>
-   <button disabled={!body.trim()}>{active?'Atualizar nota':'Salvar nota'}</button>
-   {active&&<button type="button" onClick={()=>edit()}>Cancelar edição</button>}
-  </form>
-  <input type="search" aria-label="Pesquisar notas" value={q} placeholder="Buscar por pasta ou texto" onChange={e=>search(e.target.value)}/>
-  {m.state.notes.filter(n=>(n.body+' '+n.folder).toLowerCase().includes(q.toLowerCase())).map(n=>
-   <article key={n.id} className="ph-box"><small>{n.folder||'Notas'} · {stamp(n.changed)}</small><p>{n.body}</p>
-    <div className="ph-row"><button onClick={()=>{edit(n);document.querySelector('.ph-body')?.scrollTo(0,0)}}>Editar</button>
-    <button onClick={async()=>{if(confirm('Excluir a nota?')&&await m.run('erase',{id:n.id,revision:n.revision})&&active?.id===n.id)edit()}}>Excluir</button></div></article>)}
  </>
 }
 

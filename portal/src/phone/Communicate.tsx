@@ -1,14 +1,16 @@
 import {useEffect,useRef,useState} from 'react'
 import {stamp,type Model,type Message,type Fields} from './api'
 import {Evidence} from './Evidence'
-import {Attachment} from './media'
+import {Attachment,Upload} from './media'
+import {Recorder} from './Tools'
+import {ContactCard,Dialer,MessageActions,RoomOptions} from './apps/Comms'
 
 export function Contacts({model:m,mode,chat}:{model:Model;mode:'contacts'|'calls';chat:(peers:string[])=>void}){
  const {state:s,device,run,name,dial}=m
- const [number,numberTo]=useState(''),[label,type]=useState(''),[anonymous,hide]=useState(false)
+ const [number,numberTo]=useState(m.context||''),[label,type]=useState(''),[anonymous,hide]=useState(false)
  const [editing,edit]=useState('')
  return <>
-  {mode==='calls'?<>
+  {mode==='calls'?<><Dialer m={m}/>
    {device.npc&&<label><input type="checkbox" checked={anonymous} onChange={e=>hide(e.target.checked)}/> Ocultar meu número</label>}
    <small>As chamadas usam o microfone apenas após confirmação. O número oculto é um recurso narrativo.</small>
   </>:<form className="ph-box" onSubmit={async e=>{
@@ -21,7 +23,7 @@ export function Contacts({model:m,mode,chat}:{model:Model;mode:'contacts'|'calls
     {editing&&<button type="button" onClick={()=>{edit('');type('');numberTo('')}}>Cancelar</button>}
   </form>}
   <small>Linhas da campanha</small>
-  {s.people.map(p=>{
+  {[...s.people].sort((a,b)=>Number(!!s.contacts.find(t=>t.peer===b.id)?.details?.favorite)-Number(!!s.contacts.find(t=>t.peer===a.id)?.details?.favorite)).map(p=>{
     const contact=s.contacts.find(c=>c.peer===p.id)
     return <article className="ph-box" key={p.id}><strong>{name(p.id)}</strong><small>{p.number}</small>
       <div className="ph-row">
@@ -33,6 +35,7 @@ export function Contacts({model:m,mode,chat}:{model:Model;mode:'contacts'|'calls
         {contact&&<button onClick={()=>{if(confirm('Excluir o contato e retirar o bloqueio?'))void run('forget',{peer:p.id})}}>Excluir</button>}
        </>}
       </div>
+      <ContactCard m={m} peer={p.id}/>
       {mode==='contacts'&&contact&&<Evidence model={m} source={{contact:p.id}}/>}
     </article>
   })}
@@ -47,6 +50,8 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
  const {state:s,run,name,device}=m
  const [peers,pick]=useState<string[]>([]),[title,rename]=useState(''),[text,type]=useState('')
  const [file,attach]=useState(''),[at,schedule]=useState(''),[ttl,expiry]=useState(0)
+ const [quote,reply]=useState<Message>(),[once,only]=useState(false),[archive,archived]=useState(false)
+ const [extra,details]=useState<Fields>({}),[variants,vary]=useState<Record<string,string>>({})
  const [messages,put]=useState<Message[]>([]),[more,older]=useState(false),[busy,wait]=useState(false)
  const typing=useRef(0),tip=useRef<HTMLDivElement>(null),last=useRef(''),[loaded,ready]=useState(false)
  const current=s.rooms.find(x=>x.id===room)
@@ -55,8 +60,9 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
    if(!room||!visible||!s.signal)return
    let active=true
    void run<{messages:Message[]}>('history',{room},true).then(r=>{
-     if(!active||!r)return
+     if(!active)return
      ready(true)
+     if(!r){put([]);return}
      put(old=>{
        const first=r.messages[0]
        const keep=first&&r.messages.length===40?old.filter(x=>BigInt(x.id)<BigInt(first.id)&&!x.vanish):[]
@@ -77,7 +83,8 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
     <button disabled={!peers.length||!s.signal||peers.length>1&&!title.trim()} onClick={()=>chat(peers,title.trim())}>Iniciar conversa</button>
    </details>
    {!s.signal?<small>Sem sinal. As conversas voltam ao reconectar.</small>:!s.rooms.length&&<small>Você ainda não tem conversas.</small>}
-   {s.rooms.map(r=><button key={r.id} className="ph-box" onClick={()=>choose(r.id)}>
+   {s.rooms.some(t=>t.prefs?.archive)&&<button onClick={()=>archived(!archive)}>{archive?'Voltar às conversas':'Arquivadas'}</button>}
+   {s.rooms.filter(t=>!!t.prefs?.archive===archive).sort((a,b)=>Number(!!b.prefs?.pinned)-Number(!!a.prefs?.pinned)).map(r=><button key={r.id} className="ph-box" onClick={()=>choose(r.id)}>
      <b>{r.title||name(r.peers[0])} {r.unread?(' · '+r.unread):''}</b>
      <small>{r.typing&&Date.parse(r.typing)>m.now?'Digitando…':r.latest?stamp(r.latest):'Conversa aberta'}</small>
    </button>)}
@@ -85,35 +92,45 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
  </>
  return <>
    <div className="ph-row"><button onClick={()=>choose('')}>Conversas</button><b>{current?.title||name(current?.peers[0])}</b></div>
+   {current&&<RoomOptions m={m} r={current}/>}
    {current?.grouped&&<small>{current.peers.map(name).join(', ')}</small>}
    {more&&<button disabled={busy} onClick={async()=>{
      wait(true);const r=await run<{messages:Message[]}>('history',{room,before:messages[0]?.id},true);wait(false)
      if(r){put(old=>[...r.messages,...old]);older(r.messages.length===40)}
    }}>Mensagens anteriores</button>}
    {!loaded&&s.signal&&<small>Consultando histórico…</small>}
-   {messages.filter(x=>!x.vanish||Date.parse(x.vanish)>m.now).map(x=>{
+   <div className="app-thread" data-wall={current?.prefs?.wall}>{messages.filter(x=>!x.vanish||Date.parse(x.vanish)>m.now).map(x=>{
      const mine=x.sender===device.id
      return <article key={x.id} className="ph-bubble" data-mine={mine}>
-      {!mine&&<b>{name(x.sender)}</b>}
-      <p>{corrupt?x.body.split('').map((c,i)=>(i+Math.floor(m.now/1000/corrupt.frequency))%Math.max(2,Math.ceil(110/corrupt.intensity))===0?'▓':c).join(''):x.body}</p>
+      {!mine&&<b>{x.sender?name(x.sender):'Anônimo'}</b>}{x.quote&&<blockquote>{x.quote}</blockquote>}{x.details?.forward&&<small>Encaminhada</small>}{x.details?.edited&&<small>Editada</small>}
+      <p>{x.details?.corrupt?'▓ ▓▓▒ ▒▓▒':corrupt?x.body.split('').map((c,i)=>(i+Math.floor(m.now/1000/corrupt.frequency))%Math.max(2,Math.ceil(110/corrupt.intensity))===0?'▓':c).join(''):x.body}</p>
       <Attachment run={run} files={s.files} id={x.file_id}/>
       <small>{stamp(x.sent)}{mine?(x.seen?' · Lida por '+x.seen:x.delivered?' · Entregue a '+x.delivered:' · Enviada'):''}</small>
-      {x.vanish?<small>Expira em {Math.max(0,Math.ceil((Date.parse(x.vanish)-m.now)/1000))} s</small>:<Evidence model={m} source={{message:x.id}}/>}
+      <MessageActions m={m} room={room} msg={x} reply={reply} visible={visible}/>
+      {x.once||x.details?.deleted||x.details?.corrupt?null:x.vanish?<small>Expira em {Math.max(0,Math.ceil((Date.parse(x.vanish)-m.now)/1000))} s</small>:<Evidence model={m} source={{message:x.id}}/>}
      </article>
    })}
-   <div ref={tip}/>
+   </div><div ref={tip}/>
    {current?.typing&&Date.parse(current.typing)>m.now&&<small>Digitando…</small>}
    {!!pending&&<small>Envios pendentes nesta aba · {pending}</small>}
    <form className="ph-box ph-compose" onSubmit={async e=>{
      e.preventDefault();if(busy||!text.trim()&&!file)return
      wait(true)
-     const fields={room,body:text,file:file||undefined,nonce:crypto.randomUUID(),...(device.npc?{at:at?new Date(at).toISOString():undefined,ttl}:{})}
-     if(await send(fields)){type('');attach('');schedule('');if(at)m.report('Mensagem agendada.')}
+     const fields={room,body:text,once,details:{...extra,reply:quote?.id,...(device.npc&&Object.keys(variants).length?{variants}:{})},file:file||undefined,nonce:crypto.randomUUID(),...(device.npc?{at:at?new Date(at).toISOString():undefined,ttl}:{})}
+     if(await send(fields)){type('');attach('');schedule('');only(false);reply(undefined);details({});vary({});if(at)m.report('Mensagem agendada.')}
      wait(false)
    }}>
+    {quote&&<button type="button" onClick={()=>reply(undefined)}>× Resposta · {quote.body.slice(0,50)}</button>}
     <details><summary>{file?'Com arquivo':device.npc?'Anexar ou agendar':'Anexar arquivo'}</summary>
      <select aria-label="Anexo" value={file} onChange={e=>attach(e.target.value)}><option value="">Sem arquivo</option>{s.files.filter(f=>f.own).map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
+     <Upload run={run} report={m.report} after={attach}/>
+     <label><input type="checkbox" checked={once} onChange={e=>only(e.target.checked)}/> Visualização única</label>
+     {s.config?.where&&<button type="button" onClick={()=>{type(s.config!.where);details({...extra,location:s.config?.where})}}>Compartilhar localização fictícia</button>}
      {device.npc&&<>
+       <label><input type="checkbox" checked={!!extra.anonymous} onChange={e=>details({...extra,anonymous:e.target.checked})}/> Mensagem anônima</label>
+       <label><input type="checkbox" checked={!!extra.corrupt} onChange={e=>details({...extra,corrupt:e.target.checked})}/> Texto corrompido</label>
+       <button type="button" onClick={()=>void run('typing',{room},true)}>Simular digitação</button>
+       {current?.peers.map(id=><label key={id}>Versão para {name(id)}<input value={variants[id]||''} maxLength={1800} onChange={e=>{const next={...variants};if(e.target.value)next[id]=e.target.value;else delete next[id];vary(next)}}/></label>)}
        <label>Agendar envio<input type="datetime-local" value={at} onChange={e=>schedule(e.target.value)}/></label>
        <label>Expirar após (s) · 0 mantém<input type="number" min="0" max="86400" value={ttl} onChange={e=>expiry(+e.target.value)}/></label>
      </>}
@@ -124,5 +141,6 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
     }}/>
     <button className="ph-main" disabled={busy||!text.trim()&&!file}>{at?'Agendar':'Enviar'}</button>
    </form>
+   <details><summary>Gravar mensagem de voz</summary><Recorder model={m} after={attach} activeApp={visible}/></details>
  </>
 }

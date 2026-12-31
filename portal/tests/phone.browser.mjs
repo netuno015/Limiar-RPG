@@ -89,7 +89,7 @@ export async function phoneVoice({env,enter,notifyPlayer}){
   await click(p,'Abrir smartphone')
  }
  await pick(gm,'Telefone')
- await phone(gm).locator('input[type=checkbox]').check()
+ await phone(gm).getByLabel('Ocultar meu número').check()
  await pick(gm,'Ligar')
  await phone(gm).locator('.ph-ringing').getByText(/Chamando/).waitFor()
  notifyPlayer('UPDATE')
@@ -101,10 +101,30 @@ export async function phoneVoice({env,enter,notifyPlayer}){
   await p.waitForFunction(async()=>window.lastPeer?.connectionState==='connected'&&
    [...(await window.lastPeer.getStats()).values()].some(s=>s.type==='inbound-rtp'&&s.packetsReceived>0),null,{timeout:20000})
  }
+ await pick(player,'Colocar em espera')
+ assert.equal(await player.evaluate(()=>window.inputTrack.enabled),false)
+ await pick(player,'Retomar ligação')
+ assert.equal(await player.evaluate(()=>window.inputTrack.enabled),true)
  await pick(player,'Silenciar')
  assert.equal(await player.evaluate(()=>window.inputTrack.enabled),false)
  await pick(player,'Desligar')
  for(const p of [player,gm])await p.waitForFunction(()=>window.inputTrack.readyState==='ended'&&window.lastPeer.connectionState==='closed')
+ await phone(gm).getByText('Chamada em grupo',{exact:true}).click()
+ await phone(gm).getByRole('checkbox',{name:'Aurora'}).check()
+ await pick(gm,'Chamar grupo · até 5 linhas')
+ await button(phone(gm),'Sair da chamada').waitFor()
+ notifyPlayer('UPDATE')
+ await pick(player,'Participar')
+ for(const p of [gm,player]){
+   await p.waitForFunction(async()=>window.lastPeer?.connectionState==='connected'&&
+    [...(await window.lastPeer.getStats()).values()].some(s=>s.type==='inbound-rtp'&&s.packetsReceived>0),null,{timeout:22000})
+ }
+ await pick(player,'Colocar grupo em espera')
+ assert.equal(await player.evaluate(()=>window.inputTrack.enabled),false)
+ await pick(player,'Retomar grupo')
+ assert.equal(await player.evaluate(()=>window.inputTrack.enabled),true)
+ await pick(gm,'Sair da chamada')
+ for(const p of [gm,player])await p.waitForFunction(()=>window.inputTrack.readyState==='ended'&&window.lastPeer.connectionState==='closed')
 }
 
 export async function phoneMedia({env,enter,notifyPlayer}){
@@ -141,7 +161,7 @@ export async function phoneMedia({env,enter,notifyPlayer}){
  await home(p);await pick(p,'Radar')
  await phone(p).getByText('Sensor calibrado').waitFor()
  await home(p);await pick(p,'Navegador')
- await phone(p).locator('input[type=search]').fill('desaparecimento')
+ await phone(p).getByLabel('Pesquisar na rede').fill('desaparecimento')
  await phone(p).getByText('Jornal').waitFor()
  await home(p);await pick(p,'Câmera');await pick(p,'Abrir câmera');await pick(p,'Fotografar')
  await phone(p).getByRole('button',{name:/Abrir · Evidência/}).click()
@@ -151,7 +171,7 @@ export async function phoneMedia({env,enter,notifyPlayer}){
  await p.waitForTimeout(800)
  await pick(p,'Parar gravação');await pick(p,'Salvar áudio')
  await phone(p).getByRole('button',{name:/Gravação/}).click()
- await phone(p).locator('audio').waitFor()
+ await phone(p).locator('audio:visible').waitFor()
  await home(p);await phone(p).locator('.ph-dock button').nth(1).click()
  await phone(p).locator('button.ph-box').filter({hasText:'Arquivo'}).click()
  await phone(p).getByText('Escuta?').waitFor()
@@ -160,7 +180,7 @@ export async function phoneMedia({env,enter,notifyPlayer}){
  await pick(p,'Enviar')
  await phone(p).getByText(/em fila · descartar/).waitFor()
  await p.context().setOffline(false)
- await phone(p).getByText('Resposta ao reconectar').waitFor()
+ await phone(p).locator('p').filter({hasText:'Resposta ao reconectar'}).waitFor()
  notifyPlayer('UPDATE')
- assert.equal(await phone(p).getByText('Resposta ao reconectar').count(),1)
+ assert.equal(await phone(p).locator('p').filter({hasText:'Resposta ao reconectar'}).count(),1)
 }
