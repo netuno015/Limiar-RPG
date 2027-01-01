@@ -165,7 +165,7 @@ export function Library({model:m,app}:{model:Model;app:string}){
  if(!m.state.signal)return <small>Sem sinal na campanha.</small>
  return <>
    {app==='browser'&&<><small>Rede fictícia desta campanha</small><input type="search" placeholder="Pesquisar na rede" aria-label="Pesquisar na rede" value={q} onChange={e=>search(e.target.value)}/></>}
-   {!catalog.length&&<p>{q?'Nenhum resultado.':'Nenhum conteúdo publicado pelo mestre.'}</p>}
+   {!catalog.length&&app!=='store'&&<p>{q?'Nenhum resultado.':'Nenhum conteúdo publicado pelo mestre.'}</p>}
    {catalog.map(a=><article key={a.id} className="ph-box">
     <b>{a.title}</b>
     {app==='store'?<button onClick={()=>void m.run('install',{id:a.id,on:!m.state.installed.includes(a.id)})}>{m.state.installed.includes(a.id)?'Desinstalar':'Instalar'}</button>:

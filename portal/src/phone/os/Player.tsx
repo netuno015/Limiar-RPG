@@ -189,7 +189,7 @@ export function Player({model:m,start}:{model:Model;start:string}){
  const matches=db.items.filter(i=>!i.parent&&(app==='search'||app==='terminal'&&i.kind==='puzzle'&&i.skill==='tecnologia'||(app==='deep'?i.category==='DeepWeb':app==='recover'?['corrupt','deleted'].includes(i.status||''):app===i.kind&&(app!=='page'||i.category!=='DeepWeb')))
     &&[i.title,i.tags,i.category].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
  return <div className="os-player">
-   <button onClick={()=>launch('')}>‹ Limiar OS</button><b>{labels[app]}</b>
+   <button onClick={()=>launch('')}>‹ Limiar OS</button>{app!=='deep'&&<b>{labels[app]}</b>}
    {!visible(app)?<small>Aplicativo bloqueado.</small>:web.includes(app)&&(!m.state.signal||config.internet==='limited'&&['post','deep'].includes(app))?<small>Sem conexão disponível.</small>:
     path.length?item?<Reader key={item.id+item.rev} {...props} item={item} visit={visit} back={up}/>:<button onClick={up}>Item indisponível · voltar</button>:
     app==='terminal'?<Terminal m={m} items={db.items} visit={visit} close={()=>launch('')}/>:
@@ -205,7 +205,7 @@ export function Player({model:m,start}:{model:Model;start:string}){
     <>{['mission','emf'].includes(app)&&<article className="os-balance">Atividade · {config.activity??0}%<meter min={0} max={100} value={config.activity??0}/>{config.where}</article>}
      {app==='mission'&&<Symbols model={m}/>}
      {['mail','post'].includes(app)&&<Services m={m} kind={app}/>}
-     {app==='deep'&&<Shop m={m} deep/>}
+     {app==='deep'&&<><Shop m={m} deep/><b>Sites da investigação</b></>}
      <input type="search" aria-label="Pesquisar no aplicativo" placeholder="Nome, categoria ou etiqueta" value={q} onChange={e=>search(e.target.value)}/>
      {!matches.length&&<small>Nenhum registro disponível.</small>}
      {matches.map(t=><Tile key={t.id} item={t} visit={visit}/>)}</>}

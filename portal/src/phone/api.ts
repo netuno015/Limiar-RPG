@@ -41,6 +41,7 @@ export function peerName(state:State,id?:string){
   return state.contacts.find(c=>c.peer===id)?.label||state.people.find(p=>p.id===id)?.label||'Número desconhecido'
 }
 export const problems:Record<string,string>={
+  shop_nex:'NEX insuficiente para esta compra.',shop_approval:'Solicite autorização do mestre para comprar uma unidade.',
   phone_denied:'Acesso negado. Confira o vínculo, o destinatário e os bloqueios.',
   phone_conflict:'O conteúdo mudou em outra sessão. Reabra para conferir a versão atual.',
   bank_locked:'Conta bloqueada pelo mestre.',bag_full:'Espaço insuficiente no inventário. Confira peso e reservas.',coupon_invalid:'Cupom inválido para este carrinho.',
