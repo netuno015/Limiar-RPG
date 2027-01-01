@@ -1189,7 +1189,7 @@
         if (replay?.kind?.startsWith('attack-')) return campaignRoll({kind:'attack',weapon:replay.value.split(':')[1],mode:replay.kind==='attack-test'?'test':'damage',title:label});
         if (payload.attribute) return campaignRoll({kind:'attribute',attr:payload.attribute,bonus:payload.bonus || 0,title:label});
         const part=payload.components?.[0];
-        if (part) return campaignRoll({kind:'damage',type:part.type,formula:part.formula+(part.attribute?'+{'+part.attribute+'}':''),title:label});
+        if (part) return campaignRoll({kind:'damage',type:part.type,formula:part.formula,source:payload.source,title:label});
         return campaignRoll({kind:'free',formula:payload.expression,title:label});
       }
       let roll;
@@ -2713,7 +2713,7 @@
     'blood-attack': () => rollInTable('Arma de Sangue · ataque', { attribute: 'FOR', bonus: motor.skill(character,'luta').total, finalBonus: true }),
     'blood-damage': () => {
       const weapon = motor.power(character, 'arma-de-sangue');
-      if (weapon) rollInTable('Arma de Sangue · dano', { components: [{ type:'sangue', formula: weapon.enhanced ? '1d10' : '1d6', attribute:'FOR' }] });
+      if (weapon) rollInTable('Arma de Sangue · dano', { source:'blood', components: [{ type:'sangue', formula: weapon.enhanced ? '1d10' : '1d6', attribute:'FOR' }] });
     },
     'anatomy': () => {
       const anatomy = motor.power(character, 'anatomia-insana');

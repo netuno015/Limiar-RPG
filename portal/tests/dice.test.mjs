@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
+import {readFile,readdir} from 'node:fs/promises'
 import {muralDatabase} from './muralDb.mjs'
 
 test('Dados nativos • interpretador, campanhas e ficha',async t=>{
@@ -67,7 +68,7 @@ test('Dados nativos • interpretador, campanhas e ficha',async t=>{
    await login(null);await assert.rejects(list(),/permission denied/)
    await login(gm);assert.deepEqual((await call('fetch',{},other)).cards,[])
  })
- await t.test('perícias, macros dinâmicas, efeitos, armas e atributo zero',async()=>{
+ await t.test('repetição de perícias lê a ficha atual, efeitos, armas e atributo zero',async()=>{
    await login(one)
    const s=await roll({kind:'skill',agent,skill:'investigacao'})
    assert.equal(s.expression,'3#d20+5')
@@ -77,16 +78,38 @@ test('Dados nativos • interpretador, campanhas e ficha',async t=>{
    assert.equal(atk.expression,'2#d20+14');assert.equal(atk.threshold,18)
    const d=await roll({kind:'attack',agent,weapon:'blade',mode:'critical'})
    assert.equal(d.count,7);assert.equal(d.parts[0].roll.rows[0].fixed,2)
-   const formula='{INT}#d20+{INVESTIGACAO}'
-   await call('save',{name:'Buscar',formula})
-   assert.equal((await call('fetch')).macros[0].formula,formula)
-   assert.equal((await roll({formula,agent})).expression,s.expression)
    await login(gm);await call('effect',{skill:'investigacao',targets:[agent],bonus:4,minutes:5})
    await login(one);await query("update public.characters set data=jsonb_set(data,'{attributes,INT}','4') where id=$1",[agent])
-   assert.equal((await roll({formula,agent})).expression,'4#d20+9')
+   const again=await call('repeat',{id:s.id})
+   assert.equal((await list()).find(c=>c.id===again.id).expression,'4#d20+9')
    await login(two)
-   assert.equal((await call('fetch')).macros.length,0)
-   await assert.rejects(call('roll',{kind:'free',formula,agent}),/dice_agent/)
+   await assert.rejects(call('repeat',{id:s.id}),/dice_repeat/)
+   await assert.rejects(call('roll',{kind:'free',formula:'d20',agent}),/dice_agent/)
+ })
+ await t.test('Arma de Sangue usa o poder e a Força da ficha mesmo após uma repetição',async()=>{
+   await login(one)
+   const input={kind:'damage',agent,source:'blood',bonus:2,formula:'99d100'}
+   await assert.rejects(roll(input),/dice_weapon/)
+   const arm=async enhanced=>query("update public.characters set data=jsonb_set(data,'{abilities}',$2::jsonb) where id=$1",[agent,JSON.stringify([{id:'arma',power:{key:'arma-de-sangue',enhanced}}])])
+   await arm(false)
+   const normal=await roll(input)
+   assert.equal(normal.expression,'1d6+4')
+   assert.equal(normal.parts[0].type,'sangue')
+   await arm(true)
+   await query("update public.characters set data=jsonb_set(data,'{attributes,FOR}','3') where id=$1",[agent])
+   const again=await call('repeat',{id:normal.id})
+   assert.equal((await list()).find(c=>c.id===again.id).expression,'1d10+5')
+ })
+ await t.test('repetição manual conserva o menor resultado, visibilidade e ajuste único',async()=>{
+   await login(two)
+   const saved=await roll({formula:'3#d20+1',low:true,bonus:4,scope:'private'})
+   const again=await call('repeat')
+   const card=(await list()).find(c=>c.id===again.id)
+   assert.notEqual(saved.id,again.id)
+   assert.equal(card.expression,'3#d20+5')
+   assert.equal(card.final,Math.min(...card.rows.map(x=>x.total)))
+   await login(gm)
+   assert.ok(!(await list()).some(c=>c.id===again.id))
  })
  await t.test('solicitações coletivas e individuais, DT oculta e resposta única',async()=>{
    await login(gm)
@@ -141,4 +164,43 @@ test('Dados nativos • interpretador, campanhas e ficha',async t=>{
    await login(gm)
    await assert.rejects(apply((await roll({kind:'damage',formula:'d6'})).id),/dice_consent/)
  })
+})
+
+test('Atualização dos dados preserva os cartões e converte repetição de expressões antigas',async t=>{
+ const dir=new URL('../../supabase/migrations/',import.meta.url)
+ const migration=(await readdir(dir)).find(file=>file.endsWith('_simplificar_dados.sql'))
+ assert.ok(migration)
+ const {db,rpc,query,one,two,gm,campaign,login}=await muralDatabase(t,{deferMigration:migration})
+ const call=async(op,fields={})=>(await rpc('campaign_dice',campaign,op,{nonce:randomUUID(),...fields})).campaign_dice
+ await login(one)
+ const [{id:agent}]=await query('insert into public.characters(owner_id,name,data) values($1,$2,$3) returning id',
+   [one,'Lia',{attributes:{INT:3},skills:{investigacao:{training:5}}}])
+ await rpc('campaign_action',campaign,'link',agent,'')
+ const formula='{INT}#d20+{INVESTIGACAO}'
+ await call('save',{name:'Busca',formula})
+ const original=await call('roll',{kind:'free',scope:'secret',formula,agent,bonus:2})
+ const before=(await call('fetch')).cards
+ assert.equal(before[0].expression,'3#d20+7')
+ await db.exec('reset role')
+ await db.exec(await readFile(new URL(migration,dir),'utf8'))
+ const [state]=await query(`select to_regclass('limiar_private.dice_macros') is null as removed,
+   to_regprocedure('limiar_private.dice_expand(jsonb,uuid,uuid,text,boolean)') is null as removed_fn,
+   recipe ? 'formula' as raw from limiar_private.dice_log where id=$1`,[original.id])
+ assert.deepEqual(state,{removed:true,removed_fn:true,raw:false})
+ await login(one)
+ const after=await call('fetch')
+ assert.deepEqual(after.cards,before)
+ assert.equal(Object.hasOwn(after,'macros'),false)
+ await query("update public.characters set data=jsonb_set(data,'{attributes,INT}','4') where id=$1",[agent])
+ const result=await call('repeat',{id:original.id})
+ const card=(await call('fetch')).cards.find(c=>c.id===result.id)
+ assert.equal(card.expression,'3#d20+7')
+ assert.equal(card.scope,'secret')
+ await login(two)
+ assert.deepEqual((await call('fetch')).cards,[])
+ for(const user of [one,gm]){
+   await login(user)
+   for(const action of ['save','forget'])await assert.rejects(call(action,{formula,name:'Busca'}),/dice_(denied|invalid)/)
+   await assert.rejects(call('roll',{kind:'free',agent,formula}),/dice_invalid/)
+ }
 })

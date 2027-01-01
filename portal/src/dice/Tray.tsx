@@ -1,7 +1,7 @@
 import {useEffect,useRef,type CSSProperties} from 'react'
 import type {Card,Roll} from './api'
 
-export const themes:Record<string,string>={Limiar:'#c6334a',Sangue:'#ed092f',Morte:'#414051',Energia:'#a433ff',Conhecimento:'#e6ad32',Medo:'#e3edff',Obsidiana:'#383844',Celestial:'#297aff'}
+export const themes:Record<string,string>={Limiar:'#c6334a',Sangue:'#ed092f',Morte:'#15141b',Energia:'#a433ff',Conhecimento:'#e6ad32',Medo:'#e3edff'}
 export const defaults={enabled:true,sound:false,color:'',theme:'Limiar',finish:'Metal',surface:'Veludo',spark:true}
 export type Style=typeof defaults
 export function Appearance({style,update}:{style:Style;update:(s:Style)=>void}){
@@ -113,7 +113,7 @@ export function Tray({card,style}:{card:Card;style:Style}){
        for(const {vertices,normal:[x,y,z],index} of shapes){
          if(z<-.01)continue
          ctx.beginPath();vertices.forEach(([u,v])=>ctx.lineTo(size*u,size*v));ctx.closePath()
-         ctx.globalAlpha=style.finish==='Cristal'?.65:1;ctx.fillStyle=c;ctx.fill()
+         ctx.globalAlpha=style.finish==='Cristal'?.65:1;ctx.fillStyle=style.theme==='Limiar'&&!style.color&&index!==0?'#18141a':c;ctx.fill()
          const light=Math.max(0,Math.min(1,(z-y-x*.6)*.55))
          ctx.fillStyle='rgba(0,0,0,'+(.71-.63*light)+')';ctx.fill();ctx.globalAlpha=1
          if(style.finish==='Metal'){

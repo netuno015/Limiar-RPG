@@ -15,7 +15,7 @@ export function Targets({agents,targets,set,edit=false}:{agents:Agent[];targets:
 type Props={s:State;send:Send}
 export function RollForm({s,send,preset:p,agent,scope,npc}:{preset:Preset;agent?:Agent;scope:string;npc:string}&Props){
  const [kind,change]=useState(p.kind||'free'),[formula,write]=useState(p.formula??'1d20'),[skill,pick]=useState(p.skill||'investigacao')
- const [name,rename]=useState(p.title||''),[attr,attribute]=useState(p.attr||'INT'),[type,damage]=useState(p.type||'generic'),[custom,specify]=useState('')
+ const [attr,attribute]=useState(p.attr||'INT'),[type,damage]=useState(p.type||'generic'),[custom,specify]=useState('')
  const [faces,die]=useState(20),[count,times]=useState(1),[repeat,groups]=useState(1),[keep,choose]=useState(''),[amount,take]=useState(1)
  const [bonus,add]=useState(p.bonus||0),[penalty,subtract]=useState(0),[dt,dc]=useState(String(p.dt??'')),[hidden,hide]=useState(!!p.hidden)
  const [weapon,arm]=useState(p.weapon||''),[mode,attack]=useState(p.mode||'test'),[include,conditional]=useState(!!p.include)
@@ -27,13 +27,13 @@ export function RollForm({s,send,preset:p,agent,scope,npc}:{preset:Preset;agent?
  }
  const selected=agent?.weapons.some(w=>w.id===weapon)||p.weapon===weapon&&!!weapon?weapon:''
  return <form className="dx-block" onSubmit={e=>{e.preventDefault();void send('roll',{
-   kind,agent:agent?.id,npc,scope,request:p.request,title:p.title,story,dt:number(dt),hidden,bonus:bonus-penalty,
+   kind,source:p.source,agent:agent?.id,npc,scope,request:p.request,title:p.title,story,dt:number(dt),hidden,bonus:bonus-penalty,
    ...(manual?{formula,low,type:type==='custom'?custom:type}:kind==='skill'?{skill}:kind==='attribute'?{attr}:kind==='attack'?{weapon:selected||undefined,mode,include,skill:selected?undefined:skill}:{})
  })}}>
  {p.title&&<h3>{p.title}</h3>}{!!p.cost&&<small>Custo na ficha após rolar · {p.cost} pontos</small>}
- <label>Rolagem<select value={kind} disabled={!!p.request||!!p.cost||p.locked} onChange={e=>{change(e.target.value);if(e.target.value==='attack')pick('luta')}}>{options(kinds)}</select></label>
+ <label>Rolagem<select value={kind} disabled={!!p.request||!!p.cost||p.locked||!!p.source} onChange={e=>{change(e.target.value);if(e.target.value==='attack')pick('luta')}}>{options(kinds)}</select></label>
  <fieldset className="dx-block dx-inputs" disabled={p.locked}>
- {manual?<><div className="dx-faces">{[2,3,4,6,8,10,12,20,100].map(n=><button type="button" key={n} aria-pressed={faces===n} onClick={()=>compose(count,n)}>D{n}</button>)}</div>
+ {p.source==='blood'?<small>Dano de Sangue · {formula} + Força da ficha</small>:manual?<><div className="dx-faces">{[2,3,4,6,8,10,12,20,100].map(n=><button type="button" key={n} aria-pressed={faces===n} onClick={()=>compose(count,n)}>D{n}</button>)}</div>
  <div className="dx-grid">
  <label>Quantidade<input type="number" min="1" max="100" required value={count||''} onChange={e=>compose(+e.target.value)}/></label>
  <label>Faces<input type="number" min="2" max="1000" required value={faces||''} onChange={e=>compose(count,+e.target.value)}/></label>
@@ -41,7 +41,7 @@ export function RollForm({s,send,preset:p,agent,scope,npc}:{preset:Preset;agent?
  <label>Combinar<select value={keep} onChange={e=>compose(count,faces,repeat,e.target.value)}>{options({'':'Somar',kh:'Maiores',kl:'Menores'})}</select></label>
  {keep&&<label>Manter<input type="number" min="1" max={count} required value={Math.min(count,amount)||''} onChange={e=>compose(count,faces,repeat,keep,+e.target.value)}/></label>}
  <label>Resultado<select value={low?'low':'high'} onChange={e=>lowest(e.target.value==='low')}>{options({high:'Maior',low:'Menor'})}</select></label></div>
- <label>Expressão<input value={formula} maxLength={180} required onChange={e=>write(e.target.value)} placeholder="2d6+1d8+5"/></label>
+ <label>Expressão<input value={formula} maxLength={200} required onChange={e=>write(e.target.value)} placeholder="2d6+1d8+5"/></label>
  {kind==='damage'&&<><label>Tipo de dano<select value={type} onChange={e=>damage(e.target.value)}>{options(damageTypes)}</select></label>
  {type==='custom'&&<input placeholder="Nome do tipo" maxLength={40} required value={custom} onChange={e=>specify(e.target.value)}/>}</>}</>:<>
  {kind==='attack'&&<><label>Arma<select value={selected} disabled={!!p.committed} onChange={e=>arm(e.target.value)}><option value="">Teste sem arma</option>{agent?.weapons.map(w=><option value={w.id} key={w.id}>{w.name}</option>)}
@@ -60,8 +60,6 @@ export function RollForm({s,send,preset:p,agent,scope,npc}:{preset:Preset;agent?
  <label>Evento narrativo<input maxLength={160} value={story} onChange={e=>narrate(e.target.value)}/></label></>}
  <button className="dx-main" disabled={!manual&&!agent}>Rolar {kind==='skill'?s.skills[skill]?.name:manual?formula:kinds[kind]}{bonus!==penalty?' '+signed(bonus-penalty):''}</button>
  {!manual&&!agent&&<small>Selecione o agente cuja ficha será usada no teste.</small>}
- {manual&&<div className="dx-line"><input aria-label="Nome da macro" value={name} onChange={e=>rename(e.target.value)} maxLength={50} placeholder="Nome do favorito"/>
- <button type="button" disabled={!name.trim()||!formula.trim()} onClick={()=>void send('save',{name,formula:formula+(bonus!==penalty?(bonus>penalty?'+':'')+(bonus-penalty):'')})}>☆ Salvar macro</button></div>}
  </form>
 }
 export function Master({s,send,scope}:Props&{scope:string}){

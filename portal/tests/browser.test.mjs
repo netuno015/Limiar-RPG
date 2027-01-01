@@ -1570,7 +1570,7 @@ async function muralSession(t){
   return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind),notifyDice:kind=>notifyDice(kind),failNext:uid=>{failRead=uid}}
 }
 
-test('Dados nativos · mestre e agente no chat, pedido, macro e animação',async t=>{
+test('Dados nativos · mestre e agente no chat, pedido, repetição e animação',async t=>{
   const {env,enter,notifyDice}=await muralSession(t)
   await env.login(env.one)
   const [{id}]=await env.query('insert into public.characters(owner_id,name,data) values($1,$2,$3) returning id',
@@ -1611,15 +1611,47 @@ test('Dados nativos · mestre e agente no chat, pedido, macro e animação',asyn
   await click(player,'Enviar')
   await player.getByText('/initiative · /sanity',{exact:true}).waitFor()
   await click(player,'Rolar')
-  await player.getByLabel('Expressão',{exact:true}).fill('{INT}#d20+2')
-  await player.getByLabel('Nome da macro').fill('Busca')
-  await click(player,'☆ Salvar macro')
-  await click(player,'Macros')
-  await player.getByRole('button',{name:/Busca.*INT/}).click()
-  await player.locator('.dx-cards code').filter({hasText:'2#d20+2'}).waitFor()
+  await player.getByLabel('Expressão',{exact:true}).fill('2#d20+2')
+  await click(player,'Rolar 2#d20+2')
+  const result=player.locator('.dx-cards code').filter({hasText:'2#d20+2'})
+  await result.waitFor()
+  await click(player.locator('.dx-cards article').first(),'Repetir')
+  await result.nth(1).waitFor()
   await click(player,'Histórico')
   await player.locator('.dx-stats').waitFor()
   assert.ok(await player.locator('.dx-body').evaluate(n=>n.scrollWidth<=n.clientWidth+1))
+})
+
+test('Dados nativos · seis temas, preferências legadas e navegação sem atalhos obsoletos',async t=>{
+  const {enter}=await muralSession(t)
+  const page=await enter(false)
+  const key='limiar-dados-'+user.id
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  const themes=page.locator('.dx-themes button')
+  const active=page.locator('.dx-themes button[aria-pressed=true]')
+  const options=async()=>{
+    await click('Dados e chat da campanha')
+    await click('Opções')
+    assert.deepEqual(await page.locator('.dx-shell nav button').allTextContents(),['Chat','Rolar','Histórico','Opções','Ajuda'])
+    assert.deepEqual(await themes.allTextContents(),['Limiar','Sangue','Morte','Energia','Conhecimento','Medo'])
+  }
+  await options()
+  assert.equal(await active.innerText(),'Limiar')
+  for(const theme of ['Obsidiana','Celestial']){
+    await page.evaluate(({key,theme})=>localStorage.setItem(key,JSON.stringify({theme,color:'#232323',sound:true,finish:'Cristal'})),{key,theme})
+    await page.reload()
+    await options()
+    assert.equal(await active.innerText(),'Limiar')
+    const prefs=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key)
+    assert.equal(prefs.theme,'Limiar')
+    assert.equal(prefs.color,'')
+    assert.equal(prefs.sound,true)
+    assert.equal(prefs.finish,'Cristal')
+  }
+  await click('Energia')
+  await page.reload()
+  await options()
+  assert.equal(await active.innerText(),'Energia')
 })
 
 test('Dados nativos · clicar na perícia da ficha vinculada lê o treino no servidor',async t=>{

@@ -6,7 +6,7 @@ O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) abre em **Ag
 
 ## Dados e chat da campanha
 
-Abra o botão **D20** na campanha ou na ficha vinculada. No mural, use **D20 · Dados e chat**. O [guia de rolagens](DADOS.md) explica os comandos, as macros, os testes coletivos e as permissões.
+Abra o botão **D20** na campanha ou na ficha vinculada. No mural, use **D20 · Dados e chat**. O [guia de rolagens](DADOS.md) explica os comandos, os testes coletivos e as permissões.
 
 ## Murais de investigação
 

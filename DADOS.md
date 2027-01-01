@@ -33,13 +33,12 @@ Na [conta do Limiar](https://netuno015.github.io/Limiar-RPG/conta/), abra uma ca
 
 Mensagens comuns são texto. O chat exibe os 40 registros recentes. A aba **Histórico** pagina as rolagens, com filtros de personagem, sessão, tipo e expressão. As estatísticas usam todos os resultados autorizados que correspondem ao filtro. A média natural inclui os dados descartados. O percentual de sucesso usa testes cuja DT é conhecida pelo leitor.
 
-## Fichas, macros e celular
+## Fichas e celular
 
-- Em **Rolar**, defina a expressão, dê um nome e escolha **Salvar macro**. A aba **Macros** permite executar, editar e excluir seus favoritos naquela campanha. Use `{INT}#d20+{INVESTIGACAO}` ou `{AGI}#d20+{PONTARIA}`. As chaves das perícias usam o nome sem acentos. Os atributos disponíveis são FOR, AGI, INT, PRE e VIG.
 - Nos testes da ficha, o servidor usa a versão salva, incluindo treino, outros modificadores, carga, condições, poderes e equipamentos. Por padrão, atributo zero usa o menor de dois D20. Uma perícia que exige treino não pode ser rolada como teste de ficha sem o treino necessário.
 - Em uma ficha vinculada, use o ícone da perícia, do atributo ou as ações de ataque. Confira os ajustes antes de confirmar. **Rolar na campanha** em itens, habilidades, poderes e rituais abre o painel. Se o texto não indicar uma fórmula, revise e informe os dados adequados. Para gastar pontos em ações, use **Conjurar** ou o ataque completo na ficha. Uma rolagem livre ou uma repetição no chat não consome recursos.
 - No terminal do smartphone da campanha, use `roll 2d6+3`. A confirmação ocorre no painel. Manifestações interativas permitem abrir um teste de sanidade.
-- Em **Opções**, ajuste tema, cor, material, superfície, partículas, movimento e som. As preferências são locais. A animação representa até 12 dados simultaneamente. Todos os resultados continuam no cartão. O modo de movimento reduzido prevalece sobre a animação.
+- Em **Opções**, escolha entre Limiar (padrão), Sangue, Morte, Energia, Conhecimento e Medo. Ajuste a cor, o material, a superfície, as partículas, o movimento e o som. As preferências são locais. A animação representa até 12 dados simultaneamente. Todos os resultados continuam no cartão. O modo de movimento reduzido prevalece sobre a animação.
 
 ## Para o mestre
 
@@ -53,7 +52,7 @@ Mensagens comuns são texto. O chat exibe os 40 registros recentes. A aba **Hist
 
 A função `campaign_dice` valida o usuário da sessão, a campanha e os vínculos. As tabelas de conteúdo são privadas. O canal `dice_events` usa políticas de acesso por usuário e entrega somente um aviso para consultar o servidor. Os destinatários são fixados no envio. Sair da campanha remove o acesso. Após falha de conexão, use **Reenviar com segurança** para reutilizar o identificador do envio.
 
-Expressões livres aceitam até 200 caracteres, 16 termos, 100 dados no total, 2 a 1.000 faces e modificador de até 10.000 em módulo. As macros aceitam 180 caracteres. Há um limite de 24 envios por conta a cada dez segundos em cada campanha, 20 agentes por rolagem em massa e 40 alvos por solicitação. A aleatoriedade vem de `pgcrypto` com descarte de amostras fora do intervalo uniforme.
+Expressões livres aceitam até 200 caracteres, 16 termos, 100 dados no total, 2 a 1.000 faces e modificador de até 10.000 em módulo. Há um limite de 24 envios por conta a cada dez segundos em cada campanha, 20 agentes por rolagem em massa e 40 alvos por solicitação. A aleatoriedade vem de `pgcrypto` com descarte de amostras fora do intervalo uniforme.
 
 Para validar sem usar contas reais, execute a partir da raiz, com as dependências e o Chromium do projeto instalados e o portal compilado.
 
