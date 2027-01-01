@@ -4,6 +4,10 @@
 
 O [portal de contas](https://netuno015.github.io/Limiar-RPG/conta/) abre em **Agentes** após o login. As fichas e campanhas da conta ficam no Supabase e funcionam sem o servidor de mesa. Em **Campanhas → Nova campanha**, personalize a capa, as regras e as aprovações. Em **Adicionar agente**, escolha uma ficha ou crie uma e confirme o vínculo. Consulte o [fluxo, a configuração e os testes](portal/README.md). O cadastro externo depende do remetente de e-mail e das URLs de retorno. A ficha local e a instalação Node descritas abaixo mantêm os próprios dados.
 
+## Dados e chat da campanha
+
+Abra o botão **D20** na campanha ou na ficha vinculada. No mural, use **D20 · Dados e chat**. O [guia de rolagens](DADOS.md) explica os comandos, as macros, os testes coletivos e as permissões.
+
 ## Murais de investigação
 
 Na campanha, abra **Murais → Criar mural**. O mestre pode reunir evidências e fios, conferir a visão de cada jogador e apresentar a investigação durante a sessão. Consulte o [guia dos murais](MURAIS.md) para conhecer as permissões, o salvamento e os limites de arquivo.

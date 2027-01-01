@@ -7,6 +7,7 @@ import { supabase } from './supabase'
 import { listing, message, writeBoard, type Listing, type Signal } from './muralApi'
 import { MuralWindow } from './MuralWindow'
 import { PhoneHub } from './phone/PhoneHub'
+import { DiceHub } from './dice/DiceHub'
 import { SurfaceButton, SurfaceSample } from './MuralSurface'
 
 const Session=createContext<{revision:number;open:(id:string)=>void}>({revision:0,open:()=>{}})
@@ -75,6 +76,7 @@ export function LiveMurals({children}:{children:ReactNode}) {
   },[campaign,user,key])
   return <Session.Provider value={{revision,open:id=>setOpened({key,id})}}>
     {children}
+    {isId(campaign)&&<DiceHub key={'dice/'+key+'/'+agent} campaign={campaign} user={user} initial={agent} mural={!!active}/>}
     {(isId(campaign)||isId(agent))&&<PhoneHub key={key+'/'+agent} campaign={isId(campaign)?campaign:null}
       agent={isId(agent)?agent:null} revision={phoneRevision} mural={!!active}/>}
     {active && <MuralWindow key={key+active} campaign={campaign} id={active} revision={revision} presentation={opened?.token}

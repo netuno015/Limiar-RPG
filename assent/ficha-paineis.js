@@ -78,6 +78,7 @@
     const info = (name, value) => value == null || value === '' ? '' : `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
     const fields = [];
     const actions = [];
+    if (!weapon && host.nativeDice?.()) actions.push(button('Rolar na campanha', 'campaign-die', tag, 'die'));
     if (weapon) {
       const check = mechanics.skillIndex.get(item.check);
       fields.push(['Tipo', kind?.[0] || item.weaponType], ['Perícia', check?.name], ['Atributo', item.attribute],

@@ -1,3 +1,4 @@
+import {openDice} from '../../dice/api'
 import {useEffect,useRef,useState,type CSSProperties} from 'react'
 import {GlyphArt} from '../../SigilLayer'
 import {stamp,type Run} from '../api'
@@ -55,6 +56,7 @@ export function Scene({layers,run,quiet,still,number,open,dismiss,preview=false}
        {['future','memory','clock'].includes(k)&&<small>{stamp(Date.now()+(k==='future'?86400000:k==='memory'?-86400000:-s.elapsed*3))}</small>}
        {(!phone||picked)&&<>{s.mime&&<AssetView run={run} op={preview?'os_preview':'os_layer'} args={preview?{id:s.file}:{run:s.run,stage:s.stage,rev:s.rev}} volume={quiet?0:s.volume} paused={s.paused} elapsed={s.elapsed}/>}
        {text&&<p>{text}</p>}</>}
+       {!preview&&interactive&&document.querySelector('.dx-root')&&<button onClick={()=>openDice({kind:'sanity',title:'Manifestação digital'})}>Testar sanidade</button>}
        {k==='app'&&<button onClick={()=>open(s.app)}>Abrir {apps[s.app]}</button>}
        {k==='contact'&&<button onClick={()=>open('contacts')}>Contatos · {s.sender}</button>}
        {(phone||s.end==='answer')&&!picked&&<button onClick={()=>answer(a=>[...a,id])}>Atender</button>}

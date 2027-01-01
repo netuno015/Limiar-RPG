@@ -211,6 +211,11 @@ async function session(t, options = {}) {
     }
     if (path === '/auth/v1/logout') return route.fulfill({ status: 204, headers })
     if (req.headers().authorization !== 'Bearer ' + token) unexpected.push('sem sessão')
+    if(path==='/rest/v1/rpc/campaign_dice'){
+      if(!options.wall)return respond({pending:[]})
+      try{return respond(await options.wall('campaign_dice',req.postDataJSON()))}
+      catch(e){return respond({message:e.message,code:'P0001'},400)}
+    }
     if(path==='/rest/v1/rpc/handset'){
       if(!options.phone)return respond({devices:[]})
       try{return respond(await options.phone(req.postDataJSON()))}
@@ -1492,7 +1497,7 @@ test('ferramentas do mural controlam câmera, grupos, desenho, enigmas e apresen
 
 async function muralSession(t){
   const env=await muralDatabase(t)
-  let notifyPlayer, delayed=false,failRead
+  let notifyPlayer,notifyDice, delayed=false,failRead
   // Exercita a inscrição do SDK sem conexão ao projeto real. A notificação
   // só dispara uma leitura, e a resposta vem das políticas do Postgres local.
   const socket=ws=>ws.onMessage(raw=>{
@@ -1501,12 +1506,16 @@ async function muralSession(t){
     if(event==='phx_join'){
       const changes=request.config.postgres_changes.map((item,i)=>({...item,id:i+1}))
       assert.deepEqual(changes.map(c=>c.event),['INSERT','UPDATE'])
-      assert.ok(changes.every(c=>c.table==='mural_events' && c.filter==='user_id=eq.'+user.id))
+      const table=changes[0].table
+      assert.ok(['mural_events','dice_events'].includes(table))
+      assert.ok(changes.every(c=>c.table===table && c.filter==='user_id=eq.'+user.id))
       response.postgres_changes=changes
-      notifyPlayer=type=>{
-        const data={schema:'public',table:'mural_events',type,columns:[],record:{},old_record:{}}
+      const publish=type=>{
+        const data={schema:'public',table,type,columns:[],record:{},old_record:{}}
         ws.send(JSON.stringify([join,null,topic,'postgres_changes',{ids:[changes.find(c=>c.event===type).id],data}]))
       }
+      if(table==='dice_events')notifyDice=publish
+      else notifyPlayer=publish
     }
     if(ref)ws.send(JSON.stringify([join,ref,topic,'phx_reply',{status:'ok',response}]))
   })
@@ -1515,6 +1524,10 @@ async function muralSession(t){
     const work=serial.then(async()=>{
       await env.login(uid)
       if(command==='mural_events')return env.query('select * from public.mural_events')
+      if(command==='campaign_dice'){
+        assert.equal(body.p_id,campaignId)
+        return (await env.rpc(command,env.campaign,body.p_action,body.p_data)).campaign_dice
+      }
       if(command==='handset'){
         assert.equal(body.p_campaign,campaignId)
         const payload=(await env.rpc('handset',env.campaign,body.p_device,body.p_action,body.p_data)).handset
@@ -1554,8 +1567,84 @@ async function muralSession(t){
     await page.getByRole('button',{name:'Murais',exact:true}).waitFor()
     return page
   }
-  return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind),failNext:uid=>{failRead=uid}}
+  return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind),notifyDice:kind=>notifyDice(kind),failNext:uid=>{failRead=uid}}
 }
+
+test('Dados nativos · mestre e agente no chat, pedido, macro e animação',async t=>{
+  const {env,enter,notifyDice}=await muralSession(t)
+  await env.login(env.one)
+  const [{id}]=await env.query('insert into public.characters(owner_id,name,data) values($1,$2,$3) returning id',
+    [env.one,'Laura',{attributes:{PRE:3,INT:2},skills:{percepcao:{training:5}}}])
+  await env.rpc('campaign_action',env.campaign,'link',id,'')
+  const master=await enter(true),player=await enter(false)
+  const click=(p,n)=>p.getByRole('button',{name:n,exact:true}).click()
+  await click(master,'Dados e chat da campanha')
+  await click(master,'Mestre')
+  await click(master,'Selecionar todos')
+  await click(master,'Solicitar teste')
+  await master.getByText('Teste enviado.').waitFor()
+  notifyDice('INSERT')
+  await player.locator('.dx-alert button').click()
+  await click(player,'Rolar Percepção')
+  await player.locator('.dx-cards code').filter({hasText:'3#d20+5'}).waitFor()
+  const values=await player.locator('.dx-cards article').first().locator('.dx-rows b').allTextContents()
+  assert.equal(values.length,3)
+  assert.equal(await player.locator('.dx-tray canvas').getAttribute('aria-label'),'Dados '+values.join(', '))
+  for(const cmd of ['2d6+1d8+5','/private 1d4','/gm d100','/secret d10','Sem ruídos']){
+    await player.getByLabel('Mensagem ou rolagem').fill(cmd)
+    await click(player,'Enviar')
+    await player.waitForFunction(()=>document.querySelector('.dx-chat input')?.value==='')
+  }
+  await click(master,'Chat')
+  await click(master,'Atualizar dados')
+  await master.getByText('Sem ruídos').waitFor()
+  assert.equal(await master.locator('.dx-cards code').filter({hasText:'1d4'}).count(),0)
+  await master.locator('.dx-cards code').filter({hasText:'d100'}).waitFor()
+  for(const [cmd,expected] of [['/r 4d6kh3','4d6kh3'],['/roll 2d20kl1','2d20kl1'],['/initiative','Iniciativa'],
+    ['/attack','Ataque'],['/sanity','Vontade'],['/damage 2d8+1 fogo','2d8+1'],['/heal 1d6','1d6'],['/repeat','1d6']]){
+    await player.getByLabel('Mensagem ou rolagem').fill(cmd)
+    await click(player,'Enviar')
+    await player.waitForFunction(()=>document.querySelector('.dx-chat input')?.value==='')
+    await player.locator('.dx-cards article').first().getByText(expected,{exact:true}).waitFor()
+  }
+  await player.getByLabel('Mensagem ou rolagem').fill('/help')
+  await click(player,'Enviar')
+  await player.getByText('/initiative · /sanity',{exact:true}).waitFor()
+  await click(player,'Rolar')
+  await player.getByLabel('Expressão',{exact:true}).fill('{INT}#d20+2')
+  await player.getByLabel('Nome da macro').fill('Busca')
+  await click(player,'☆ Salvar macro')
+  await click(player,'Macros')
+  await player.getByRole('button',{name:/Busca.*INT/}).click()
+  await player.locator('.dx-cards code').filter({hasText:'2#d20+2'}).waitFor()
+  await click(player,'Histórico')
+  await player.locator('.dx-stats').waitFor()
+  assert.ok(await player.locator('.dx-body').evaluate(n=>n.scrollWidth<=n.clientWidth+1))
+})
+
+test('Dados nativos · clicar na perícia da ficha vinculada lê o treino no servidor',async t=>{
+  const {env,wall}=await muralSession(t)
+  await env.login(env.one)
+  const data={identity:{name:'Agente Íris'},attributes:{INT:3,PRE:2,FOR:1,VIG:1,AGI:1},skills:{investigacao:{training:5,others:0}}}
+  const [{id}]=await env.query('insert into public.characters(owner_id,name,data) values($1,$2,$3) returning id',[env.one,'Agente Íris',data])
+  await env.rpc('campaign_action',env.campaign,'link',id,'')
+  const sheets=[{id,name:'Agente Íris',owner_id:user.id,updated_at:new Date().toISOString(),data}]
+  const {page,group}=await session(t,{member:true,sheets,wall:wall(env.one)})
+  group.agents=[{id,user_id:user.id,pending:false,name:sheets[0].name}]
+  await page.goto(root+'/fichas/'+id+'?campanha='+campaignId)
+  await login(page)
+  const frame=page.frameLocator('iframe')
+  await frame.locator('#mobile-skills').click()
+  await frame.locator('[data-action=roll-skill][data-value=investigacao]').first().click()
+  const tray=page.getByRole('dialog',{name:'Dados da campanha'})
+  await tray.getByLabel('Bônus',{exact:true}).fill('2')
+  await tray.getByRole('button',{name:/Rolar Investigação/}).click()
+  await tray.getByText('3#d20+7',{exact:true}).waitFor()
+  await tray.getByRole('button',{name:'Fechar dados'}).click()
+  await page.reload()
+  await page.getByRole('button',{name:'Dados e chat da campanha'}).click()
+  await tray.getByText('3#d20+7',{exact:true}).waitFor()
+})
 
 test('investigação viva sincroniza dossiês, desenhos, eventos privados, retomada e cursores',async t=>liveInvestigation(await muralSession(t)))
 test('símbolos progressivos no mural do mestre e do jogador',async t=>progressiveSymbols(await muralSession(t)))
@@ -1666,6 +1755,12 @@ test('OS 2 · compra no aparelho, terminal e isolamento da internet externa',asy
  assert.equal((await input.inputValue()).trim(),'whoami')
  await input.press('Enter')
  await phone.locator('pre[aria-live]').filter({hasText:'matheus_rodrigues'}).waitFor()
+ await input.fill('roll 2d6+3')
+ await input.press('Enter')
+ const dice=p.getByRole('dialog',{name:'Dados da campanha'})
+ await click(dice,'Rolar 2d6+3')
+ await dice.locator('.dx-cards article').first().getByText('2d6+3',{exact:true}).waitFor()
+ await click(dice,'Fechar dados')
  await click(phone,'Início do celular')
  await click(phone,'Limiar OS')
  await click(phone,'DeepWeb')
@@ -1761,6 +1856,9 @@ test('jogadores investigam em duas sessões, debatem e apresentam sem expor o ca
   }
   await click(a,'Murais')
   await a.locator('.mural-cover').click()
+  await act('D20 · Dados e chat')
+  await a.getByLabel('Mensagem ou rolagem').waitFor()
+  await act('Fechar dados')
   await act('Investigar')
   await shot('ferramentas')
   await act('Caderno pessoal')

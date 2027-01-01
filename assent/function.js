@@ -142,6 +142,7 @@
   let masterView;
   const dialog = $('#dialog');
   const editorHost = { dialog, esc: escapeHtml, icon, field, select: selectField, openDialog, button: makeButton, makeId,
+    nativeDice: () => !!portal?.roll,
     owner: () => portal?.owner || panelOwner, pointsLabel: () => character.pointsLabel || 'PD' };
   const tabScroll = new Map();
   const originActions = originUI.actions({...editorHost,agent:()=>character,edit:editOrigin,openForm,confirm:confirmAction,
@@ -1162,11 +1163,35 @@
       { attribute: skill.attr, bonus: calculation.total, finalBonus: true, training: calculation.training }, { kind: 'skill', value: key }));
   }
 
+  function campaignRoll(preset, action, onSuccess) {
+    const agent = character;
+    if (action?.cost && action.cost > rules.combatBudget(agent, action.kind === 'ritual')) throw new Error('Saldo ou limite do turno insuficiente.');
+    if (action?.failures?.length) throw new Error(action.failures.join(' · '));
+    if (dialog.open) dialog.close();
+    saveNow();
+    let done = false;
+    portal.roll({ ...preset, cost: action?.cost || 0, committed: (final) => {
+      if (done || character !== agent) return;
+      done = true;
+      if (action?.cost) resourceChange({ kind:'combat', op:'spend', amount:action.cost, ritual:action.kind==='ritual', name:action.name });
+      onSuccess?.(final);
+      saveNow();
+    }}).catch(error => toast(error.message, true));
+  }
+
   async function rollInTable(label, payload, replay) {
     const agent = character;
     const owner = panelOwner;
     const session = state.liveSessions[agent.id];
     try {
+      if (portal?.roll) {
+        if (replay?.kind === 'skill' || payload.skill) return campaignRoll({kind:'skill',skill:payload.skill || replay.value,bonus:payload.extra || 0});
+        if (replay?.kind?.startsWith('attack-')) return campaignRoll({kind:'attack',weapon:replay.value.split(':')[1],mode:replay.kind==='attack-test'?'test':'damage',title:label});
+        if (payload.attribute) return campaignRoll({kind:'attribute',attr:payload.attribute,bonus:payload.bonus || 0,title:label});
+        const part=payload.components?.[0];
+        if (part) return campaignRoll({kind:'damage',type:part.type,formula:part.formula+(part.attribute?'+{'+part.attribute+'}':''),title:label});
+        return campaignRoll({kind:'free',formula:payload.expression,title:label});
+      }
       let roll;
       if (apiClient.available && session) {
         await ensureSynced(agent.id, session);
@@ -1200,6 +1225,14 @@
       const additional = anatomy ? Number(values.additional || 0) : 0;
       const amount = Number(values.amount) + additional;
       if (!Number.isSafeInteger(additional) || additional < 0 || amount > 999999) throw new Error('Confira o total do dano.');
+      if (portal?.roll && additional && !anatomy.enhanced) {
+        return campaignRoll({kind:'free',formula:'1d4',title:'Anatomia Insana',locked:true},null,die=>{
+          if (!Number.isInteger(die)) return toast('Resultado enviado ao mestre. Confirme o dano com ele antes de descontar os PV.',true);
+          const ignored=rules.powers.anatomy(character,die)?additional:0;
+          if (amount>ignored) resourceChange({kind:'combat',op,amount:amount-ignored,reduction:Number(values.reduction||0),massive:values.massive==='on',damageType:values.damageType||''},true);
+          toast(ignored?'Anatomia Insana · adicional ignorado.':'Adicional aplicado.');
+        });
+      }
       const roll = additional && !anatomy.enhanced ? rules.rollFormula('1d4') : null;
       const ignored = additional && rules.powers.anatomy(character, roll?.total) ? additional : 0;
       resourceChange({ kind: 'combat', op, amount: amount - ignored, reduction: Number(values.reduction || 0), massive: values.massive === 'on', damageType: values.damageType || '' }, true);
@@ -1255,6 +1288,7 @@
     const owner = panelOwner;
     const session = state.liveSessions[agent.id];
     const command = attackRules.command(agent, id, mode, difficulty, includeConditional);
+    if (portal?.roll) return campaignRoll({kind:'attack',weapon:id,mode,dt:difficulty,include:includeConditional,title:command.name},command);
     const finish = (outcome, visible = true) => {
       if (owner !== panelOwner || agent !== character) return;
       recordRoll(`${outcome.label} · ${strikeLabel(outcome)}`, outcome.test || outcome.damage, agent, { kind: 'strike', value: `${mode}:${id}` });
@@ -1315,6 +1349,10 @@
           window.parent.dispatchEvent(new CustomEvent('limiar-os-ritual', { detail: { agent: owner, id: ritual.id } }));
         }
       };
+      if (portal?.roll && spell.effect) return campaignRoll({
+        kind:/cura|cicatriza|regenera/i.test(spell.name)?'heal':'damage',type:spell.type||'generic',
+        title:spell.name,formula:spell.effect,story:'DT do ritual '+spell.dt
+      },spell,emitCast);
       if (!session || !apiClient.available) {
         const outcome = rules.resolveAction(agent, spell);
         if (outcome.cost) resourceChange({ kind: 'combat', op: 'spend', ritual: !!outcome.ritual, amount: outcome.cost, name: outcome.label });
@@ -1352,6 +1390,7 @@
     openDialog(`Ataque · ${item.name}`, `<form><p>Custo de ${item.pdCost} PD. Disponíveis neste turno: ${rules.combatBudget(agent)}.</p>${extra}<p class="form-error dice-error" role="alert"></p><div class="form-actions"><button class="button primary" type="submit">Resolver</button></div></form>`, ({ difficulty, conditional }) => {
       const includeConditional = conditional === 'on';
       const command = rules.weaponAction(agent, item, difficulty === '' ? null : Number(difficulty), includeConditional);
+      if (portal?.roll) return campaignRoll({kind:'attack',weapon:id,mode:'full',dt:command.difficulty,include:includeConditional,title:item.name},command);
       if (!apiClient.available || !session) {
         const result = rules.resolveAction(agent, command);
         if (result.cost) resourceChange({ kind: 'combat', op: 'spend', amount: result.cost, name: result.label });
@@ -2605,6 +2644,15 @@
       if (item) { item.favorite = !item.favorite; renderPlay(); scheduleSave(); }
     },
     'ritual-cast': castEntry,
+    'campaign-die': (tag) => {
+      const [group,id] = tag.split(':');
+      const source = records(group).find(entry=>entry.id===id);
+      if (!source || !portal?.roll) return;
+      const text = [source.name,source.description,source.notes,source.effectText].join(' ');
+      const formula = source.versions?.normal?.formula || text.match(/\b\d{1,2}d\d{1,3}(?:[+-]\d+)?\b/i)?.[0];
+      const skill = source.effects?.find(effect=>effect.target==='skill')?.key;
+      campaignRoll({title:source.name, kind:formula?(/cura|cicatriza/i.test(text)?'heal':'damage'):skill?'skill':'free',skill,formula:formula||'1d20'});
+    },
     'dt-inspect': () => openDialog('Cálculo da DT de rituais', catalog.resultFormula(editorHost, 'DT final', motor.difficulty(character))),
     'load-inspect': () => {
       const load = loadFor();
@@ -2671,6 +2719,7 @@
       const anatomy = motor.power(character, 'anatomia-insana');
       if (!anatomy) return;
       if (anatomy.enhanced) return toast('Anatomia Insana · ignore o dano adicional de crítico ou ataque furtivo.');
+      if (portal?.roll) return campaignRoll({kind:'free',formula:'1d4',title:'Anatomia Insana'});
       const roll = rules.rollFormula('1d4');
       recordRoll('Anatomia Insana · ' + (rules.powers.anatomy(character, roll.total) ? 'ignore o dano adicional' : 'receba o dano adicional'), roll);
     },
@@ -2787,6 +2836,7 @@
     const session = state.liveSessions[character.id];
     try {
       const expression = input.value;
+      if (portal?.roll) return campaignRoll({kind:'free',formula:expression});
       rules.parseDice(expression);
       const result = apiClient.available && session ? await apiClient.api(window.LimiarMesa.sheetPath(session, 'rolls'), { token: session.ownerToken, method: 'POST', key: makeId(), data: { expression } }) : rules.rollFormula(expression);
       if (input.isConnected) { recordRoll('Rolagem livre', { ...result, expression }); error.hidden = true; }

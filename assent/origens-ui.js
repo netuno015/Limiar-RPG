@@ -450,7 +450,7 @@
         use(s,'test',{ skill:key,attribute,confirmed:true });
         consumed=true; dialog.close();
         const extra = assist ? ` · ajuda +${Number(values.aid)+2}` : '';
-        roll(action + ' · ' + option.name + extra,{attribute:attr,bonus:(calc?.total || 0) + option.bonus,finalBonus:!!skill,training:calc?.training});
+        roll(action + ' · ' + option.name + extra,{attribute:attr,bonus:(calc?.total || 0) + option.bonus,skill:skill?.key,extra:option.bonus,finalBonus:!!skill,training:calc?.training});
       });
       const ordinary=dialog.querySelector('[data-ordinary]');
       if (ordinary) ordinary.onclick=()=>{dialog.close();normal();};
@@ -527,7 +527,7 @@
             const skill=mechanics.skillIndex.get(values.skill);
             const attr=values.attribute || skill.attr;
             if (!origins.offer(s,skill.key,attr)) throw new Error('Este teste não se qualifica ou o poder já foi usado.');
-            ask(skill.key,attr,skill.name,()=>roll(skill.name,{attribute:attr,bonus:motor.skill(s,skill.key,attr).total,finalBonus:true}));
+            ask(skill.key,attr,skill.name,()=>roll(skill.name,{attribute:attr,skill:skill.key,bonus:motor.skill(s,skill.key,attr).total,finalBonus:true}));
           });
         return;
       }

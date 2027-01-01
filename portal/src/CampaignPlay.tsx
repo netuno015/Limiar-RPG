@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {supabase} from './supabase'
+import {rpc as rollDice} from './dice/api'
 import {explain} from './api'
 import type {AgentLink, Character} from './database'
 
@@ -73,7 +74,7 @@ export function usePlay(id:string,user:string){
   const refresh=useCallback(()=>send('read'),[send])
   useEffect(()=>{set(undefined);fail('');refresh();return ()=>{token.current++}},[refresh])
   usePlayEvents(id,user,refresh)
-  return {value,send,error,busy,refresh}
+  return {value,send,error,busy,refresh,campaign:id}
 }
 type Game=ReturnType<typeof usePlay>
 export function AgentMode({game,agent}:{game:Game;agent?:AgentLink}){
@@ -110,6 +111,8 @@ export function Combat({game,agents}:{game:Game;agents:AgentLink[]}){
   const {busy,send}=game
   const [values,set]=useState<Record<string,string>>({})
   const [omitted,omit]=useState<string[]>([])
+  const [rolling,wait]=useState(false),[rollError,report]=useState('')
+  const last=useRef<{selection:string;nonce:string}|undefined>(undefined)
   if(!turn)return game.error?null:<p role="status">Consultando turnos…</p>
   const {revision,order,round,position}=turn
   const active=order[position]
@@ -121,6 +124,17 @@ export function Combat({game,agents}:{game:Game;agents:AgentLink[]}){
       void send('start',{revision,order:roster.map(a=>({id:a.id,initiative:Number(values[a.id]||0)}))})
     }}>
       <p>Marque os participantes e informe as iniciativas. Empates mantêm a ordem da lista.</p>
+      <button type="button" disabled={rolling||busy||!roster.length} onClick={async()=>{
+        const targets=roster.map(a=>a.id),selection=targets.join(',')
+        if(last.current?.selection!==selection)last.current={selection,nonce:crypto.randomUUID()}
+        wait(true);report('')
+        try{
+          const rolled=await rollDice<Record<string,number>>(game.campaign,'batch',{targets,nonce:last.current.nonce,skill:'iniciativa'})
+          set(v=>({...v,...Object.fromEntries(Object.entries(rolled).map(([k,n])=>[k,String(n)]))}))
+          last.current=undefined
+        }catch(e){report((e as Error).message)}finally{wait(false)}
+      }}>{rolling?'Rolando…':'Rolar iniciativas no chat'}</button>
+      {rollError&&<p role="alert">{rollError}</p>}
       {agents.map(a=><div className="row play-entry" key={a.id}>
         <label className="mural-check"><input type="checkbox" checked={!omitted.includes(a.id)}
           onChange={e=>omit(e.target.checked?omitted.filter(v=>v!==a.id):[...omitted,a.id])}/>{a.name}</label>
@@ -128,7 +142,7 @@ export function Combat({game,agents}:{game:Game;agents:AgentLink[]}){
           aria-label={'Iniciativa de '+a.name} onChange={e=>set({...values,[a.id]:e.target.value})}/>
       </div>)}
       {!agents.length&&<p>Vincule um agente para iniciar o combate.</p>}
-      <button className="primary" disabled={busy||!roster.length}>Iniciar combate</button>
+      <button className="primary" disabled={busy||rolling||!roster.length}>Iniciar combate</button>
     </form>:<>
       <ol className="stack">{order.map((a,i)=><li className="row play-entry" key={a.id} aria-current={i===position?'step':undefined}>
         <span>{i===position?'Em turno · ':''}{agents.find(v=>v.id===a.id)?.name||'Desvinculado · encerre o combate'}</span>

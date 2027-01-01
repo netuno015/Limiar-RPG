@@ -138,6 +138,7 @@ export type Database = {
       mural_file: Rpc<import('./muralApi').Scope & { p_clue: string }, { mime: string; content: string }>
       mural_write: Rpc<import('./muralApi').Mutation, { id: string; version: number;copied?:string;ok?:boolean;uv?:string }>
       handset: Rpc<import('./phone/api').Request,Record<string,unknown>>
+      campaign_dice: Rpc<{p_id:string;p_action:string;p_data:Record<string,unknown>},Record<string,unknown>>
       campaign_overview: Rpc<{ p_id: string | null }, Campaign[]>
       save_campaign: Rpc<{ p_id: string | null; p_doc: CampaignDoc }, string>
       campaign_action: Rpc<{ p_id: string; p_action: Action; p_target: string | null; p_body: string }, undefined>

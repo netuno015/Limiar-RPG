@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useResource } from './useResource'
 import { useUser } from './auth'
+import {openDice,type Preset} from './dice/api'
 import { editorUrl, isId } from './paths'
 import type { Character } from './database'
 import * as api from './api'
@@ -10,6 +11,7 @@ import { Bars, Pentagram, person, record, safeImage } from './UI'
 
 type Data = Record<string, unknown>
 type Adapter = {
+  roll?: (preset:Preset)=>Promise<void>
   appearance: (data?: Parameters<typeof api.appearance>[1]) => ReturnType<typeof api.appearance>
   draft: Data | null
   saveDraft: (data: Data, now?: boolean) => void
@@ -262,6 +264,13 @@ function Workspace({
       }
     }
     const adapter: Adapter = {
+      roll: campaign&&current ? async preset=>{
+        // O teste deve ler a mesma versão da ficha que o jogador está vendo.
+        await flush.current()
+        for(let i=0;writing&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,100))
+        if(writing||dirty.current)throw Error('Salve as mudanças da ficha antes de rolar.')
+        openDice({...preset,agent:current.id})
+      }:undefined,
       hideNotes:delegated&&!(current as Shared).sharedNotes,
       appearance: data => api.appearance(user.id, data),
       draft,

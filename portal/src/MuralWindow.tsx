@@ -1,3 +1,4 @@
+import {openDice} from './dice/api'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './UI'
 import { defaultTack, everyone, listing, message, readBoard, readSymbols, writeBoard, type Board, type Person, type Picture, type Point, type Save, type Scope, type Tack } from './muralApi'
@@ -366,6 +367,7 @@ export function MuralWindow({campaign,id,revision,close,presentation}:{campaign:
     {!board && !error && !misses && <p role="status">Abrindo mural…</p>}
     {board && props && <>
       <div className="mural-toolbar">
+        <button type="button" onClick={()=>openDice({})}>D20 · Dados e chat</button>
         {master && <button className="primary" disabled={busy} onClick={()=>toggle('new')}><Icon name="plus"/>Nova pista</button>}
         {master && board.surface && <SurfaceButton campaign={campaign} surface={board.surface} disabled={busy||editing}
           update={surface=>{set(old=>old&&{...old,surface});void refresh()}}/>}

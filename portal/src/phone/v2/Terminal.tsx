@@ -2,6 +2,7 @@ import {useRef,useState,type KeyboardEvent} from 'react'
 import type {Model} from '../api'
 import type {Entry} from '../os/model'
 import {dataOf,style} from './common'
+import {openDice} from '../../dice/api'
 
 type Shell={cwd:string;history:string[];log:string[]}
 const fresh=():Shell=>({cwd:'/',history:[],log:[]})
@@ -52,7 +53,8 @@ export function Terminal({m,items,visit,close}:{m:Model;items:Entry[];visit:(s:s
    if(op==='exit'){
      const rest=sessions.filter((_,i)=>i!==index);persist(rest.length?rest:[fresh()],0);if(!rest.length)close();return
    }
-   if(op==='help')result=Object.entries(commands).map(([k,v])=>k.padEnd(10)+v).join('\n')+'\nUse nome ou índice após o comando.'
+   if(op==='roll'||op==='r')result=openDice({agent:m.device.agent||undefined,formula:arg||'1d20',title:'Terminal'})?'Confira a expressão e confirme no painel.':'Abra o terminal dentro da campanha para rolar.'
+   else if(op==='help')result=Object.entries(commands).map(([k,v])=>k.padEnd(10)+v).join('\n')+'\nroll 2d6   rolar na campanha\nUse nome ou índice após o comando.'
    else if(op==='whoami')result=user
    else if(op==='status')result=m.device.number+' · '+m.state.battery+'% · '+(m.state.signal?'Conectado':'Sem sinal')
    else if(op==='pwd')result=cwd
