@@ -1,8 +1,9 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {supabase} from '../supabase'
-import {command,help,rpc,scopes,type Card,type Data,type Pending,type Preset,type Send,type State} from './api'
+import {command,help,rpc,scopes,type Card,type ChatPage,type Pending,type Preset,type Send,type State} from './api'
 import {Cards,History} from './Cards'
+import {ClearChat,Trash} from './ClearChat'
 import {Master,RollForm} from './Controls'
 import {Appearance,defaults,themes,enableAudio,Tray,type Style} from './Tray'
 import './dice.css'
@@ -27,6 +28,7 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
  const [id,select]=useState<string|null>(initial||null),[scope,visibility]=useState('all'),[npc,name]=useState(''),[message,write]=useState('')
  const [preset,fill]=useState<Preset>({}),[revision,bump]=useState(0),[busy,wait]=useState(false),[error,fail]=useState(''),[status,say]=useState('')
  const [offline,report]=useState(''),[animation,animate]=useState<Card>(),[connected,live]=useState(false),[retry,retryWith]=useState<()=>void>()
+ const [clearing,confirmClear]=useState<{roll?:Card}>()
  const styleKey='limiar-dados-'+user,[style,paint]=useState(()=>loadStyle(styleKey)),submitting=useRef(false)
  useEffect(()=>{
    try{localStorage.setItem(styleKey,JSON.stringify(style))}
@@ -34,6 +36,16 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
  },[styleKey,style])
  const current=useRef(''),serial=useRef(0),isOpen=useRef(false),locked=useRef(false),queued=useRef(false)
  const agent=s?.agents.find(a=>a.id===(id??s.agents.find(a=>a.own)?.id))
+ const updateTray=useCallback((cards:Card[])=>{
+   const last=cards[0]
+   // Limpar pode trazer uma rolagem antiga ao topo. Anime só lançamentos novos.
+   if(!current.current)current.current=last?.id||'0'
+   if(last&&BigInt(last.id)>BigInt(current.current)){
+     current.current=last.id
+     if(last.expression)animate(last)
+   }
+   animate(previous=>previous&&cards.some(c=>c.id===previous.id)?previous:undefined)
+ },[])
  const refresh=useCallback(async()=>{
    if(document.hidden)return
    if(locked.current){queued.current=true;return}
@@ -43,14 +55,20 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
      const next=await rpc<State>(campaign,full?'fetch':'pending')
      if(seq!==serial.current)return
      notify(next.pending);report('')
-     if(full){
-       const last=next.cards[0]
-       if(last?.expression&&current.current&&current.current!==last.id)animate(last)
-       current.current=last?.id||'empty';set(next)
+     if(full&&isOpen.current){
+       updateTray(next.cards);set(next)
      }
    }catch(e){if(seq===serial.current){report((e as Error).message);if((e as Error).message.includes('acesso')){set(undefined);notify([])}}}
    finally{locked.current=false;if(queued.current){queued.current=false;void refresh()}}
- },[campaign])
+ },[campaign,updateTray])
+ const cleared=(result:ChatPage,notice:string)=>{
+   // Invalidar uma leitura iniciada antes da confirmação, mesmo em rede lenta.
+   serial.current++
+   set(old=>old&&{...old,cards:result.cards,asOf:result.asOf})
+   updateTray(result.cards)
+   confirmClear(undefined);say(notice)
+   void refresh()
+ }
  useEffect(()=>{
    const frame=requestAnimationFrame(()=>mount(mural?document.querySelector('dialog.mural-window[open]')||document.body:document.body))
    return ()=>cancelAnimationFrame(frame)
@@ -71,7 +89,10 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
  useEffect(()=>{
    isOpen.current=open
    if(open){if(dialog.current&&!dialog.current.open)dialog.current.showModal()}
-   else{dialog.current?.close();current.current='';animate(undefined)}
+   else{
+     dialog.current?.close();current.current='';animate(undefined)
+     serial.current++;set(undefined);confirmClear(undefined);say('')
+   }
    void refresh()
  },[open,root,refresh])
  const rollForm=useCallback((data:Preset={})=>{
@@ -131,6 +152,8 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
  <dialog ref={dialog} className="dx-panel" aria-label="Dados da campanha" onCancel={e=>{e.preventDefault();show(false)}} onClick={e=>{if(e.target===dialog.current)show(false)}}>
  <div className="dx-shell">
  <header className="dx-head"><D20/><div><h2>Dados da campanha</h2><small>{s?.rules.session||'Mesa'} · {connected?'Ao vivo':'Atualização periódica'}</small></div>
+ {tab==='Chat'&&<button className="dx-trash" type="button" aria-label="Limpar chat" title="Limpar chat"
+   disabled={busy||!s?.asOf} onClick={()=>confirmClear({})}><Trash/></button>}
  <button aria-label="Atualizar dados" onClick={()=>void refresh()}>↻</button><button aria-label="Fechar dados" onClick={()=>show(false)}>×</button></header>
  <nav>{tabs.map(label=>(label!=='Mestre'||s?.master)&&<button key={label} aria-pressed={tab===label} onClick={()=>{fail('');say('');if(label==='Rolar')rollForm();else change(label)}}>{label}</button>)}</nav>
  {offline&&<p role="alert">{offline} <button onClick={()=>void refresh()}>Tentar novamente</button></p>}
@@ -142,7 +165,7 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
  <div className="dx-body" ref={body}>
  {!s&&!offline&&<p>Carregando a mesa…</p>}
  {s&&tab==='Chat'&&<>{requests}{style.enabled&&animation&&<Tray card={animation} style={style}/>}
- <Cards cards={s.cards} s={s} send={send} campaign={campaign}/></>}
+ <Cards cards={s.cards} s={s} send={send} campaign={campaign} onClear={s.asOf?roll=>confirmClear({roll}):undefined}/></>}
  {s&&tab==='Rolar'&&<RollForm key={revision} s={s} send={send} preset={preset} agent={agent} scope={scope} npc={npc}/>}
  {s&&tab==='Histórico'&&<History campaign={campaign} s={s} send={send} revision={s.cards[0]?.id||''}/>}
  {s?.master&&tab==='Mestre'&&<><label>Visibilidade das rolagens em massa<select value={scope} onChange={e=>visibility(e.target.value)}>{Object.entries(scopes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><Master s={s} send={send} scope={scope}/></>}
@@ -155,5 +178,7 @@ export function DiceHub({campaign,user,initial,mural}:{campaign:string;user:stri
  <input autoComplete="off" aria-label="Mensagem ou rolagem" placeholder="Mensagem, 3#d20+5 ou /help" value={message} onChange={e=>write(e.target.value)} maxLength={1500}/>
  <button className="dx-main" disabled={!message.trim()||!!retry}>Enviar</button></form>}
  </fieldset>
- </div></dialog></div>,root)
+ </div></dialog>
+ {open&&clearing&&s&&<ClearChat campaign={campaign} state={s} roll={clearing.roll} done={cleared} cancel={()=>confirmClear(undefined)}/>}
+ </div>,root)
 }

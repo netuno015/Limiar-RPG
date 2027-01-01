@@ -33,6 +33,14 @@ Na [conta do Limiar](https://netuno015.github.io/Limiar-RPG/conta/), abra uma ca
 
 Mensagens comuns são texto. O chat exibe os 40 registros recentes. A aba **Histórico** pagina as rolagens, com filtros de personagem, sessão, tipo e expressão. As estatísticas usam todos os resultados autorizados que correspondem ao filtro. A média natural inclui os dados descartados. O percentual de sucesso usa testes cuja DT é conhecida pelo leitor.
 
+## Limpar o chat de dados
+
+Na aba **Chat**, toque na lixeira no canto superior direito. **Limpar para mim** oculta as rolagens só na sua conta, inclusive em outros aparelhos. Para ocultar uma única rolagem, use **Ocultar** no cartão. O mestre vê **Remover** no mesmo lugar.
+
+O mestre pode escolher todas as rolagens, a sessão atual ou até 40 rolagens por seleção. Use **Ver mais antigas** para incluir resultados anteriores. **Limpar para todos** aplica a escolha a toda a campanha, inclusive a quem estiver desconectado. A limpeza geral ou da sessão também oculta rolagens privadas no chat de seus destinatários, sem revelar o conteúdo ao mestre.
+
+As rolagens que chegarem durante a confirmação, as mensagens e os pedidos de teste continuam no chat. A aba **Histórico**, as estatísticas e a função de repetir rolagens mantêm as permissões originais.
+
 ## Fichas e celular
 
 - Nos testes da ficha, o servidor usa a versão salva, incluindo treino, outros modificadores, carga, condições, poderes e equipamentos. Por padrão, atributo zero usa o menor de dois D20. Uma perícia que exige treino não pode ser rolada como teste de ficha sem o treino necessário.
@@ -57,6 +65,6 @@ Expressões livres aceitam até 200 caracteres, 16 termos, 100 dados no total, 2
 Para validar sem usar contas reais, execute a partir da raiz, com as dependências e o Chromium do projeto instalados e o portal compilado.
 
 ```sh
-node --test portal/tests/dice.test.mjs
-node --test --test-name-pattern="Dados nativos|OS 2 · compra|jogadores investigam" portal/tests/browser.test.mjs
+node --test portal/tests/dice.test.mjs portal/tests/clearChat.test.mjs
+node --test --test-name-pattern="Limpar chat de dados|Dados nativos|OS 2 · compra|jogadores investigam" portal/tests/browser.test.mjs
 ```

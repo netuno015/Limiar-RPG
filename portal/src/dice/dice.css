@@ -17,6 +17,8 @@ dialog.mural-window .dx-alert{top:70px;bottom:auto}
 .dx-shell,.dx-content{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;margin:0;border:none;padding:0}
 .dx-root .dx-head,.dx-cards header,.dx-line,.dx-chat,.dx-actions,.dx-status,.dx-total{display:flex;align-items:center;gap:9px;position:static;padding:0;background:none;border:none;margin:0;height:auto}
 .dx-root .dx-head{padding:17px 18px 10px;color:var(--dx-accent)}
+.dx-root .dx-head .dx-trash{display:grid;place-items:center;flex:none;color:#f0cc99}
+.dx-root .dx-head .dx-trash:hover,.dx-root .dx-hide:hover{color:#ffc6c0;border-color:#dd807678;background:#6c393b4f}
 .dx-head>div,.dx-cards header div,.dx-line>:first-child,.dx-chat input,.dx-actions details{flex:1;overflow-wrap:anywhere}
 .dx-head button{border:0;font:20px/1 Georgia;width:34px;padding:0;background:#ffffff09}
 .dx-root .dx-head h2{font:600 21px/1.2 Georgia,serif;letter-spacing:.01em;text-transform:none;color:#fff5e8;margin:0}
@@ -54,6 +56,36 @@ dialog.mural-window .dx-alert{top:70px;bottom:auto}
 .dx-pass{color:#8be2af}.dx-fail,.dx-root [role=alert]{color:#ffa2a2}
 .dx-root summary{font-size:13px;color:#e6c497;padding:5px 0}
 .dx-root .dx-actions button{padding:6px 10px;min-height:30px}
+.dx-root .dx-actions{flex-wrap:wrap}
+.dx-root .dx-actions .dx-hide{color:#d3bec2;background:transparent}
+.dx-root .dx-clear{
+  position:fixed;inset:0;margin:auto;width:min(478px,calc(100vw - 28px));padding:0;
+  max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;
+  color:var(--dx-fg);color-scheme:dark;border:1px solid #c89b7066;border-radius:18px;
+  background:radial-gradient(ellipse at top left,#35262a,transparent 67%),#17151d;
+  box-shadow:0 20px 90px #000b;font:inherit;overflow-wrap:anywhere
+}
+.dx-clear::backdrop{background:#07060ac4}
+.dx-clear-inner{display:grid;gap:14px;padding:22px}
+.dx-clear-title{display:flex;align-items:center;gap:12px}
+.dx-clear-title span{display:grid;place-items:center;border:1px solid #f1b87938;background:#dba66615;color:var(--dx-accent);border-radius:12px;width:38px;height:38px;flex:none}
+.dx-root .dx-clear-title h3{margin:0;font-size:21px}
+.dx-root .dx-range{border:0;margin:0;padding:0;display:grid;gap:6px}
+.dx-range legend{padding:0 0 8px;font-weight:600;color:var(--dx-accent)}
+.dx-root .dx-range label,.dx-root .dx-pick label,.dx-root .dx-clear-one{
+ display:flex;align-items:center;gap:10px;border:1px solid var(--dx-line);border-radius:10px;
+ padding:10px 12px;background:#ffffff04;min-height:44px
+}
+.dx-root .dx-range label,.dx-root .dx-pick label{cursor:pointer}
+.dx-root .dx-range input{accent-color:var(--dx-accent);width:17px;height:17px;min-height:0;flex:none}
+.dx-root :is(.dx-range,.dx-pick) label:has(:checked){background:#e8bc8311;border-color:#e8bc8388;color:#ffdfaf}
+.dx-pick{display:grid;gap:6px;max-height:min(33dvh,300px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.dx-roll-caption{display:grid;gap:3px}
+.dx-clear-buttons{display:flex;gap:8px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--dx-line)}
+.dx-clear-buttons button{flex:auto;min-height:44px}
+.dx-clear-buttons .dx-clear-all{background:#512e36;color:#ffccc6;border-color:#d97a766e}
+.dx-clear-buttons .dx-clear-all:hover{background:#733e43;color:#ffe0da;border-color:#ed958e}
+.dx-shell .dx-content>p[role=status]{color:#c1e5c0;background:#90de8f0c;border-top:1px solid #9dd79129}
 .dx-chat{padding:12px;border-top:1px solid var(--dx-line);background:#1c1920}
 .dx-root .dx-main{background:linear-gradient(115deg,#f0cc99,#d7a36c);font-weight:700;color:#221814;padding:10px 15px}
 .dx-root .dx-request{width:100%;margin-bottom:10px;background:#403040;border-color:#d6b2f077;color:#f4dfab;box-shadow:0 8px 16px #0003}
@@ -79,9 +111,18 @@ dialog.mural-window .dx-alert{top:70px;bottom:auto}
  .dx-root .dx-launch{right:81px}
  .dx-root :is(input,select){font-size:16px}
  .dx-root .dx-head{padding:12px}
+ .dx-root .dx-head button{flex:none;width:40px;min-height:42px;padding:4px}
+ .dx-root .dx-actions button{min-height:40px}
+ .dx-clear-inner{padding:17px;gap:11px}
+ .dx-clear-buttons button{flex:1 1 100%}
+ .dx-clear-buttons button:first-child{order:1}
  .dx-body{padding:12px}
  .dx-root .dx-grid{grid-template-columns:repeat(auto-fit,minmax(85px,1fr))}
  .dx-root .dx-head h2{font-size:18px}
  .dx-root .dx-shell nav{flex-wrap:wrap;justify-content:center}
  .dx-shell nav button{padding:7px 6px}
+}
+@media(max-width:374px){
+ .dx-root .dx-head{gap:6px}
+ .dx-head>svg{display:none}
 }

@@ -23,7 +23,7 @@ function Apply({c,s,send}:{c:Card;s:State;send:Send}){
      void send('apply',{id:c.id,targets,confirmed:true}).then(ok=>{if(ok)set([])})
  }}>Confirmar {action}</button></>}</details>
 }
-export function Cards({cards,campaign,s,send}:{cards:Card[];campaign:string;s:State;send:Send}){
+export function Cards({cards,campaign,s,send,onClear}:{cards:Card[];campaign:string;s:State;send:Send;onClear?:(roll:Card)=>void}){
  const [pictures,set]=useState<Record<string,string>>({})
  const ids=[...new Set(cards.map(c=>c.agent).filter(Boolean))].sort().join(',')
  useEffect(()=>{
@@ -55,7 +55,9 @@ export function Cards({cards,campaign,s,send}:{cards:Card[];campaign:string;s:St
  {c.attr&&<small>{c.attr} {c.score} · {c.low?'Menor':'Maior'} resultado</small>}{c.threshold&&<small>Margem de crítico {c.threshold}</small>}
  {c.detail?.map((d,i)=><small key={i}>{d.label} {signed(d.value)}</small>)}
  <small>Dados riscados são descartados.</small></details>
- {c.mine&&<button onClick={()=>void send('repeat',{id:c.id})}>Repetir</button>}</div>}
+ {c.mine&&<button onClick={()=>void send('repeat',{id:c.id})}>Repetir</button>}
+ {onClear&&<button type="button" className="dx-hide" onClick={()=>onClear(c)}
+   aria-label={s.master?'Remover rolagem':'Ocultar rolagem'}>{s.master?'Remover':'Ocultar'}</button>}</div>}
  {s.master&&c.amount!=null&&<Apply c={c} s={s} send={send}/>}</>}
  </article>)}</div>
 }

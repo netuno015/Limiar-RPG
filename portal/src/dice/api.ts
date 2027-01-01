@@ -9,7 +9,8 @@ export type Card=Roll & {id:string;mine:boolean;agent:string;actor:string;player
  parts?:{amount:number;type:string;roll?:Roll}[];amount?:number;changes?:{agent:string;from:number;to:number;at:string;detail:{type:string;raw:number;applied:number}[]}[]}
 export type Pending={id:string;agent:string;actor:string;title:string;skill:string;dt:number|null;hidden:boolean}
 export type Page={actors?:Record<string,string>;cards:Card[];stats?:{total:number;crit:number;failed:number;average:number;min:number;maxDamage:number;dice:number;success:number}}
-export type State=Page & {pending:Pending[];master:boolean;rules:Rules;agents:Agent[]
+export type ChatPage={cards:Card[];asOf:string}
+export type State=ChatPage & {pending:Pending[];master:boolean;rules:Rules;agents:Agent[]
  skills:Record<string,{name:string;attr:string}>;effects:{agent:string;skill:string;bonus:number;expires:string}[]}
 export type Preset={source?:'blood';cost?:number;locked?:boolean;committed?:(final?:number)=>void;agent?:string;kind?:string;title?:string;formula?:string;skill?:string;attr?:string;weapon?:string;mode?:string;dt?:number;type?:string;include?:boolean;bonus?:number;story?:string;request?:string;hidden?:boolean}
 export type Send=(op:string,data:Data)=>Promise<boolean>
@@ -17,6 +18,8 @@ export const scopes:Record<string,string>={all:'Mesa inteira',secret:'Eu e o mes
 export const damageTypes:Record<string,string>={generic:'Genérico',balistico:'Balístico',corte:'Corte',impacto:'Impacto',perfuracao:'Perfuração',fogo:'Fogo',frio:'Frio',eletricidade:'Eletricidade',quimico:'Químico',mental:'Mental',sangue:'Sangue',morte:'Morte',energia:'Energia',conhecimento:'Conhecimento',medo:'Medo',custom:'Personalizado'}
 export const kinds:Record<string,string>={free:'Expressão',skill:'Perícia',attribute:'Atributo',attack:'Ataque',damage:'Dano',heal:'Cura',sanity:'Sanidade'}
 const errors:Record<string,string>={
+ dice_cutoff:'Atualize o chat e abra a confirmação novamente.',
+ dice_session_changed:'A sessão mudou. Feche esta janela e confira a sessão atual antes de limpar.',
  dice_scope:'Uma resposta deve ser visível ao mestre.',dice_denied:'Você não tem acesso a esta ação.',dice_agent:'Selecione um agente ativo desta campanha.',dice_invalid:'Confira o comando e os campos. Exemplo de rolagem válida — 3#d20+5.',
  dice_limit:'Use até 100 dados de 2 a 1000 faces, 16 termos e ajuste de até 10.000.',dice_skill:'Confira a perícia e o atributo selecionados.',
  dice_untrained:'Esta perícia requer treinamento.',dice_repeat:'Você ainda não fez uma rolagem nesta campanha.',dice_rate:'Aguarde alguns segundos entre os envios.',
