@@ -6,9 +6,13 @@ export function useDevice(device:Device,revision:number,visible:boolean){
  const token=useRef(''),delta=useRef(0),pending=useRef<Fields[]>([]),sending=useRef(false)
  const [state,set]=useState<State>(),[error,report]=useState(''),[offline,disconnect]=useState(false)
  const [count,queued]=useState(0),[serial,reload]=useState(0),[now,tick]=useState(Date.now)
+ const [activity,signal]=useState(''),until=useRef(0)
+ useEffect(()=>()=>clearTimeout(until.current),[])
  const refresh=useCallback(()=>reload(x=>x+1),[])
  const run:Run=useCallback(async<T,>(op:string,fields:Fields={},quiet=false)=>{
    try{
+     const busy=({download:'Baixando…',app_copy:'Importando…',m2_pay:'Transferindo…',m2_buy:'Pagando…',upload:'Enviando…'} as Record<string,string>)[op]
+     if(busy){signal(busy);clearTimeout(until.current);until.current=window.setTimeout(()=>signal(''),3000)}
      const result=await call<T>(campaign,id,op,{...fields,ticket:token.current})
      if(op==='unlock')token.current=(result as {ticket:string}).ticket
      if(op==='pin'||op==='lock'){token.current='';set(undefined)}
@@ -97,5 +101,5 @@ export function useDevice(device:Device,revision:number,visible:boolean){
    window.addEventListener('beforeunload',leaving)
    return ()=>window.removeEventListener('beforeunload',leaving)
  },[count])
- return {run,state,now,offline,refresh,error,report,send,count,discard:()=>{pending.current=[];queued(0)}}
+ return {run,state,now,activity,offline,refresh,error,report,send,count,discard:()=>{pending.current=[];queued(0)}}
 }

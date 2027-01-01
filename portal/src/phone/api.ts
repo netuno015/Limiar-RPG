@@ -12,7 +12,7 @@ export type Meeting={id:string;host:string;active:string[];signals:Record<string
 export type FileInfo={size?:number;folder?:string;info?:ItemInfo;opened?:string;id:string;name:string;mime:string;created:string;own:boolean}
 export type Content={id:string;title:string;kind:'app'|'map'|'page';body:string;file_id?:string}
 export type Contact={details?:Book;label:string;peer:string;blocked:boolean}
-export type Room={prefs?:{pinned?:boolean;archive?:boolean;mute?:boolean;wall?:string};owner?:boolean;id:string;peers:string[];title?:string;grouped:boolean;typing?:string;unread:number;pending:boolean;latest?:string}
+export type Room={discarded?:boolean;prefs?:{pinned?:boolean;archive?:boolean;mute?:boolean;wall?:string};owner?:boolean;id:string;peers:string[];title?:string;grouped:boolean;typing?:string;unread:number;pending:boolean;latest?:string}
 export type Message={once?:boolean;viewed?:boolean;quote?:string;details?:{corrupt?:boolean;edited?:boolean;forward?:boolean;deleted?:boolean;voicemail?:boolean;location?:string};reactions?:string[];id:string;sender:string;body:string;file_id?:string;sent:string;vanish?:string;seen:number;delivered:number}
 export type Note={info?:ItemInfo;mine?:boolean;writers?:string[];vault?:string;id:string;body:string;folder:string;revision:number;changed:string}
 export type EventKind=keyof typeof effects
@@ -23,7 +23,7 @@ export type Manifest={id:string;device:string;kind:EventKind;body:string;starts:
 export type Line={id:string;peer?:string;outgoing:boolean;answered?:string;deadline:string;sdp?:string;created:string;ended?:string}
 export type Settings={wall?:string;wallFile?:string;theme?:string;icons?:string;tone?:string;quiet?:boolean;still?:boolean
   alarm?:string;timer?:number;elapsed?:number;watch?:number}
-export type Base={lockLabel?:string;locked?:boolean;notice?:boolean;signal:boolean;battery:number;suspended:boolean;pinned:boolean;offset:number;server:string}
+export type Base={paid?:string[];fin?:string;anonymous?:boolean;style?:Record<string,string>;special?:boolean;lockLabel?:string;locked?:boolean;notice?:boolean;signal:boolean;battery:number;suspended:boolean;pinned:boolean;offset:number;server:string}
 export type State=Base & {policy?:Policy;personal?:Personal;meeting?:Meeting;folders?:Folder[];alerts?:{id:string;title:string;category:string;delivery:string}[];config?:Config;preferences?:Prefs;scene?:Scene;settings:Settings;notes:Note[];contacts:Contact[];files:FileInfo[];apps:Content[];installed:string[];
   rooms:Room[];people:Peer[];events:Manifest[];calls:Line[];live?:Line;next?:string;
   evidence:{id:string;board:string;shared:boolean;source:string;found:string;description:string}[]}
@@ -33,7 +33,7 @@ export type Fields=Record<string,unknown>
 export type Request={p_campaign:string|null;p_device:string|null;p_action:string;p_data:Fields}
 type Receipt={id:string;ticket?:string}
 export type Run=<T=Receipt>(op:string,fields?:Fields,quiet?:boolean)=>Promise<T|undefined>
-export type Model={launch:(id:string,value?:string)=>void;context?:string;conference:(ids:string[])=>void;device:Device;state:State;run:Run;now:number;time:Date;name:(id?:string)=>string;report:(s:string)=>void;
+export type Model={recording?:(active:boolean)=>void;launch:(id:string,value?:string)=>void;context?:string;conference:(ids:string[])=>void;device:Device;state:State;run:Run;now:number;time:Date;name:(id?:string)=>string;report:(s:string)=>void;
  refresh:()=>void;dial:(peer:string,anonymous:boolean)=>void;back:()=>void}
 export const stamp=(value:string|number)=>new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})
 export const hm=(d:Date)=>d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'UTC'})
@@ -43,6 +43,8 @@ export function peerName(state:State,id?:string){
 export const problems:Record<string,string>={
   phone_denied:'Acesso negado. Confira o vínculo, o destinatário e os bloqueios.',
   phone_conflict:'O conteúdo mudou em outra sessão. Reabra para conferir a versão atual.',
+  bank_locked:'Conta bloqueada pelo mestre.',bag_full:'Espaço insuficiente no inventário. Confira peso e reservas.',coupon_invalid:'Cupom inválido para este carrinho.',
+  challenge_time:'Tempo esgotado ou desafio ainda não iniciado.',refund_changed:'O item entregue foi alterado. Confira a ficha com o proprietário antes de estornar.',
   os_locked:'Faltam pistas ou fragmentos para abrir este item.',os_funds:'Recursos insuficientes para confirmar.',
   mural_invalid:'Confira os limites dos campos.',
   phone_file:'Formato de mídia inválido ou maior que 4 MB.',

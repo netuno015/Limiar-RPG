@@ -1,3 +1,4 @@
+import {Internet} from '../v2/Internet'
 import {useState} from 'react'
 import type {Model} from '../api'
 import {useFile} from '../media'
@@ -5,7 +6,8 @@ import {Share,ImportFile,useRecords,setPrefs} from './shared'
 import {StoryBody} from '../os/Explorer'
 import {toggle} from '../os/model'
 
-export function Network({m}:{m:Model}){
+export function Network({m,children}:{m:Model;children?:import('react').ReactNode}){
+ const [real,switchMode]=useState(false)
  const {items,save}=useRecords(m,'site')
  const [tabs,set]=useState([m.context||'']),[index,pick]=useState(0),[q,type]=useState(m.context||''),[privateMode,privacy]=useState(false)
  const [form,change]=useState('')
@@ -15,7 +17,8 @@ export function Network({m}:{m:Model}){
   if(!privateMode&&value.trim())void setPrefs(m,{webHistory:[value,...(prefs.webHistory||[]).filter(t=>t!==value)].slice(0,20)})
  }
  const sites=items.filter(a=>[a.title,a.data.url,a.data.keywords,a.body].join(' ').toLowerCase().includes(current.toLowerCase()))
- return <div className="ph-box">
+ return <><nav className="v2-actions"><button aria-pressed={!real} onClick={()=>switchMode(false)}>Campanha</button><button aria-pressed={real} onClick={()=>switchMode(true)}>Internet real</button></nav>
+ {real?<Internet m={m}/>:<div className="ph-box">
    <div className="ph-row">{tabs.map((name,i)=><button key={i} aria-pressed={i===index} onClick={()=>{pick(i);type(name)}}>{i+1} · {name.slice(0,10)}</button>)}
    <button disabled={tabs.length>=8} onClick={()=>{pick(tabs.length);set([...tabs,'']);type('')}}>+ Aba</button>
    <button disabled={tabs.length===1} onClick={()=>{const next=tabs.filter((_,i)=>i!==index);set(next);pick(0);type(next[0]||'')}}>Fechar aba</button></div>
@@ -35,7 +38,7 @@ export function Network({m}:{m:Model}){
       if(form.trim()&&await save('mail',a.title,form,{},{audience:[a.owner]})){change('');m.report('Resposta entregue ao NPC.')}}
     }><input maxLength={500} placeholder="Resposta fictícia · não use dados reais" value={form} onChange={e=>change(e.target.value)}/><button>{a.data.action}</button></form>}
    </article>)}
- </div>
+ {children}</div>}</>
 }
 export function Maps({m}:{m:Model}){
  const maps=m.state.apps.filter(a=>a.kind==='map')

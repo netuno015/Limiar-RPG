@@ -52,7 +52,7 @@ export function Vault({model:m,app,active=true}:{model:Model;app:string;active?:
 export function Recorder({model:m,after,activeApp=true}:{model:Model;after?:(id:string)=>void;activeApp?:boolean}){
  const ref=useRef<MediaRecorder|null>(null),active=useRef(true)
  const [status,set]=useState(''),[clip,save]=useState<Blob>()
- useEffect(()=>{active.current=true;return ()=>{active.current=false;ref.current?.stream.getTracks().forEach(t=>t.stop())}},[])
+ useEffect(()=>{active.current=true;return ()=>{active.current=false;m.recording?.(false);ref.current?.stream.getTracks().forEach(t=>t.stop())}},[])
  const visible=useRef(activeApp)
  useEffect(()=>{visible.current=activeApp;if(!activeApp&&ref.current&&ref.current.state!=='inactive')ref.current.stop()},[activeApp])
  async function record(){
@@ -69,11 +69,11 @@ export function Recorder({model:m,after,activeApp=true}:{model:Model;after?:(id:
        if(size>3700000&&rec.state==='recording')rec.stop()
      }
      rec.onstop=()=>{
-       rec.stream.getTracks().forEach(t=>t.stop())
+       m.recording?.(false);rec.stream.getTracks().forEach(t=>t.stop())
        if(active.current){set('');save(new Blob(chunks,{type:rec.mimeType}))}
      }
      rec.onerror=()=>{m.report('Erro durante a gravação.');rec.stream.getTracks().forEach(t=>t.stop());set('')}
-     rec.start(500);set('Gravando áudio')
+     rec.start(500);m.recording?.(true);set('Gravando áudio')
    }catch{stream?.getTracks().forEach(t=>t.stop());set('');m.report('Não foi possível usar o microfone.')}
  }
  async function store(){
@@ -85,7 +85,7 @@ export function Recorder({model:m,after,activeApp=true}:{model:Model;after?:(id:
  }
  return <div className="ph-box">
    {status&&<strong>{status}</strong>}
-   {(status==='Gravando áudio'||status==='Em pausa')?<><button onClick={()=>{if(status==='Em pausa'){ref.current?.resume();set('Gravando áudio')}else{ref.current?.pause();set('Em pausa')}}}>{status==='Em pausa'?'Retomar gravação':'Pausar gravação'}</button><button onClick={()=>ref.current?.stop()}>Parar gravação</button></>:
+   {(status==='Gravando áudio'||status==='Em pausa')?<><button onClick={()=>{if(status==='Em pausa'){ref.current?.resume();m.recording?.(true);set('Gravando áudio')}else{ref.current?.pause();m.recording?.(false);set('Em pausa')}}}>{status==='Em pausa'?'Retomar gravação':'Pausar gravação'}</button><button onClick={()=>ref.current?.stop()}>Parar gravação</button></>:
     clip?<><button disabled={!!status} onClick={()=>void store()}>Salvar áudio</button><button onClick={()=>save(undefined)}>Descartar</button></>:
     <button disabled={!!status||!!m.state.live} onClick={()=>void record()}>Iniciar gravação</button>}
  </div>
@@ -160,7 +160,7 @@ export function Camera({model:m}:{model:Model}){
 
 export function Library({model:m,app}:{model:Model;app:string}){
  const [q,search]=useState('')
- const catalog=m.state.apps.filter(a=>(app==='store'?a.kind==='app':app==='maps'?a.kind==='map':app==='browser'?a.kind==='page':a.id===app)
+ const catalog=m.state.apps.filter(a=>(app==='store'?a.kind==='app'&&!m.state.paid?.includes(a.id):app==='maps'?a.kind==='map':app==='browser'?a.kind==='page':a.id===app)
     &&(a.title+' '+a.body).toLowerCase().includes(q.trim().toLowerCase()))
  if(!m.state.signal)return <small>Sem sinal na campanha.</small>
  return <>
@@ -234,7 +234,8 @@ export function Settings({model:m}:{model:Model}){
  const [pin,key]=useState('')
  const save=(fields:object)=>void m.run('settings',{settings:fields})
  return <>
-  <section className="ph-box"><b>{m.device.label}</b><small>{m.device.number} · {m.device.campaignName}</small></section>
+  <section className="ph-box"><b>{m.device.label}</b><small>{m.device.number} · {m.device.campaignName}</small>
+   {m.state.special&&<small>iPhone 18 Pro Max · Preto profundo · 2 TB virtuais</small>}</section>
   <label>Tema<select value={cfg.theme||'dark'} onChange={e=>save({theme:e.target.value})}>
    <option value="dark">Noturno</option><option value="light">Luar</option><option value="red">Carmesim</option></select></label>
   <label>Papel de parede<select value={cfg.wallFile||cfg.wall||'veil'} onChange={e=>save(e.target.value.length>10?{wallFile:e.target.value}:{wall:e.target.value,wallFile:''})}>

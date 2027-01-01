@@ -107,6 +107,7 @@ export function Inspector({desk:d,item:n}:{desk:Desk;item:Item}){
    {date('release','Disponível a partir de')}{date('until','Indisponível após')}
    <label>Exigir pista do mural<select value={String(x.clue||'')} onChange={e=>change('clue',e.target.value||null)}><option value="">Sem exigência</option>
    {d.panel.boards.map(b=><optgroup key={b.id} label={b.title}><Links items={b.clues}/></optgroup>)}</select></label>
+   {num('seconds','Prazo do desafio em segundos · 0 sem limite',0,3600)}
    <label>Perícia de recuperação<select value={x.skill||''} onChange={e=>change('skill',e.target.value||null)}><option value="">{test?'Padrão do estado':'Sem teste'}</option><Options dict={skills}/></select></label>
    {test&&<>{num('dt','DT',15,100,1)}{num('modifier','Ajuste situacional',0,100,-100)}{num('tries','Tentativas',3,25,1)}
      {text('success','Sucesso')}{text('failure','Falha')}{text('critical','Falha crítica')}{file('partial','Mídia em caso de falha')}</>}

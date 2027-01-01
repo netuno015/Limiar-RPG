@@ -51,6 +51,14 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
  const [peers,pick]=useState<string[]>([]),[title,rename]=useState(''),[text,type]=useState('')
  const [file,attach]=useState(''),[at,schedule]=useState(''),[ttl,expiry]=useState(0)
  const [quote,reply]=useState<Message>(),[once,only]=useState(false),[archive,archived]=useState(false)
+ const [trash,bin]=useState(false),[selection,select]=useState<string[]>([]),[selecting,mode]=useState(false)
+ async function discard(action:'mine'|'all'|'clear'|'trash'){
+    if(!confirm({mine:'Apagar as mensagens selecionadas apenas para mim?',all:'Apagar para todos as mensagens selecionadas?',clear:'Limpar permanentemente meu histórico desta conversa?',trash:'Mover a conversa para minha lixeira?'}[action]))return
+    const r=action==='trash'?await run('m2_trash',{room,on:true}):await run('m2_hide',{room,ids:selection,clear:action==='clear',everyone:action==='all'})
+    if(!r)return
+    select([]);mode(false);put([]);older(false)
+    if(action==='trash')choose('')
+ }
  const [extra,details]=useState<Fields>({}),[variants,vary]=useState<Record<string,string>>({})
  const [messages,put]=useState<Message[]>([]),[more,older]=useState(false),[busy,wait]=useState(false)
  const typing=useRef(0),tip=useRef<HTMLDivElement>(null),last=useRef(''),[loaded,ready]=useState(false)
@@ -84,7 +92,8 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
    </details>
    {!s.signal?<small>Sem sinal. As conversas voltam ao reconectar.</small>:!s.rooms.length&&<small>Você ainda não tem conversas.</small>}
    {s.rooms.some(t=>t.prefs?.archive)&&<button onClick={()=>archived(!archive)}>{archive?'Voltar às conversas':'Arquivadas'}</button>}
-   {s.rooms.filter(t=>!!t.prefs?.archive===archive).sort((a,b)=>Number(!!b.prefs?.pinned)-Number(!!a.prefs?.pinned)).map(r=><button key={r.id} className="ph-box" onClick={()=>choose(r.id)}>
+   <button onClick={()=>bin(!trash)}>{trash?'Voltar à caixa':'Lixeira'}</button>
+   {s.rooms.filter(t=>!!t.discarded===trash&&(trash||!!t.prefs?.archive===archive)).sort((a,b)=>Number(!!b.prefs?.pinned)-Number(!!a.prefs?.pinned)).map(r=><button key={r.id} className="ph-box" onClick={()=>trash?void run('m2_trash',{room:r.id,on:false}):choose(r.id)}>{trash&&'Restaurar · '}
      <b>{r.title||name(r.peers[0])} {r.unread?(' · '+r.unread):''}</b>
      <small>{r.typing&&Date.parse(r.typing)>m.now?'Digitando…':r.latest?stamp(r.latest):'Conversa aberta'}</small>
    </button>)}
@@ -92,6 +101,13 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
  </>
  return <>
    <div className="ph-row"><button onClick={()=>choose('')}>Conversas</button><b>{current?.title||name(current?.peers[0])}</b></div>
+   <details><summary>Gerenciar mensagens</summary>
+    <button onClick={()=>{mode(!selecting);select([])}}>{selecting?'Cancelar seleção':'Selecionar mensagens'}</button>
+    <button onClick={()=>void discard('clear')}>Limpar histórico para mim</button>
+    <button onClick={()=>void discard('trash')}>Excluir conversa</button>
+   </details>
+   {selecting&&<div className="ph-row"><button disabled={!selection.length} onClick={()=>void discard('mine')}>Apagar para mim · {selection.length}</button>
+    <button disabled={!selection.length||selection.some(id=>messages.find(a=>a.id===id)?.sender!==device.id)} onClick={()=>void discard('all')}>Apagar para todos</button></div>}
    {current&&<RoomOptions m={m} r={current}/>}
    {current?.grouped&&<small>{current.peers.map(name).join(', ')}</small>}
    {more&&<button disabled={busy} onClick={async()=>{
@@ -102,6 +118,7 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
    <div className="app-thread" data-wall={current?.prefs?.wall}>{messages.filter(x=>!x.vanish||Date.parse(x.vanish)>m.now).map(x=>{
      const mine=x.sender===device.id
      return <article key={x.id} className="ph-bubble" data-mine={mine}>
+      {selecting&&<label><input type="checkbox" checked={selection.includes(x.id)} onChange={()=>select(selection.includes(x.id)?selection.filter(id=>id!==x.id):[...selection,x.id])}/> Selecionar</label>}
       {!mine&&<b>{x.sender?name(x.sender):'Anônimo'}</b>}{x.quote&&<blockquote>{x.quote}</blockquote>}{x.details?.forward&&<small>Encaminhada</small>}{x.details?.edited&&<small>Editada</small>}
       <p>{x.details?.corrupt?'▓ ▓▓▒ ▒▓▒':corrupt?x.body.split('').map((c,i)=>(i+Math.floor(m.now/1000/corrupt.frequency))%Math.max(2,Math.ceil(110/corrupt.intensity))===0?'▓':c).join(''):x.body}</p>
       <Attachment run={run} files={s.files} id={x.file_id}/>
@@ -116,8 +133,8 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
    <form className="ph-box ph-compose" onSubmit={async e=>{
      e.preventDefault();if(busy||!text.trim()&&!file)return
      wait(true)
-     const fields={room,body:text,once,details:{...extra,reply:quote?.id,...(device.npc&&Object.keys(variants).length?{variants}:{})},file:file||undefined,nonce:crypto.randomUUID(),...(device.npc?{at:at?new Date(at).toISOString():undefined,ttl}:{})}
-     if(await send(fields)){type('');attach('');schedule('');only(false);reply(undefined);details({});vary({});if(at)m.report('Mensagem agendada.')}
+     const fields={room,body:text,once,ttl,details:{...extra,reply:quote?.id,...(device.npc&&Object.keys(variants).length?{variants}:{})},file:file||undefined,nonce:crypto.randomUUID(),...(device.npc?{at:at?new Date(at).toISOString():undefined,ttl}:{})}
+     if(await send(fields)){type('');attach('');schedule('');expiry(0);only(false);reply(undefined);details({});vary({});if(at)m.report('Mensagem agendada.')}
      wait(false)
    }}>
     {quote&&<button type="button" onClick={()=>reply(undefined)}>× Resposta · {quote.body.slice(0,50)}</button>}
@@ -125,6 +142,7 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
      <select aria-label="Anexo" value={file} onChange={e=>attach(e.target.value)}><option value="">Sem arquivo</option>{s.files.filter(f=>f.own).map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
      <Upload run={run} report={m.report} after={attach}/>
      <label><input type="checkbox" checked={once} onChange={e=>only(e.target.checked)}/> Visualização única</label>
+     {!device.npc&&<label>Expirar após (s) · 0 mantém<input type="number" min="0" max="86400" value={ttl} onChange={e=>expiry(+e.target.value)}/></label>}
      {s.config?.where&&<button type="button" onClick={()=>{type(s.config!.where);details({...extra,location:s.config?.where})}}>Compartilhar localização fictícia</button>}
      {device.npc&&<>
        <label><input type="checkbox" checked={!!extra.anonymous} onChange={e=>details({...extra,anonymous:e.target.checked})}/> Mensagem anônima</label>

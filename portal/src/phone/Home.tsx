@@ -1,3 +1,6 @@
+import {useState} from 'react'
+import {layout} from './v2/Appearance'
+import {style} from './v2/common'
 import {catalog} from './apps/Control'
 import {hm,type Model} from './api'
 export const names:Record<string,string>={messages:'Mensagens',calls:'Telefone',contacts:'Contatos',gallery:'Galeria',
@@ -29,15 +32,34 @@ export function Home({model:m,go,badge}:{model:Model;go:(a:string)=>void;badge:n
  const list=['gallery','camera','notes','recorder','maps','browser','files','calculator','clock','store','settings','alerts',
   ...s.apps.filter(a=>s.installed.includes(a.id)).map(a=>a.id),...s.events.filter(e=>e.kind==='app').map(e=>e.id)]
  const cfg=s.policy?.apps||{}
- for(const [id,a] of Object.entries(cfg))if(a.mode==='installed'&&!list.includes(id)&&!['messages','contacts','calls','limiar'].includes(id))list.push(id)
+ for(const [id,a] of Object.entries(cfg))if(id!=='puzzle'&&a.mode==='installed'&&!list.includes(id)&&!['messages','contacts','calls','limiar'].includes(id))list.push(id)
+ const [page,choose]=useState(0),[folder,open]=useState('')
+ const ui=s.style||{},prefs=layout(ui)
+ const all=[...new Set([...list,'calls','messages','contacts'])].filter(k=>cfg[k]?.mode!=='removed'&&!prefs.hide.includes(k))
+ const order=[...new Set([...prefs.order,...all])].filter(k=>all.includes(k))
+ const dock=prefs.dock.filter(k=>all.includes(k)),rest=order.filter(k=>!dock.includes(k))
+ const active=rest.filter(k=>!prefs.folders[k]?.trim())
+ const folders=[...new Set(rest.map(k=>prefs.folders[k]?.trim()).filter(Boolean))]
+ const size=[6,9,12].includes(Number(ui.pages))?Number(ui.pages):Math.max(1,active.length)
+ const pages=Math.ceil(active.length/size),current=Math.max(0,Math.min(page,pages-1))
+ function move(src:string,to:string){
+   if(!order.includes(src)||src===to)return
+   const sorted=order.filter(k=>k!==src)
+   sorted.splice(order.indexOf(to),0,src)
+   const bottom=dock.map(k=>k===src?to:k===to?src:k)
+   void style(m,{order:JSON.stringify(sorted),dock:JSON.stringify(bottom)})
+ }
  function tile(id:string){
   const rule=cfg[id]
   if(rule?.mode==='removed')return null
-  const count=id==='alerts'?badge:id==='messages'?s.rooms.reduce((n,r)=>n+r.unread,0):0
-  return <button key={id} disabled={rule?.mode==='blocked'} onClick={()=>go(names[id]?id:['mail','task','post','clipboard'].includes(id)?'svc:'+id:s.apps.some(a=>a.id===id)||s.events.some(a=>a.id===id)?id:'os:'+id)}><span>{rule?.icon||<PIcon id={id}/>}{count>0&&<i>{count}</i>}</span>
+  const count=id==='alerts'?badge:id==='messages'?s.rooms.reduce((n,r)=>n+(r.discarded?0:r.unread),0):0
+  return <button key={id} draggable onDragStart={e=>e.dataTransfer.setData('text/limiar',id)} onDragOver={e=>e.preventDefault()}
+   onDrop={e=>{e.preventDefault();move(e.dataTransfer.getData('text/limiar'),id)}}
+   onKeyDown={e=>{if(e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(id,order[order.indexOf(id)+(e.key==='ArrowLeft'?-1:1)]||id)}}}
+   disabled={rule?.mode==='blocked'} onClick={()=>go(names[id]?id:['mail','task','post','clipboard'].includes(id)?'svc:'+id:s.apps.some(a=>a.id===id)||s.events.some(a=>a.id===id)?id:'os:'+id)}><span>{rule?.icon||<PIcon id={id}/>}{count>0&&<i>{count}</i>}</span>
     {rule?.name||names[id]||catalog[id]||s.apps.find(a=>a.id===id)?.title||'Desconhecido'}</button>
  }
- return <div className="ph-home">
+ return <div className="ph-home" data-pack={ui.pack}>
    <button className="ph-face" onClick={()=>go('clock')}>
     <b>{hm(m.time)}</b>
     <span>{m.time.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</span>
@@ -48,7 +70,11 @@ export function Home({model:m,go,badge}:{model:Model;go:(a:string)=>void;badge:n
     {s.config?.limiar&&<button onClick={()=>go('os:mission')}>◈ LIMIAR</button>}
     {s.preferences?.widget&&s.preferences.widget!=='clock'&&s.preferences.widget!=='found'&&<button onClick={()=>go('os:'+s.preferences?.widget)}>{{bank:'Saldo',calendar:'Agenda',weather:'Clima'}[s.preferences.widget]}</button>}
    </div>}
-   <div className="ph-grid">{list.map(tile)}</div>
-   <div className="ph-grid ph-dock">{['calls','messages','contacts'].map(tile)}</div>
+   {!!folders.length&&<nav className="v2-actions">{folders.map(f=><button key={f} aria-pressed={folder===f} onClick={()=>open(folder===f?'':f||'')}>▦ {f}</button>)}</nav>}
+   <div className="ph-grid" style={{gridTemplateColumns:'repeat('+Math.min(5,Math.max(3,Number(ui.grid||4)))+',minmax(0,1fr))'}}>
+    {(folder?rest.filter(k=>prefs.folders[k]?.trim()===folder):active.slice(current*size,(current+1)*size)).map(tile)}
+   </div>
+   {!folder&&pages>1&&<div className="v2-actions">{Array.from({length:pages},(_,i)=><button key={i} aria-pressed={current===i} onClick={()=>choose(i)}>{i+1}</button>)}</div>}
+   {!!dock.length&&<div className="ph-grid ph-dock" style={{gridTemplateColumns:'repeat('+dock.length+',minmax(0,1fr))'}}>{dock.map(tile)}</div>}
  </div>
 }

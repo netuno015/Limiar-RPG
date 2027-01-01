@@ -3,7 +3,7 @@ import {call,focusPhone,hm,type Model,type Personal,type Policy} from '../api'
 import {Num,Options,toIso,Links} from '../os/Fields'
 import {apps,toggle,when,type Desk} from '../os/model'
 import {setPrefs} from './shared'
-export const catalog:Record<string,string>={...apps,mail:'E-mail',clipboard:'Limiar Cloud',task:'Limiar Tasks',post:'Limiar Social',bank:'Limiar Bank',market:'Limiar Market',news:'Limiar News',wallet:'Limiar ID',record:'Arquivo Oculto',scan:'Scanner Paranormal',emf:'Detector EMF',puzzle:'Decodificador',terminal:'Terminal'}
+export const catalog:Record<string,string>={...apps,mail:'E-mail',clipboard:'Limiar Cloud',task:'Limiar Tasks',post:'Limiar Social',bank:'Limiar Bank',market:'Limiar Market',news:'Limiar News',wallet:'Limiar ID',record:'Arquivo Oculto',scan:'Scanner Paranormal',emf:'Detector EMF',deep:'DeepWeb',terminal:'Terminal'}
 type Line={id:string;policy:Policy;rev:number;restore:boolean;os:{blocked?:string[]}}
 export function Manager({d,campaign}:{d:Desk;campaign:string}){
  const [rows,set]=useState<Line[]>([]),[selected,pick]=useState<string[]>([]),[id,choose]=useState('messages'),[cfg,edit]=useState<Policy>({})

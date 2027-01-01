@@ -49,9 +49,10 @@ export function Services({m,kind}:{m:Model;kind:string}){
       {field('url','Endereço fictício')}{field('keywords','Palavras-chave')}{field('link','Endereço de página interna')}{field('action','Botão do formulário')}
       <article className="ap-site" data-model={data.template}><small>{data.url}</small><h3>{title}</h3><StoryBody text={body}/></article>
      </>}
-     {kind==='card'&&<small>Identificador fictício vinculado ao personagem. Não informe dados de cartão real.</small>}
+     {kind==='card'&&m.device.npc&&<label><input type="checkbox" checked={data.business==='true'} onChange={e=>change({...data,business:String(e.target.checked)})}/> Conta empresarial · receber pagamentos nesta linha</label>}
+   {kind==='card'&&<small>Identificador fictício vinculado ao personagem. Não informe dados de cartão real.</small>}
      {kind!=='card'&&kind!=='post'&&<People m={m} ids={target} set={pick}/>}
-     {(kind==='invoice'||kind==='task')&&<Num name={kind==='invoice'?'Valor devido':'Recompensa em créditos'} value={amount} min={kind==='invoice'?1:0} max={1000000} change={price}/>}
+     {(kind==='invoice'||kind==='task')&&<Num name={kind==='invoice'?'Valor devido em reais':'Recompensa em reais'} value={amount} min={kind==='invoice'?1:0} max={1000000} change={price}/>}
      {(mail||kind==='task')&&<label>Agendar entrega<input type="datetime-local" value={at} onChange={e=>time(e.target.value)}/></label>}
      {mail&&m.device.npc&&<label><input type="checkbox" checked={data.anonymous==='true'} onChange={e=>change({...data,anonymous:String(e.target.checked)})}/> Remetente anônimo</label>}
      {!money&&<Attach m={m} file={file} set={select}/>}

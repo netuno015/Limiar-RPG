@@ -19,11 +19,12 @@ export async function encode(blob:Blob,name:string,narrative=false){
   })
   return {name:name.slice(0,96),mime,content}
 }
-export function Upload({run,report,camera=false,after}:{run:Run;report:(s:string)=>void;camera?:boolean;after?:(id:string)=>void}){
+export function Upload({run,report,camera=false,imageOnly=false,after}:{imageOnly?:boolean;run:Run;report:(s:string)=>void;camera?:boolean;after?:(id:string)=>void}){
  const [busy,set]=useState(false)
  async function send(e:ChangeEvent<HTMLInputElement>){
    const file=e.target.files?.[0];e.target.value=''
    if(!file)return
+   if(imageOnly&&!allowed.photo.some(mime=>mime===file.type)){report('Escolha uma imagem JPG, PNG ou WebP.');return}
    set(true)
    try{
      const r=await run('upload',await encode(file,file.name))
@@ -31,25 +32,25 @@ export function Upload({run,report,camera=false,after}:{run:Run;report:(s:string
    }catch{report('Escolha uma mídia válida de até 4 MB. Imagens aceitam até 24 megapixels.')}
    finally{set(false)}
  }
- return <label className="ph-upload">{busy?'Enviando…':camera?'Fotografar ou importar':'Importar arquivo'}
-   <input disabled={busy} type="file" accept={(camera?allowed.photo:formats).join(',')} capture={camera?'environment':undefined} onChange={send}/>
-   <small>{camera?'JPG, PNG ou WebP':'Imagem, PDF, áudio ou vídeo'} · até 4 MB</small>
+ return <label className="ph-upload">{busy?'Enviando…':camera?'Fotografar ou importar':imageOnly?'Importar imagem':'Importar arquivo'}
+   <input disabled={busy} type="file" accept={(camera||imageOnly?allowed.photo:formats).join(',')} capture={camera?'environment':undefined} onChange={send}/>
+   <small>{camera||imageOnly?'JPG, PNG ou WebP':'Imagem, PDF, áudio ou vídeo'} · até 4 MB</small>
  </label>
 }
-export function useFile(run:Run,id?:string,retry=0){
+export function useFile(run:Run,id?:string,retry=0,op='download'){
  const [resource,set]=useState<{id:string;src:string|null}>()
  useEffect(()=>{
    set(undefined)
    if(!id)return
    let active=true,url=''
-   void run<{content:string;mime:string}>('download',{file:id},true).then(data=>{
+   void run<{content:string;mime:string}>(op,{file:id},true).then(data=>{
      if(!active)return
      if(!data||![...formats,'text/plain','image/gif'].includes(data.mime))throw new Error('phone_file')
      url=URL.createObjectURL(attachmentBlob(data.content,data.mime))
      set({id,src:url})
    }).catch(()=>{if(active)set({id,src:null})})
    return ()=>{active=false;if(url)URL.revokeObjectURL(url)}
- },[id,run,retry])
+ },[id,run,retry,op])
  return resource?.id===id?resource?.src:undefined
 }
 export function Media({run,file}:{run:Run;file:FileInfo}){

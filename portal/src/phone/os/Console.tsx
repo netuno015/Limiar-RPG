@@ -1,3 +1,4 @@
+import {Economy} from '../v2/Economy'
 import {Manager} from '../apps/Control'
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import {call,reason,stamp,type Fields,type Management,type Run} from '../api'
@@ -7,7 +8,7 @@ import {Director,Live} from './Director'
 import {Explorer,Inspector} from './Explorer'
 import './os.css'
 
-const tabs=['Visão geral','Aplicativos','Manifestações','Editor de sequências','NPCs','Arquivos','Dispositivos','Automações','Biblioteca','Histórico','Simulador']
+const tabs=['Visão geral','Economia','Aplicativos','Manifestações','Editor de sequências','NPCs','Arquivos','Dispositivos','Automações','Biblioteca','Histórico','Simulador']
 function Control({desk:d,targets}:{desk:Desk;targets:string[]}){
  const line=d.panel.lines.find(l=>l.id===targets[0])
  const [cfg,set]=useState<Config>({...defaults,...line?.os}),[amount,value]=useState(10)
@@ -81,7 +82,7 @@ export function Console({campaign,base,children,targets}:{campaign:string;base:M
  const d=panel&&{panel,run,edit,agents,npcs,save,tell}
  const filtered=panel?.items.filter(n=>[n.title,n.data.tags,n.data.category,n.data.description].join(' ').toLocaleLowerCase().includes(q.toLocaleLowerCase()))||[]
  const list=filtered.filter(n=>tab==='NPCs'?n.kind==='profile':tab==='Dispositivos'?n.kind==='found':auto?n.kind==='rule':tab==='Biblioteca'?['template','rule'].includes(n.kind):!['template','rule'].includes(n.kind))
- const editor=tab!=='Aplicativos'&&!overview&&!sim&&!['Biblioteca','Histórico'].includes(tab)
+ const editor=tab!=='Economia'&&tab!=='Aplicativos'&&!overview&&!sim&&!['Biblioteca','Histórico'].includes(tab)
  return <div className="os-console stack" onKeyDown={e=>{
    if(e.altKey&&e.key.toLowerCase()==='f'){e.preventDefault();input.current?.focus()}
    if(e.altKey&&e.key.toLowerCase()==='p'){e.preventDefault();navigate('Simulador')}
@@ -94,6 +95,7 @@ export function Console({campaign,base,children,targets}:{campaign:string;base:M
   </div>
   {!panel&&!overview&&<button onClick={()=>void refresh()}>Recarregar painel</button>}
   {d&&panel&&<>
+    {tab==='Economia'&&<Economy d={d}/>}
     {tab==='Aplicativos'&&<Manager d={d} campaign={campaign}/>}
     {overview&&<Control key={targets.join()} desk={d} targets={targets}/>}
     {(overview||director&&!sim||tab==='Histórico')&&panel.runs.filter(r=>tab==='Histórico'||!r.ended&&r.pos<r.span_ms).map(r=><Live r={r} desk={d} key={r.id+':'+r.rev}/>)}
