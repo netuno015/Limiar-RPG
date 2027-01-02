@@ -3,9 +3,9 @@ import {call,reason,type Device,type Fields,type Run,type State} from './api'
 
 export function useDevice(device:Device,revision:number,visible:boolean){
  const {id,campaign}=device
- const token=useRef(''),delta=useRef(0),pending=useRef<Fields[]>([]),sending=useRef(false)
+ const token=useRef(''),epoch=useRef(0),pending=useRef<Fields[]>([]),sending=useRef(false)
  const [state,set]=useState<State>(),[error,report]=useState(''),[offline,disconnect]=useState(false)
- const [count,queued]=useState(0),[serial,reload]=useState(0),[now,tick]=useState(Date.now)
+ const [count,queued]=useState(0),[serial,reload]=useState(0),[now,tick]=useState(0)
  const [activity,signal]=useState(''),until=useRef(0)
  useEffect(()=>()=>clearTimeout(until.current),[])
  const refresh=useCallback(()=>reload(x=>x+1),[])
@@ -25,7 +25,8 @@ export function useDevice(device:Device,revision:number,visible:boolean){
    }
  },[campaign,id,refresh])
  useEffect(()=>{
-    const every=setInterval(()=>{if(!document.hidden)tick(Date.now()+delta.current)},1000)
+    // A hora de parede do dispositivo pode mudar durante a sessão.
+    const every=setInterval(()=>{if(!document.hidden&&epoch.current)tick(performance.now()+epoch.current)},1000)
     const wake=()=>{if(!document.hidden)refresh()}
     window.addEventListener('online',wake)
     document.addEventListener('visibilitychange',wake)
@@ -36,8 +37,9 @@ export function useDevice(device:Device,revision:number,visible:boolean){
     let timer=0
     void call<State>(campaign,id,'read',{ticket:token.current},controller.signal).then(next=>{
       if(controller.signal.aborted)return
-      delta.current=Date.parse(next.server)-Date.now()
-      tick(Date.parse(next.server))
+      const server=Date.parse(next.campaignClock?.server??next.server)
+      epoch.current=server-(next.campaignClock?.received??performance.now())
+      tick(server)
       if(next.locked)token.current=''
       set(next);disconnect(false)
       const deadline=Math.min(next.next?Date.parse(next.next):Infinity,next.live?Date.parse(next.live.deadline):Infinity)

@@ -11,6 +11,7 @@ import {Calculator,Camera,Clock,Library,Pattern,Settings,Vault} from './Tools'
 import {Attachment,useFile} from './media'
 import {Chat,Contacts} from './Communicate'
 import {useDevice} from './useDevice'
+import {storyTime} from './clock'
 import {Journal as Notes} from './apps/Journal'
 import {Extras,Clocks,catalog} from './apps/Control'
 import {ServiceMenu,Services} from './apps/Services'
@@ -147,8 +148,11 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
  },[state?.battery,state?.locked])
  function rest(){control(false);if(s?.pinned)void run('lock');else standby(true)}
  const volume=Math.max(0,Math.min(1,Number(ui.volume??100)/100))
- const virtual=policy?.base&&policy.virtual?Date.parse(policy.virtual)+(now-Date.parse(policy.base))*(policy.speed??1):now
- const time=new Date(virtual-(inverse?inverse.elapsed*300:0)+((state?.offset||0)+(clock?Math.floor((now-Date.parse(clock.starts))/1000/clock.frequency)*clock.intensity:0))*60000)
+ const shared=state?.campaignClock
+ const individual=policy?.base&&policy.virtual?Date.parse(policy.virtual)+(now-Date.parse(policy.base))*(policy.speed??1):now
+ const virtual=shared?.enabled?storyTime(shared,now-Date.parse(shared.server)):individual+(state?.offset||0)*60000
+ // Interferências narrativas são temporárias e não alteram a hora persistida.
+ const time=new Date(virtual-(inverse?inverse.elapsed*300:0)+(clock?Math.floor((now-Date.parse(clock.starts))/1000/clock.frequency)*clock.intensity*60000:0))
  const unread=(s?.rooms||[]).reduce((n,r)=>n+(r.discarded||r.prefs?.mute?0:r.unread),0)
  const phantom=events.find(e=>e.kind==='phantom'&&!e.seen)
  const incoming=current&&!current.outgoing&&!current.answered
@@ -234,7 +238,7 @@ function Session({device,devices,root,revision,open,show,pick}:Props){
      <div className="v2-background" data-skin={ui[skin+'Theme']} data-animate={ui.motionWall==='on'&&!settings.still} style={wallStyle(ui,skin,wallpaper)}/>
      {pro&&m&&<div className="v2-side"><button aria-label="Botão de ação" onClick={()=>enter(ui.action||'camera')}/><button aria-label="Botão lateral de câmera" onClick={()=>enter('camera')}/><button aria-label="Repouso da tela" onClick={rest}/></div>}
      <header className="ph-status" onTouchStart={e=>gesture.current=e.touches[0]?.clientY||0} onTouchEnd={e=>{if(m&&(e.changedTouches[0]?.clientY||0)-gesture.current>35)control(true)}}>
-       <button onClick={()=>switcher(!switching)} title="Trocar linha" aria-label="Trocar linha">{hm(time)} ▾</button>
+       <button onClick={()=>switcher(!switching)} title="Trocar linha" aria-label="Trocar linha">{state?hm(time):'--:--'} ▾</button>
        <button onClick={()=>enter(!pro?'alerts':s?.fin&&!device.npc?'os:bank':settings.timer||alarm?'clock':incoming||voice.phase?'calls':'alerts')} disabled={busy} aria-label="Avisos" data-active={!!island} className={pro?'v2-island':''}>{pro?island||'●':<>{badge||''} <PIcon id="alerts"/></>}</button>
        <span>{state?.signal?ui.wifi==='on'?'Wi-Fi':'▂▄▆'.slice(0,Math.ceil((s?.config?.strength??100)*.03)):prefs?.airplane?'Modo avião':'Sem sinal'} · {state?.battery??'–'}%</span>
        <button onClick={()=>close()} aria-label="Minimizar celular">−</button>

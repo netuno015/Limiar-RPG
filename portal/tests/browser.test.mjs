@@ -1567,7 +1567,7 @@ async function muralSession(t){
     await page.getByRole('button',{name:'Murais',exact:true}).waitFor()
     return page
   }
-  return {env,wall,enter,delay:()=>{delayed=true},notifyPlayer:kind=>notifyPlayer(kind),notifyDice:kind=>notifyDice(kind),failNext:uid=>{failRead=uid}}
+  return {env,wall,enter,delay:()=>{delayed=true},currentPlayerSignal:()=>notifyPlayer,notifyPlayer:kind=>notifyPlayer(kind),notifyDice:kind=>notifyDice(kind),failNext:uid=>{failRead=uid}}
 }
 
 test('Limpar chat de dados · mestre e jogador, confirmação, seleção e sincronização',async t=>{
@@ -1896,6 +1896,81 @@ test('OS 2 · compra no aparelho, terminal e isolamento da internet externa',asy
  const wallet=(await rpc('handset',campaign,agent.id,'m2_wallet',{})).handset
  assert.equal(wallet.balance,485055)
 })
+test('Relógio da campanha · painel do mestre, celular, sincronização e reconexão',async t=>{
+ const {env,enter,notifyPlayer,currentPlayerSignal}=await muralSession(t)
+ const {one,two,campaign,login,rpc,query}=env
+ for(const uid of [one,two]){
+   await login(uid)
+   const [{id}]=await query('insert into public.characters(owner_id,name) values($1,$2) returning id',[uid,uid===one?'Iris':'Luiz'])
+   await rpc('campaign_action',campaign,'link',id,'')
+ }
+ const [second]=(await rpc('handset',campaign,null,'list',{})).handset.devices
+ await login(env.gm)
+ await rpc('handset',campaign,null,'control',{targets:[second.id],offset:120})
+ const gm=await enter(true,one,true),player=await enter(false,one,true)
+ const click=(scope,name)=>scope.getByRole('button',{name,exact:true}).click()
+ const panel=gm.getByRole('region',{name:'Relógio da campanha'})
+ const phone=player.locator('.ph-device')
+ await click(player,'Abrir smartphone')
+ await phone.locator('.ph-home').waitFor()
+ const firstSignal=currentPlayerSignal()
+ const other=await enter(false,two,true)
+ await click(other,'Abrir smartphone')
+ await other.locator('.ph-home').waitFor()
+ assert.notEqual(currentPlayerSignal(),firstSignal)
+ const face=time=>phone.locator('.ph-face').getByText(time,{exact:true})
+ const shown=async time=>{
+   await panel.locator('time').filter({hasText:time}).waitFor()
+   firstSignal('UPDATE')
+   notifyPlayer('UPDATE')
+   await face(time).waitFor()
+   await other.locator('.ph-face').getByText(time,{exact:true}).waitFor()
+   assert.ok((await phone.getByLabel('Trocar linha').innerText()).includes(time))
+ }
+ assert.equal(await player.getByRole('button',{name:'Gerenciamento de Dispositivos'}).count(),0)
+ await click(gm,'Gerenciamento de Dispositivos')
+ await click(panel,'Pausar tempo')
+ await panel.getByText('Tempo pausado para todos.').waitFor()
+ await panel.getByLabel('Nova hora').fill('23:58')
+ await click(panel,'Definir horário')
+ await shown('23:58')
+ for(const width of [1440,390,320]){
+   await gm.setViewportSize({width,height:820})
+   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1))
+ }
+ await panel.getByLabel('Intervalo em minutos').fill('0')
+ assert.equal(await panel.getByRole('button',{name:'Avançar'}).isDisabled(),true)
+ await panel.getByLabel('Intervalo em minutos').fill('7')
+ await click(panel,'Avançar')
+ await shown('00:05')
+ await click(panel,'Retroceder')
+ await shown('23:58')
+ await player.reload()
+ await click(player,'Abrir smartphone')
+ await face('23:58').waitFor()
+ await click(phone,'Relógio')
+ await phone.getByText('Relógio da campanha · Pausado').waitFor()
+ await click(panel,'Retomar tempo')
+ await panel.getByText('Tempo retomado para todos.').waitFor()
+ notifyPlayer('UPDATE')
+ await phone.getByText('Relógio da campanha · Em curso').waitFor()
+ await player.evaluate(()=>{const now=Date.now;Date.now=()=>now()+180000})
+ await player.waitForTimeout(1200)
+ assert.equal(await phone.locator('h2').filter({hasText:'23:58'}).count(),1)
+ await click(phone,'Início do celular')
+ await click(phone,'Ajustes')
+ await phone.locator('input[type=password]').fill('1432')
+ await click(phone,'Definir PIN e bloquear')
+ await phone.locator('.ph-lock').waitFor()
+ await panel.getByLabel('Nova hora').fill('09:42')
+ await click(panel,'Definir horário')
+ await panel.locator('time').filter({hasText:'09:42'}).waitFor()
+ notifyPlayer('UPDATE')
+ await phone.locator('.ph-lock').getByText('09:42',{exact:true}).waitFor()
+ await click(panel,'Usar horários individuais')
+ await panel.getByText('Horários individuais restaurados.').waitFor()
+})
+
 test('smartphone do agente integra NPC, PIN, mensagens e aplicativos',async t=>phoneSession(await muralSession(t)))
 test('Limiar OS · prévia isolada, cena ao vivo e entrega de aparelho desbloqueável',async t=>{
  const {env,enter,notifyPlayer}=await muralSession(t)

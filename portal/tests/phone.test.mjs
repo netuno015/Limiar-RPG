@@ -22,6 +22,97 @@ async function setup(t){
   return {...env,act,admin,a,b,npc}
 }
 const pdf={mime:'application/pdf',name:'Ata.pdf',content:Buffer.from('%PDF-1.4\n0000\n%%EOF').toString('base64')}
+test('Relógio da campanha · permissões, isolamento, concorrência e virada do dia',async t=>{
+ const {gm,one,two,other,campaign,out,query,rpc,login,a,b,npc,act,admin,db}=await setup(t)
+ const change=async(revision,command,fields={})=>(await admin('clock',{revision,command,...fields})).campaignClock
+ const view=async()=> (await admin()).campaignClock
+ const signal=async()=> (await query('select phone_revision from public.mural_events where campaign_id=$1',[campaign]))[0]?.phone_revision
+ assert.equal((await view()).enabled,false)
+ await assert.rejects(query('select * from limiar_private.campaign_clocks'),/permission denied/)
+ await assert.rejects(change(0,'set',{time:'24:00'}),/clock_invalid/)
+ for(const minutes of [0,1.25,10081,-10081,'15'])await assert.rejects(change(0,'shift',{minutes}),/clock_invalid/)
+ await assert.rejects(change(0,'resume'),/clock_invalid/)
+ await assert.rejects(act(npc,'clock',{revision:0,command:'pause'}),/phone_denied/)
+ await login(one)
+ await act(a.id,'pin',{pin:'1234'})
+ const prior=await signal()
+ for(const uid of [one,two,out]){
+   await login(uid)
+   for(const command of ['pause','resume','set','shift','individual']){
+     await assert.rejects(change(0,command,{time:'17:35',minutes:10,gm:true}),/phone_denied/)
+   }
+   await assert.rejects(admin(),/phone_denied/)
+ }
+ await login(null)
+ await assert.rejects(change(0,'pause'),/permission denied/)
+ await login(gm)
+ const paused=await change(0,'pause')
+ assert.equal(paused.paused,true)
+ await assert.rejects(change(0,'shift',{minutes:5}),/clock_conflict/)
+ const start=await change(1,'set',{time:'23:55'})
+ assert.equal(start.paused,true)
+ const next=await change(2,'shift',{minutes:10})
+ assert.equal(Date.parse(next.time)-Date.parse(start.time),600000)
+ assert.equal(new Date(next.time).toISOString().slice(11,16),'00:05')
+ assert.equal((await act(null,'admin',{},other)).campaignClock.enabled,false)
+ const back=await change(3,'shift',{minutes:-10})
+ assert.equal(back.time,start.time)
+ await login(one)
+ assert.notEqual(await signal(),prior)
+ const locked=await act(a.id,'read')
+ assert.ok(locked.locked&&!locked.notes&&!locked.policy)
+ assert.equal(locked.campaignClock.time,start.time)
+ await login(null);await login(two)
+ assert.equal((await act(b.id,'read')).campaignClock.time,start.time)
+ await login(gm)
+ const running=await change(4,'resume')
+ assert.equal(running.time,start.time)
+ // Simula duas horas sem consultas, sem esperar pelo relógio do computador.
+ await db.exec('reset role')
+ await query("update limiar_private.campaign_clocks set anchored_at=anchored_at-interval '2 hours' where campaign=$1",[campaign])
+ await login(two)
+ const after=(await act(b.id,'read')).campaignClock
+ assert.ok(Date.parse(after.time)-Date.parse(start.time)>=7200000)
+ assert.equal(after.paused,false)
+ await login(gm)
+ const again=await change(5,'pause')
+ assert.equal((await view()).time,again.time)
+ assert.equal((await act(npc,'read')).campaignClock.time,again.time)
+ assert.equal((await change(6,'individual')).enabled,false)
+ await login(two)
+ assert.equal((await act(b.id,'read')).campaignClock,undefined)
+ await rpc('campaign_action',campaign,'unlink',b.agent,'')
+ await assert.rejects(act(b.id,'read'),/phone_denied/)
+})
+
+test('Relógio da campanha · automações, novos aparelhos e ajustes individuais preservados',async t=>{
+ const {gm,one,out,login,query,campaign,rpc,a,npc,act,admin}=await setup(t)
+ const {invite_code:code}=await rpc('get_invite',campaign)
+ await admin('control',{targets:[a.id],offset:60})
+ await admin('app_policy',{targets:[a.id],versions:{[a.id]:0},policy:{apps:{},speed:0,virtual:'2034-05-02T02:50:00Z'}})
+ const step={kind:'glitch',element:'energy',text:'Alerta',sender:'',at:0,duration:65,intensity:70,volume:10,frequency:4,speed:100,chance:100,color:'#ee33ee',end:'dismiss',app:'messages'}
+ await admin('os_save',{npc,kind:'rule',title:'Meia-noite',data:{trigger:'clock',match:'00:00',steps:[step]},targets:[a.id],published:true})
+ await admin('clock',{revision:0,command:'pause'})
+ const {campaignClock}=await admin('clock',{revision:1,command:'set',time:'00:00'})
+ await login(one)
+ const state=await act(a.id,'read')
+ assert.equal(state.scene.layers.length,1)
+ assert.equal(state.campaignClock.time,campaignClock.time)
+ await login(out)
+ await rpc('accept_invite',code)
+ const [{id}]=await query('insert into public.characters(owner_id,name) values($1,$2) returning id',[out,'Novo'])
+ await rpc('campaign_action',campaign,'link',id,'')
+ const line=(await admin('list')).devices.find(d=>d.agent===id)
+ assert.equal((await act(line.id,'read')).campaignClock.time,campaignClock.time)
+ await login(gm)
+ await admin('clock',{revision:2,command:'individual'})
+ await login(one)
+ const original=await act(a.id,'read')
+ assert.equal(original.offset,60)
+ assert.deepEqual(original.policy,state.policy)
+ assert.equal(original.policy.speed,0)
+})
+
 test('dispositivos isolados, PIN, vínculo, permissões do mestre e eventos',async t=>{
  const {gm,one,two,other,campaign,out,query,rpc,login,a,b,npc,act,admin}=await setup(t)
  assert.equal((await admin()).phones.length,3)

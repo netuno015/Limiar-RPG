@@ -1,4 +1,5 @@
 import {Economy} from '../v2/Economy'
+import {CampaignClockPanel} from '../CampaignClockPanel'
 import {Manager} from '../apps/Control'
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import {call,reason,stamp,type Fields,type Management,type Run} from '../api'
@@ -93,6 +94,8 @@ export function Console({campaign,base,children,targets}:{campaign:string;base:M
    {q&&<div className="os-list">{filtered.map(n=><button key={n.id} disabled={n.removed} onClick={()=>{edit(n);search('')}}>{n.title} · {kinds[n.kind]}</button>)}</div>}
    {notice&&<p role="status">{notice}</p>}
   </div>
+  {overview&&base.campaignClock&&<CampaignClockPanel key={campaign} campaign={campaign} sample={base.campaignClock}/>}
+  {tab==='Aplicativos'&&base.campaignClock?.enabled&&<small>O relógio da campanha está ativo. A velocidade e o início de cada linha voltam a valer ao usar horários individuais.</small>}
   {!panel&&!overview&&<button onClick={()=>void refresh()}>Recarregar painel</button>}
   {d&&panel&&<>
     {tab==='Economia'&&<Economy d={d}/>}

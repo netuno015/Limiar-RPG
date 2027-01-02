@@ -8,9 +8,22 @@ Cada vínculo aprovado recebe uma linha fictícia no formato L-00000000 e um UUI
 
 Em **Ajustes** é possível definir um PIN fictício de quatro a oito dígitos. O banco mantém um verificador bcrypt e limita as tentativas. Cinco erros impõem um minuto de espera. O desbloqueio vale por uma hora e seu comprovante fica apenas na memória da aba. Guarde o PIN. Não há recuperação automática. O bloqueio narrativo do mestre é independente do PIN. O mestre não ganha acesso ao conteúdo privado ao restaurar o sinal ou desbloquear a linha.
 
+## Relógio da campanha
+
+Em **Campanha → Gerenciamento de Dispositivos → Visão geral**, o mestre controla o horário de todos os celulares. A primeira alteração ativa a hora comum, inclusive para linhas novas, com a tela bloqueada ou sem sinal no jogo. Até lá, o painel mostra uma referência em UTC e cada linha mantém seu horário anterior.
+
+- Em **Nova hora**, informe a hora e os minutos e toque em **Definir horário**. Isso mantém o dia da campanha e zera os segundos.
+- Em **Intervalo em minutos**, informe de 1 a 10.080 minutos e toque em **Retroceder** ou **Avançar**. O calendário acompanha a passagem pela meia-noite.
+- **Pausar tempo** congela a hora da história. Ajustes manuais preservam a pausa. **Retomar tempo** continua daquele instante, mesmo se todos saírem.
+- **Usar horários individuais** reativa os ajustes de cada linha, incluindo o deslocamento e a velocidade anteriores.
+
+O servidor guarda a hora de referência por campanha e avisa os participantes a cada alteração. Quando a conexão volta, o celular consulta o estado atual. Se dois painéis do mestre enviarem comandos sobre a mesma versão, o segundo precisará conferir a nova hora antes de reenviar.
+
+Alarmes e automações por horário usam a hora da história. Como antes, dependem da leitura do aparelho desbloqueado. Saltar um intervalo não dispara retroativamente todos os alarmes intermediários. As distorções paranormais temporárias continuam sendo efeitos locais. Cronômetros, temporizadores, validade de credenciais, chamadas e entregas agendadas seguem o tempo real.
+
 ## Operação do mestre
 
-1. Abra **Campanha → Gerenciamento de Dispositivos**. Selecione uma ou mais linhas para alterar bateria, sinal, bloqueio, horário ou instalar um aplicativo da campanha. O horário base é UTC e o deslocamento é dado em minutos.
+1. Abra **Campanha → Gerenciamento de Dispositivos**. Selecione uma ou mais linhas para alterar bateria, sinal, bloqueio, deslocamento individual em minutos ou instalar um aplicativo da campanha.
 2. Crie uma identidade em **Identidades de NPC** usando **Criar linha**. Abra essa linha para iniciar conversas, formar grupos e usar o telefone. **Anexar ou agendar** permite definir o horário local de entrega e a validade da mensagem. O painel lista os envios futuros e permite cancelá-los.
 3. Importe imagens, PDFs, áudios e vídeos em **Arquivos** de uma linha de NPC. Use a mídia em mensagens, mapas, páginas, aplicativos narrativos ou eventos. No painel, atualize a lista se outra sessão acabou de enviar um arquivo.
 4. Em **Conteúdo da campanha**, publique mapas, páginas pesquisáveis ou aplicativos com título, texto e mídia. A loja instala esses aplicativos de conteúdo. O navegador pesquisa apenas o catálogo da campanha. A plataforma não executa código, HTML ou links incorporados pelo mestre.

@@ -205,7 +205,8 @@ export function Clock({model:m}:{model:Model}){
  const [seconds,set]=useState(60)
  const watch=(settings.elapsed||0)+(settings.watch?m.now-settings.watch:0)
  return <>
-  <h2>{hm(m.time)}</h2><small>Hora da campanha · UTC com ajuste do mestre</small>
+  <h2>{hm(m.time)}</h2><small>{m.state.campaignClock?.enabled?
+    'Relógio da campanha · '+(m.state.campaignClock.paused?'Pausado':'Em curso'):'Hora do aparelho · UTC com ajuste do mestre'}</small>
   <section className="ph-box">
     <label>Alarme diário<input type="time" value={settings.alarm||''} onChange={e=>save({alarm:e.target.value})}/></label>
     {settings.alarm&&<button onClick={()=>save({alarm:''})}>Desativar alarme</button>}

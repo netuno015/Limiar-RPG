@@ -1,0 +1,34 @@
+.os-console .os-clock{
+ background:radial-gradient(ellipse at left top,#362545a8,transparent 64%),#121019;
+ display:grid;gap:16px;container-type:inline-size
+}
+.os-clock-title,.os-clock-note{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.os-clock h3,.os-clock p{margin:0}
+.os-clock-title span{display:flex;align-items:center;gap:7px;font-size:13px;color:#cdc2de}
+.os-clock-title span:before{content:"";height:7px;width:7px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor}
+.os-clock-title [data-state=on],.os-clock [role=status]{color:#a4e4ce}
+.os-clock-title [data-state=paused]{color:#f6c88f}
+.os-clock-grid{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:16px;align-items:end}
+.os-clock-display,.os-clock-set,.os-clock-shift{display:grid;gap:9px;margin:0}
+.os-clock-shift{grid-template-columns:1fr 1fr}
+.os-clock-shift :is(label,small){grid-column:1/-1}
+.os-clock-face{display:grid;gap:3px;padding:0 2px}
+.os-clock-face time{font:500 clamp(26px,5cqi,35px)/1.12 ui-monospace,monospace;letter-spacing:.04em;color:#f5ecff;text-shadow:0 0 19px #b78aff44}
+.os-clock .os-clock-display button{display:flex;align-items:center;justify-content:center;gap:9px;color:#e4ceff;border-color:#b990fa66;background:#382451}
+.os-clock .os-clock-display button:hover{background:#483062}
+.os-clock-grid button,.os-clock-grid input{width:100%;min-height:44px;white-space:normal;box-sizing:border-box}
+.os-clock-grid input[type=time]{color-scheme:dark;min-width:0}
+.os-clock small{color:#c7bfd4;line-height:1.5}
+.os-clock-note{border-top:1px solid var(--edge);padding-top:12px}
+.os-clock-note small{flex:1 1 290px}
+.os-clock-note button{background:transparent;font-size:13px}
+@container (max-width:690px){
+ .os-clock-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+ .os-clock-display,.os-clock-set{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}
+ .os-clock-face time{font-size:clamp(22px,6cqi,30px)}
+ .os-clock-grid button{padding-inline:6px}
+}
+@container (max-width:330px){
+ .os-clock-display,.os-clock-set{grid-template-columns:1fr}
+ .os-clock-note button{width:100%;min-height:44px}
+}

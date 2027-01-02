@@ -23,11 +23,12 @@ export type Manifest={id:string;device:string;kind:EventKind;body:string;starts:
 export type Line={id:string;peer?:string;outgoing:boolean;answered?:string;deadline:string;sdp?:string;created:string;ended?:string}
 export type Settings={wall?:string;wallFile?:string;theme?:string;icons?:string;tone?:string;quiet?:boolean;still?:boolean
   alarm?:string;timer?:number;elapsed?:number;watch?:number}
-export type Base={paid?:string[];fin?:string;anonymous?:boolean;style?:Record<string,string>;special?:boolean;lockLabel?:string;locked?:boolean;notice?:boolean;signal:boolean;battery:number;suspended:boolean;pinned:boolean;offset:number;server:string}
+export type CampaignClock={time:string;server:string;enabled:boolean;paused:boolean;revision:number;received:number}
+export type Base={campaignClock?:CampaignClock;paid?:string[];fin?:string;anonymous?:boolean;style?:Record<string,string>;special?:boolean;lockLabel?:string;locked?:boolean;notice?:boolean;signal:boolean;battery:number;suspended:boolean;pinned:boolean;offset:number;server:string}
 export type State=Base & {policy?:Policy;personal?:Personal;meeting?:Meeting;folders?:Folder[];alerts?:{id:string;title:string;category:string;delivery:string}[];config?:Config;preferences?:Prefs;scene?:Scene;settings:Settings;notes:Note[];contacts:Contact[];files:FileInfo[];apps:Content[];installed:string[];
   rooms:Room[];people:Peer[];events:Manifest[];calls:Line[];live?:Line;next?:string;
   evidence:{id:string;board:string;shared:boolean;source:string;found:string;description:string}[]}
-export type Management={phones:(Peer&Base)[];files:FileInfo[];apps:Content[];events:Manifest[];
+export type Management={campaignClock?:CampaignClock;phones:(Peer&Base)[];files:FileInfo[];apps:Content[];events:Manifest[];
   scheduled:{id:string;body:string;sender:string;sent:string}[]}
 export type Fields=Record<string,unknown>
 export type Request={p_campaign:string|null;p_device:string|null;p_action:string;p_data:Fields}
@@ -41,6 +42,8 @@ export function peerName(state:State,id?:string){
   return state.contacts.find(c=>c.peer===id)?.label||state.people.find(p=>p.id===id)?.label||'Número desconhecido'
 }
 export const problems:Record<string,string>={
+  clock_conflict:'O horário mudou em outro painel. Confira a hora atual antes de tentar novamente.',
+  clock_invalid:'Confira o horário e o intervalo de minutos.',
   shop_nex:'NEX insuficiente para esta compra.',shop_approval:'Solicite autorização do mestre para comprar uma unidade.',
   phone_denied:'Acesso negado. Confira o vínculo, o destinatário e os bloqueios.',
   phone_conflict:'O conteúdo mudou em outra sessão. Reabra para conferir a versão atual.',
@@ -67,6 +70,8 @@ export async function call<T=Receipt>(campaign:string|null,id:string|null,op:str
   const res=await(signal?rpc.abortSignal(signal):rpc)
   if(res.error||!res.data)throw new Error(res.status===0||res.status>=500?'network':res.error?.message)
   if(typeof res.data.error==='string')throw new Error(res.data.error)
+  const clock=res.data.campaignClock as CampaignClock|undefined
+  if(clock)clock.received=performance.now()
   return res.data as T
 }
 export const focusPhone=(id='')=>window.dispatchEvent(new CustomEvent('limiar-device',{detail:id}))

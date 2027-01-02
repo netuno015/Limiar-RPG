@@ -1,10 +1,12 @@
-import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
+import {useCallback,useContext,useEffect,useRef,useState,type FormEvent} from 'react'
+import {PhoneRevision} from './clock'
 import {call,effects,focusPhone,reason,stamp,type Fields,type Management,type EventKind} from './api'
 import './phone.css'
 import {Console} from './os/Console'
 
 const kinds=Object.keys(effects) as EventKind[]
 export function Admin({campaign}:{campaign:string}){
+ const phoneRevision=useContext(PhoneRevision)
  const [data,set]=useState<Management>(),[error,report]=useState(''),[busy,wait]=useState(false)
  const [selected,select]=useState<string[]>([]),[kind,mode]=useState<EventKind>('glitch')
  const [catalog,type]=useState('app'),[name,rename]=useState(''),[notice,tell]=useState('')
@@ -13,14 +15,27 @@ export function Admin({campaign}:{campaign:string}){
  const refresh=useCallback(async()=>{
    const key=++seq.current
    try{const r=await call<Management>(campaign,null,'admin');if(key===seq.current){set(r);report('')}}
-   catch(e){if(key===seq.current){set(undefined);report(reason(e))}}
+   catch(e){
+     if(key!==seq.current)return
+     // Uma queda de rede durante uma atualização não deve apagar os formulários em edição.
+     if(!(e instanceof Error&&e.message==='network'))set(undefined)
+     report(reason(e))
+   }
  },[campaign])
  useEffect(()=>{
    void refresh()
    const live=()=>{void refresh()}
+   const wake=()=>{if(!document.hidden)live()}
    window.addEventListener('limiar-phone-refresh',live)
-   return ()=>{seq.current++;window.removeEventListener('limiar-phone-refresh',live)}
- },[refresh,loading])
+   window.addEventListener('online',live)
+   document.addEventListener('visibilitychange',wake)
+   return ()=>{
+     seq.current++
+     window.removeEventListener('limiar-phone-refresh',live)
+     window.removeEventListener('online',live)
+     document.removeEventListener('visibilitychange',wake)
+   }
+ },[refresh,loading,phoneRevision])
  async function run(op:string,fields:Fields={}){
    if(busy)return
    wait(true);report('');tell('')
@@ -63,6 +78,7 @@ export function Admin({campaign}:{campaign:string}){
        <option value="battery">Bateria (%)</option><option value="signal">Sinal</option><option value="suspended">Bloqueio</option>
        <option value="offset">Deslocamento do relógio (min)</option><option value="install">Instalar aplicativo</option>
      </select></label>
+     {command==='offset'&&data.campaignClock?.enabled&&<small>O deslocamento voltará a valer ao usar horários individuais.</small>}
      <label>Valor{command==='install'?<select name="value" required><option value="">Escolher</option>{data.apps.filter(a=>a.kind==='app').map(a=><option key={a.id} value={a.id}>{a.title}</option>)}</select>:
       command==='battery'||command==='offset'?<input key={command} required name="value" type="number" min={command==='battery'?0:-5256000} max={command==='battery'?100:5256000} defaultValue={command==='battery'?100:0}/>:
       <select name="value"><option value="false">{command==='signal'?'Cortar sinal':'Desbloquear'}</option><option value="true">{command==='signal'?'Restaurar sinal':'Bloquear'}</option></select>}</label>
