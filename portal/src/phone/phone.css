@@ -42,6 +42,9 @@
 .ph-inside,.ph-box,.ph-root form,.ph-lock,.ph-root .ph-media{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px}
 .ph-inside{margin:0 5px;padding:16px 12px;border-radius:24px;background:var(--ph-pane);color:var(--ph-ink)}
 .ph-box,.ph-bubble{border:1px solid var(--ph-line);background:var(--ph-card);padding:12px;border-radius:17px}
+.ph-conversation{position:relative;text-align:center}
+.ph-conversation:has(.ph-unread)>b{padding-inline:36px;overflow-wrap:anywhere}
+.ph-unread{position:absolute;top:8px;right:9px;box-sizing:border-box;min-width:21px;padding:0 6px;border-radius:99px;background:#d51d35;color:#fff;font:700 12px/21px var(--ui);text-align:center;white-space:nowrap;box-shadow:0 2px 5px #48000b40}
 .ph-root .ph-box small,.ph-root .ph-inside small{color:var(--ph-muted);line-height:1.4;display:block;font-size:12px}
 .ph-root p{white-space:pre-wrap;font:inherit;color:inherit;margin:0}
 .ph-root :is(h2,h3){color:inherit;letter-spacing:normal;font-family:inherit;line-height:1.2}

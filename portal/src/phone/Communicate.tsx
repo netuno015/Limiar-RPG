@@ -93,8 +93,11 @@ export function Chat({model:m,room,choose,chat,visible,send,pending}:{model:Mode
    {!s.signal?<small>Sem sinal. As conversas voltam ao reconectar.</small>:!s.rooms.length&&<small>Você ainda não tem conversas.</small>}
    {s.rooms.some(t=>t.prefs?.archive)&&<button onClick={()=>archived(!archive)}>{archive?'Voltar às conversas':'Arquivadas'}</button>}
    <button onClick={()=>bin(!trash)}>{trash?'Voltar à caixa':'Lixeira'}</button>
-   {s.rooms.filter(t=>!!t.discarded===trash&&(trash||!!t.prefs?.archive===archive)).sort((a,b)=>Number(!!b.prefs?.pinned)-Number(!!a.prefs?.pinned)).map(r=><button key={r.id} className="ph-box" onClick={()=>trash?void run('m2_trash',{room:r.id,on:false}):choose(r.id)}>{trash&&'Restaurar · '}
-     <b>{r.title||name(r.peers[0])} {r.unread?(' · '+r.unread):''}</b>
+   {s.rooms.filter(t=>!!t.discarded===trash&&(trash||!!t.prefs?.archive===archive)).sort((a,b)=>Number(!!b.prefs?.pinned)-Number(!!a.prefs?.pinned)).map(r=><button key={r.id} className="ph-box ph-conversation" onClick={()=>trash?void run('m2_trash',{room:r.id,on:false}):choose(r.id)}>
+     <b>{trash&&'Restaurar · '}{r.title||name(r.peers[0])}</b>
+     {r.unread>0&&<span className="ph-unread" role="img" aria-label={r.unread===1?'1 mensagem não lida':r.unread+' mensagens não lidas'}>
+       {r.unread>99?'99+':r.unread}
+     </span>}
      <small>{r.typing&&Date.parse(r.typing)>m.now?'Digitando…':r.latest?stamp(r.latest):'Conversa aberta'}</small>
    </button>)}
    {!!pending&&<small>{pending} envio(s) em fila nesta aba.</small>}

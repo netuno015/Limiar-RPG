@@ -45,11 +45,27 @@ export async function phoneSession({env,enter,notifyPlayer}){
  await player.locator('.ph-launch b').waitFor()
  await click(player,'Abrir smartphone')
  await phone(player).locator('.ph-dock button').nth(1).click()
- await phone(player).locator('button.ph-box').filter({hasText:'Vigia'}).click()
+ const conversation=phone(player).locator('button.ph-box').filter({hasText:'Vigia'})
+ const unread=conversation.getByRole('img',{name:'1 mensagem não lida'})
+ await unread.waitFor()
+ assert.equal(await conversation.locator('b').innerText(),'Vigia')
+ assert.equal(await unread.innerText(),'1')
+ for(const width of [1280,320,390]){
+   await player.setViewportSize({width,height:844})
+   assert.ok(await unread.evaluate(el=>{
+     const badge=el.getBoundingClientRect(),card=el.parentElement.getBoundingClientRect()
+     return badge.top>=card.top&&badge.top-card.top<=12&&badge.right<=card.right&&card.right-badge.right<=12
+       &&getComputedStyle(el).backgroundColor==='rgb(213, 29, 53)'
+   }))
+ }
+ await conversation.click()
  await phone(player).locator('.ph-bubble').getByText('O selo foi rompido.').waitFor()
  await phone(player).getByLabel('Mensagem de texto').fill('A caminho')
  await pick(player,'Enviar')
  await phone(player).locator('.ph-bubble[data-mine=true]').waitFor()
+ await pick(player,'Conversas')
+ await conversation.waitFor()
+ await conversation.locator('.ph-unread').waitFor({state:'detached'})
  await pick(gm,'Minimizar celular')
  await gm.locator('.ph-targets input').check()
  await gm.locator('.ph-admin input[name=value]').fill('42')
